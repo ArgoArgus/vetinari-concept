@@ -1,0 +1,39 @@
+"""{{ description }}"""
+
+import dagster as dg
+
+from playground_helpers import {% if source == "warehouse" %}source_creds, {% endif %}target_schema
+
+from ..sandbox import duckdb_with_sandbox
+{%- if source == "curated" %}
+from .bread import bread_outlets
+{%- endif %}
+
+
+@dg.asset(
+    group_name="{{ group_name }}",
+    kinds={"duckdb", "postgres"},
+{%- if source == "curated" %}
+    deps=[bread_outlets],
+{%- endif %}
+    description="{{ description }} (curated.{{ asset_name }})",
+)
+def {{ asset_name }}() -> dg.MaterializeResult:
+    # Dagster runs it as the pipelines role, which writes curated (notebooks and
+    # apps only read it). Test it first in a notebook, where target_schema() is
+    # your own schema:  check("~/projects/pipelines/pipelines/assets/{{ asset_name }}.py")
+    schema = target_schema()
+    con = duckdb_with_sandbox()   # the sandbox, attached as `sb`
+{%- if source == "warehouse" %}
+    con.execute("LOAD postgres")
+    con.execute(f"ATTACH '{source_creds('warehouse').dsn}' AS src (TYPE postgres, READ_ONLY)")
+    query = ("SELECT admin_0 AS country, admin_1 AS province, count(*) AS outlets "
+             "FROM src.warehouse.location_geometry GROUP BY 1, 2 ORDER BY 1, 2")
+{%- else %}
+    query = ("SELECT country, sum(locations) AS outlets, sum(bread_locations) AS bread_outlets "
+             "FROM sb.curated.bread_outlets GROUP BY country ORDER BY country")
+{%- endif %}
+    con.execute(f'DROP TABLE IF EXISTS sb."{schema}".{{ asset_name }}')
+    con.execute(f'CREATE TABLE sb."{schema}".{{ asset_name }} AS {query}')
+    rows = con.sql(f'SELECT count(*) FROM sb."{schema}".{{ asset_name }}').fetchone()[0]
+    return dg.MaterializeResult(metadata={"rows": rows, "table": f"{schema}.{{ asset_name }}"})

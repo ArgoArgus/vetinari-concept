@@ -1,0 +1,23 @@
+# The pipeline base image: Dagster with the Kubernetes run launcher and
+# Postgres storage, dlt, DuckDB and MLflow's client. Pinned; see
+# platform/versions.yaml.
+dagster==1.13.26
+dagster-k8s==0.29.26
+dagster-postgres==0.29.26
+dlt[postgres,sql_database]==1.31.0
+duckdb==1.5.6
+# The client half of MLflow (tracking and the deployments client the helpers
+# use); the server and UI live in local-infra.
+mlflow-skinny==3.18.0
+pymysql==1.2.3
+# The dataframe stack notebooks have (same versions as the notebook image), so
+# notebook code works as an asset: DuckDB's .df() needs pandas and numpy.
+pandas==3.0.6
+numpy==2.5.4
+pyarrow==25.0.0
+psycopg[binary]==3.3.6
+# Same as Dagster's own images. SQLAlchemy 2.1 makes psycopg 3 the default
+# driver for postgresql:// URLs, which breaks dagster-postgres' event log
+# (`NOTIFY run_events, %(notify_id)s` needs psycopg2's client-side binding).
+sqlalchemy==2.0.54
+psycopg2-binary==2.9.13

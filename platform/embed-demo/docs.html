@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Integration docs · widget demos</title>
+<link rel="stylesheet" href="/demo.css">
+</head>
+<body>
+<div class="app">
+<nav id="nav" aria-label="Demos"></nav>
+<main class="docs">
+<h1>Showing playground widgets in your app</h1>
+<p>Widgets are small views on the Data Playground's data (an outlet, an area, a country), written by the data team
+in Python and hosted at <code>widgets.playground.localhost</code>. You browse them, try their parameters and copy
+snippets in the <a href="https://widgets.playground.localhost/">widget gallery</a> (playground sign-in).</p>
+
+<h2>1. Get an embed key for your app</h2>
+<p>A playground admin registers your app's origin(s) and the widgets it may show:</p>
+<pre><code>task ctl -- add-embed outlet-console --origin https://console.example.com --origin http://localhost:5173 \
+    --widget outlet-map --widget outlet-profile --tenant --secret-to my-ns/outlet-console-widgets</code></pre>
+<p>Every key says what it is for: <code>--tenant</code> for pages that show customers (tenants) their own data
+(see "Showing customers their own data" below), or <code>--unscoped</code> for an internal tool, where widgets answer
+for any id in any country. There is no default. The key (<code>pgw_…</code>) isn't a secret: it goes into your page. The widget server only answers it from those
+origins and only for those widgets; <code>task ctl -- remove-embed outlet-console</code> revokes it within 15 seconds.
+Running <code>add-embed</code> again changes the key without dropping anything: <code>--origin</code> and
+<code>--widget</code> add, <code>--remove-origin</code> and <code>--remove-widget</code> take away, and the server secret
+stays (<code>--rotate-secret</code> makes a new one).</p>
+
+<h2>Finding widgets</h2>
+<p>The <a href="https://widgets.playground.localhost/">gallery</a> groups widgets by <b>category</b> (Outlets, Areas &amp;
+markets) and <b>kind</b>: a <i>picker</i> lets people select something and drives other
+widgets, a <i>detail</i> widget shows one thing by id, a <i>summary</i> widget shows figures for a set or an area. Each
+widget page lists what it takes, what it emits, and which widgets it drives or follows. Your app can build its own
+catalogue from the API, which returns the same: <code>GET /api/v1/widgets?key=…</code> gives each widget's
+<code>category</code>, <code>kind</code>, <code>tags</code>, <code>emits</code> and parameters, plus the category and kind
+descriptions.</p>
+
+<h2>2. Load the script once, place elements</h2>
+<pre><code>&lt;script type="module" src="https://widgets.playground.localhost/embed.js?key=pgw_…"&gt;&lt;/script&gt;
+
+&lt;pg-widget name="outlet-profile" location-id="019e725e-6607-70c7-b94e-0199184c269b" theme="auto"&gt;&lt;/pg-widget&gt;</code></pre>
+<p>Attributes named after the widget's parameters are passed to it (<code>location-id</code> is the widget's
+<code>location_id</code>). Change one, from any framework or plain DOM, and the widget re-renders. Other attributes,
+such as htmx's <code>hx-*</code>, <code>role</code> or a framework's own, are left alone and listed once in the
+browser console. You can also pass parameters together as JSON: <code>params='{"location_id": "019e725e-…"}'</code>;
+there an unknown name is an error.</p>
+<table>
+<tr><th>attribute</th><th></th></tr>
+<tr><td><code>name</code></td><td>the widget</td></tr>
+<tr><td><code>theme</code></td><td><code>light</code> or <code>dark</code>: always that mode. <code>auto</code> (default): what the page says, from <code>&lt;html&gt;</code> or <code>&lt;body&gt;</code> (class <code>dark</code> or <code>light</code>, <code>data-theme</code>, JupyterLab's <code>data-jp-theme-light</code>; marimo marks its body), and in a notebook's output the notebook around it; with no marker, the OS setting. A page that switches only by adding and removing <code>dark</code> should add <code>light</code> when light, or use <code>class</code>: dark exactly when <code>&lt;html class="dark"&gt;</code> (Tailwind, as in ../frontend)</td></tr>
+<tr><td><code>loading="lazy"</code></td><td>render when scrolled into view</td></tr>
+<tr><td><code>header="none"</code></td><td>hide the widget's title</td></tr>
+<tr><td><code>frameless</code></td><td>no border or background around the widget</td></tr>
+<tr><td><code>embed-key</code></td><td>a key for this element only (else the script's <code>?key=</code>)</td></tr>
+<tr><td><code>follow</code></td><td>CSS selector(s) of widgets whose selections set this widget's parameters (below)</td></tr>
+<tr><td><code>empty="hide"</code></td><td>take no space when the widget has nothing to show (it draws its "nothing here" message otherwise)</td></tr>
+<tr><td><code>errors="hide"</code></td><td>draw nothing when it fails; handle <code>pg-widget:error</code> yourself (or call <code>preventDefault()</code> on it per error)</td></tr>
+<tr><td><code>data-state</code></td><td>set by the widget, for your CSS: <code>loading</code>, <code>ready</code>, <code>empty</code> or <code>error</code> (also <code>:state(empty)</code> and so on where browsers support it), e.g. <code>pg-widget[data-state="empty"] { display: none }</code></td></tr>
+</table>
+
+<h2>3. Make it look like your app</h2>
+<p>Widgets draw in their own shadow DOM, styled by CSS custom properties that you set on the element or any
+ancestor. They also pick up Tailwind theme variables of the same names as ../frontend's (<code>--color-surface</code>,
+<code>--color-cprimary</code>, <code>--font-family-base</code>…), so a page with those needs nothing.</p>
+<pre><code>pg-widget {
+  --pg-font: Manrope, sans-serif;
+  --pg-primary: #007BC2;     /* lines, bars, accents */
+  --pg-accent: #1EAFFB;
+  --pg-radius: 8px;
+  --pg-gap: 12px;
+  --pg-surface: #fff;      --pg-surface-dark: #121212;      /* the widget's background */
+  --pg-surface-alt: #fafafa; --pg-surface-alt-dark: #171717; /* blocks inside it */
+  --pg-ink: #171717;       --pg-ink-dark: #fff;
+  --pg-muted: #525252;     --pg-muted-dark: #a3a3a3;
+  --pg-line: #e5e5e5;      --pg-line-dark: #333;
+  --pg-palette: #007BC2, #03DAC5, #1EAFFB, #F59E0B;          /* chart series */
+}</code></pre>
+<p>For finer control, the parts <code>frame</code>, <code>head</code> and <code>block</code> are exposed:
+<code>pg-widget::part(frame) { box-shadow: none; }</code>.</p>
+
+<h3>Light or dark</h3>
+<p>Pick one with <code>theme</code>:</p>
+<table>
+<tr><td><code>theme="light"</code> / <code>theme="dark"</code></td><td>always that mode, whatever the page or the OS does: for an app with one look</td></tr>
+<tr><td><code>theme="class"</code></td><td>dark exactly when <code>&lt;html class="dark"&gt;</code>: for Tailwind apps that switch by adding and removing <code>dark</code> (../frontend, ../mapping-demo)</td></tr>
+<tr><td><code>theme="auto"</code> (default)</td><td>follows the page's own marker (<code>dark</code> or <code>light</code> class, or <code>data-theme</code>, on <code>&lt;html&gt;</code> or <code>&lt;body&gt;</code>), else the OS setting. If your page only adds and removes <code>dark</code>, add <code>light</code> when it is light, or use <code>class</code>.</td></tr>
+</table>
+<p>Widgets switch as soon as the page does; nothing needs reloading.</p>
+
+<h2>Maps with Martin tiles</h2>
+<p>Map widgets can draw vector tiles from a tile server the playground has registered (Martin, for
+example: <code>locations_heatmap_tile</code>, <code>locations_tile</code>, ...). The
+viewer's browser fetches them directly, so they show only where the browser can reach that server (the office
+network, as for mapping-demo). Clicking an outlet fires <code>pg-widget:select</code> with its properties, including
+the location <code>id</code>, which you can pass to <code>outlet-profile</code>: see the React page.</p>
+<pre><code>&lt;pg-widget name="outlet-map" province="Gauteng" verified="true"&gt;&lt;/pg-widget&gt;
+&lt;script&gt;
+  document.querySelector('pg-widget[name=outlet-map]').addEventListener('pg-widget:select', (e) =&gt;
+    document.querySelector('pg-widget[name=outlet-profile]').setAttribute('location-id', e.detail.row.id));
+&lt;/script&gt;</code></pre>
+<p>React 18 writes <code>className</code> on custom elements as an attribute called <code>classname</code>: wrap the
+element in a <code>div</code> for layout classes (React 19 sets <code>class</code> properly).</p>
+
+<h2>Composing widgets</h2>
+<p>Widgets can drive each other with no code. A widget built for it emits parameters when you click in it (a map
+feature, a chart bar, a table row, a drawn area); another widget with <code>follow</code> takes those it accepts as
+its own attributes (and removes one emitted as empty):</p>
+<pre><code>&lt;pg-widget id="picker" name="area-select"&gt;&lt;/pg-widget&gt;
+&lt;pg-widget id="mix" name="product-breakdown" follow="#picker"&gt;&lt;/pg-widget&gt;
+&lt;pg-widget name="product-breakdown" level="product" follow="#picker, #mix"&gt;&lt;/pg-widget&gt;</code></pre>
+<p><code>follow</code> is any CSS selector (several, comma separated). The emitted parameters are also on the event,
+as <code>event.detail.params</code>, for pages that wire things themselves. See the Areas demo.</p>
+
+<h2>4. Events</h2>
+<table>
+<tr><td><code>pg-widget:loaded</code></td><td><code>{name, params, revision, cached, ms, empty, empty_message}</code>; <code>empty</code> is true when the widget has nothing to show</td></tr>
+<tr><td><code>pg-widget:error</code></td><td><code>{code, message, error_id, status, fatal}</code>, before the widget draws anything. Call <code>event.preventDefault()</code> to draw your own message (or nothing); otherwise the widget shows one. <code>fatal: false</code> (<code>tiles_unavailable</code>) means the widget is still there, only some map layers failed</td></tr>
+<tr><td><code>pg-widget:token-error</code></td><td>on <code>document</code>: the page's token URL or provider failed (<code>{message}</code>), e.g. the user's session expired; sign them in again, then <code>PgWidget.setTokenUrl(...)</code>. <code>PgWidget.signOut()</code> forgets the token</td></tr>
+<tr><td><code>pg-widget:select</code></td><td><code>{block, row, index, params}</code> when someone clicks a table row, list item, chart bar or map feature, or draws an area; <code>params</code> is what <code>follow</code> applies</td></tr>
+</table>
+<p>They bubble, so one listener on <code>document</code> sees every widget.</p>
+<p><strong>Error codes</strong> that mean the page isn't set up for a widget (each also explained once in the browser
+console): <code>bad_key</code>, <code>forbidden_origin</code> (this site isn't on the key), <code>widget_not_allowed</code>
+(the key doesn't include the widget), <code>unknown_widget</code> (check <code>name</code>), <code>widget_not_granted</code>
+(the customer isn't granted it), <code>token_required</code>, <code>token_unavailable</code>, <code>token_expired</code>,
+<code>bad_token</code>. Others: <code>source_unavailable</code>, <code>not_found</code> (an id outside the data or the
+tenant's area), <code>param_invalid</code>, <code>rate_limited</code>, <code>timeout</code>, and <code>widget_error</code>
+(the widget itself failed; the message carries only an error id, the details are in the server's log).</p>
+<p><strong>Limits.</strong> Each viewer of your page may make 120 widget requests and 1,500 map tile requests a
+minute; all viewers of one embed key together 3,000 and 20,000. A viewer is a tenant token, or else an address. Over a
+limit the server answers <code>429 rate_limited</code> with <code>retry_after</code> (seconds); the script waits and
+retries up to three times before showing the error.</p>
+
+<h2>../frontend (ASP.NET, Razor, htmx, Tailwind)</h2>
+<pre><code>@* Views/Shared/_Layout.cshtml, once *@
+&lt;script type="module" src="https://widgets.playground.localhost/embed.js?key=@Configuration["Widgets:Key"]"&gt;&lt;/script&gt;
+
+@* e.g. a ConfigurationBasedWidget's view for the selected location (/widget/{id}?locationId=…) *@
+&lt;pg-widget name="outlet-profile" location-id="@Model.LocationId" theme="class"&gt;&lt;/pg-widget&gt;</code></pre>
+<p>htmx swaps need nothing extra: the element renders when it's inserted. <code>theme="class"</code> follows the app's
+<code>.dark</code> class, and the brand variables in <code>app.css</code> style the widget. If you add a
+Content-Security-Policy, allow <code>https://widgets.playground.localhost</code> in <code>script-src</code> and
+<code>connect-src</code>, map tiles (<code>https://api.mapbox.com https://*.basemaps.cartocdn.com</code>) in
+<code>connect-src</code> and <code>img-src</code>, vector tile servers the widgets use (<code>playgroundctl tiles</code> lists them) in
+<code>connect-src</code>, image hosts of widgets that show photos (a render's <code>image_hosts</code> lists them;
+this page allows Azure Blob Storage, <code>https://*.blob.core.windows.net</code>, for <code>outlet-photos</code>) in <code>img-src</code>, and <code>blob: https://widgets.playground.localhost</code> in
+<code>worker-src</code> (maps: MapLibre's worker imports its module from the widget host). This page sends exactly that policy.</p>
+
+<h2>../mapping-demo (React 19, Vite)</h2>
+<pre><code>// index.html, once
+&lt;script type="module" src="https://widgets.playground.localhost/embed.js?key=pgw_…"&gt;&lt;/script&gt;
+
+// src/pg-widget.d.ts
+declare module "react" { namespace JSX { interface IntrinsicElements {
+  "pg-widget": React.DetailedHTMLProps&lt;React.HTMLAttributes&lt;HTMLElement&gt;, HTMLElement&gt; &amp; Record&lt;string, unknown&gt;;
+} } }
+
+// A panel for the clicked location
+export function OutletPanel({ locationId }) {
+  return &lt;pg-widget name="outlet-foot-traffic" location-id={locationId} days="7" theme="auto" /&gt;;
+}</code></pre>
+<p>The dev server's origin (<code>http://localhost:5173</code>) needs to be on the embed key.</p>
+
+<h2>Showing customers their own data (tenants)</h2>
+<p>When the people using your app are customers (tenants: an M360 subscription, or one the data team defines), use a
+<b>tenant embed</b>. Every call then needs a tenant token, and every render, name search and map tile is scoped to
+that tenant's entitlements: its countries and provinces, location types, survey fields, and datasets curated only
+for it. An outlet outside the tenant answers "not found", like one that doesn't exist. See the
+<a href="/tenants.html">Tenants</a> and <a href="/report.html">Report</a> pages.</p>
+<pre><code>task ctl -- add-embed my-app --origin https://app.example --all-widgets --tenant --secret-to my-ns/my-app-widgets</code></pre>
+<p>Your <b>backend</b> holds the embed's server secret (never the page) and gets a 10-minute token for the signed-in
+user's tenant:</p>
+<pre><code>POST https://widgets.playground.localhost/api/v1/tenant-token
+X-Embed-Key: pgw_...            Authorization: Bearer &lt;embed secret&gt;
+{"tenant": "m360:&lt;subscription id&gt;"}      →  {"token": "...", "expires_at": 1763...}</code></pre>
+<p>It serves that to its own page (e.g. <code>GET /widget-token</code>, using the user's session), and the page
+points the script at it:</p>
+<pre><code>&lt;script type="module" src="https://widgets.playground.localhost/embed.js?key=pgw_..." data-token-url="/widget-token"&gt;&lt;/script&gt;</code></pre>
+<p>In ../frontend the tenant is the subscription <code>OrgMiddleware</code> already puts in the session: a small
+controller action that calls <code>tenant-token</code> with <code>m360:{SubscriptionId}</code> and returns its JSON is
+all it takes. Tenant embeds only show widgets marked tenant-safe; their answers are <code>Cache-Control: private</code>
+and <code>Vary: Authorization</code>.</p>
+
+<h3>Token lifetime and refresh</h3>
+<table class="ref">
+<tr><th>Token source</th><th>Lifetime</th><th>Refreshed</th></tr>
+<tr><td><code>data-token-url="/widget-token"</code><br><span class="muted">a same-origin GET with the user's cookies,
+answering <code>{"token": "...", "expires_at": &lt;unix seconds&gt;}</code></span></td>
+<td>10 minutes</td><td>Yes, by <code>embed.js</code>: in the background a minute before it expires (checked every 30 s),
+when the tab is shown again (background tabs throttle timers), and once on any call answered <code>401</code>
+<code>token_expired</code> or <code>bad_token</code> (then the call is retried). Your endpoint is just called again;
+the user's session decides whether it still answers.</td></tr>
+<tr><td><code>setTokenProvider(async () =&gt; ...)</code><br><span class="muted">for apps whose token endpoint needs
+more than cookies: a bearer header, a CSRF token (e.g. ../mapping-demo)</span></td>
+<td>10 minutes</td><td>Yes, exactly as above: your function is called whenever a token is needed. Return
+<code>{token, expires_at}</code> (or just the token).</td></tr>
+<tr><td><code>data-token="..."</code> or <code>setToken(token)</code><br><span class="muted">an issued token, for a page
+without a backend (a report you send a customer)</span></td>
+<td>what it was issued for (<code>--days</code>)</td><td>No. When it expires the widgets say so; issue a new one
+(<code>task ctl -- tenant-token &lt;tenant&gt; --embed my-report --days 30</code>). <code>task ctl -- revoke-token
+&lt;id&gt;</code> stops it within 15 seconds.</td></tr>
+</table>
+<pre><code>// A single-page app with its own API auth (React, Vite): give the element a token source once.
+const PgWidget = await customElements.whenDefined("pg-widget");
+PgWidget.setTokenProvider(async () =&gt; {
+  const r = await fetch("/api/widget-token", {headers: {Authorization: `Bearer ${session.accessToken}`}});
+  return r.json();                       // {token, expires_at}, from POST /api/v1/tenant-token on your server
+});
+document.addEventListener("pg-widget:token", (e) =&gt; console.debug("widget token until", e.detail.expires_at));</code></pre>
+<p>Switching tenant (a user who belongs to several): <code>setTokenUrl(url)</code>, <code>setTokenProvider(fn)</code>
+or <code>setToken(token)</code> replaces the source, fetches a token and renders every widget on the page again.
+Signing out: stop answering the token endpoint; the widgets' current token still works until it expires (at most
+10 minutes), since app tokens aren't recorded. A tenant whose subscription ends gets no new tokens (the token endpoint
+answers <code>403 tenant_inactive</code>), and calls with a token for it answer <code>401 tenant_inactive</code>.</p>
+
+<h2>What an embed key protects</h2>
+<p>Browsers enforce the origin check: another site can't use your key in its pages. A script outside a browser can
+send any Origin header, so whatever a widget shows on a plain (non-tenant) embed should be fit for anyone who can
+reach the widget host. Tenant data belongs behind a tenant embed, where the token, not the origin, decides what is
+shown.</p>
+</main>
+</div>
+<script src="/nav.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% block title %}Authoring docs{% endblock %}
+{% block main %}
+<article class="docs">
+<h1>Writing a widget</h1>
+<p>A widget is a Python function in <code>widgets/&lt;file&gt;.py</code> of
+<a href="https://git.playground.localhost/playground/projects">playground/projects</a>. It takes parameters (an id,
+usually), reads data, and returns <b>blocks</b>. The widget server runs it; <code>embed.js</code> draws the blocks in
+the host page, styled like the host. No code of yours runs in someone else's page.</p>
+
+<p>Using it in a web app instead? See the <a href="{{ embed_demo }}/docs.html">integration docs</a>.</p>
+
+<h2>The quickest way: ask Claude Code</h2>
+<p>In your clone of the projects repository (<code>task mcp</code> sets it up at <code>../playground-projects</code>),
+ask for what you want, e.g. <i>"build a widget that shows a bar's match-day foot traffic by location id"</i>. The
+<code>build-widget</code> skill explores the data in your notebook, writes and tests the widget there, and opens a
+pull request with a preview link.</p>
+
+<h2>By hand</h2>
+<pre><code>copier copy --defaults -d widget_name=outlet_card /opt/playground/templates/widget ~/projects</code></pre>
+<pre><code>from playground_helpers.widgets import widget, Param, query, Kpi, Chart, Map
+
+def outlets(q, limit):                      # a lookup: (value, label) rows for a picker
+    return query("warehouse",
+                 "select id::text, name from warehouse.locations where name ilike %(q)s order by name limit %(n)s",
+                 q=f"%{q}%", n=limit)
+
+@widget(title="Outlet card", params={"location_id": Param("uuid", lookup=outlets,
+                                     example="019e725e-6607-70c7-b94e-0199184c269b")}, cache=600)
+def outlet_card(location_id):
+    """The outlet, what it sells, and where it is."""
+    outlet = query("warehouse", """select l.name, g.admin_1, l.start_latitude lat, l.start_longitude lon
+                                   from warehouse.locations l
+                                   left join warehouse.location_geometry g on g.location_id = l.id
+                                   where l.id = %(id)s::uuid""", id=str(location_id))
+    products = query("warehouse", """select product, count(*) n from warehouse.location_products
+                                     where location_id = %(id)s::uuid group by 1 order by 2 desc""", id=str(location_id))
+    return [Kpi(outlet, value="name", caption="admin_1"),
+            Chart(products, kind="bar", x="product", y="n", title="Products"),
+            Map(outlet, lat="lat", lon="lon", label="name")]</code></pre>
+<p>Try it in a notebook, exactly as the server will run it:</p>
+<pre><code>from playground_helpers.widgets import run
+run("~/projects/widgets/outlet_card.py", location_id="019e725e-6607-70c7-b94e-0199184c269b", lookups=True)</code></pre>
+<p>Then branch, push, open a pull request: the gallery's branch menu previews it, and merging puts it live within
+about 20 seconds.</p>
+
+<h2>Where it goes in the catalogue</h2>
+<pre><code>@widget(title="Outlets map", category="Outlets", kind="picker", tags=["martin", "map"], emits=["location_id"], ...)</code></pre>
+<ul>
+  <li><b>category</b>: what it is about: <i>Outlets</i> or <i>Areas &amp; markets</i>.
+    The gallery groups by it (another name works, but is flagged).</li>
+  <li><b>kind</b>: its role on a page: <i>picker</i> (people select something in it; other widgets follow it),
+    <i>detail</i> (about one thing, given its id), <i>summary</i> (figures for a set of things or an area).</li>
+  <li><b>tags</b>: keywords for search (sources, <code>map</code>, <code>live</code>, ...).</li>
+  <li><b>emits</b>: the parameters clicks in it produce (its blocks' <code>emit=</code>); the gallery links it to the
+    widgets that take them. Reuse the existing parameter names (<code>location_id</code>, <code>boundary_id</code>,
+    <code>country</code>) so new widgets compose with old ones.</li>
+</ul>
+
+<h2>Parameters</h2>
+<p><code>Param(type, example=..., default=None, label=None, help="", choices=None, lookup=None, pattern=None)</code></p>
+<ul>
+  <li><b>type</b>: <code>int</code>, <code>float</code>, <code>str</code>, <code>bool</code>,
+    <code>datetime.date</code> or <code>"uuid"</code> (ids such as the frontend's location GUIDs).</li>
+  <li><b>example</b>: a value that renders something. Required unless there's a default; the gallery and the checks use it.</li>
+  <li><b>lookup(q, limit)</b>: returns <code>(value, label)</code> rows (a DataFrame or tuples) for a searchable picker.</li>
+  <li>In the page, <code>location_id</code> is the attribute <code>location-id="…"</code>.</li>
+</ul>
+
+<h2>Reading data: <code>query(target, sql, **values)</code></h2>
+<table>
+<tr><th>target</th><th>reads</th></tr>
+<tr><td>any registered source, e.g. <code>"warehouse"</code></td><td>outside Postgres or MySQL databases (<code>list_sources()</code>), read-only</td></tr>
+<tr><td><code>"curated"</code></td><td>the sandbox's curated schema (what pipelines publish)</td></tr>
+<tr><td><code>"duckdb"</code></td><td>parquet/CSV in <code>s3://curated/...</code>, and outside stores you name: <code>stores=["motion"]</code> with <code>store_path("motion", ...)</code></td></tr>
+</table>
+<ul>
+  <li>Placeholders are <code>%(name)s</code> everywhere; values are bound, never pasted in. A literal <code>%</code> is <code>%%</code>.</li>
+  <li>Sessions are read-only, with a statement timeout. More than 10,000 rows is an error: aggregate in SQL (or pass <code>max_rows=</code>).</li>
+  <li><code>available("warehouse")</code> tells you whether a source is connected, for widgets that work with or without it.
+    Declare hard dependencies with <code>@widget(requires=["warehouse"])</code>.</li>
+  <li>Widgets can't read <code>team</code>, anyone's own schema or bucket: move data to <code>curated</code> with a pipeline first.</li>
+</ul>
+
+<h2>Blocks</h2>
+<table>
+<tr><th>block</th><th>arguments (columns of its data)</th></tr>
+<tr><td><code>Kpi(data, value=, label=, caption=, format=)</code></td><td>headline figures from the first row; <code>value</code> may be a list</td></tr>
+<tr><td><code>Chart(data, kind=, x=, y=, series=, stack=, horizontal=, format=, option=)</code></td><td><code>kind</code>: bar, line, area, scatter, pie. <code>series</code> pivots long data. <code>option</code>: a raw <a href="https://echarts.apache.org/en/option.html">ECharts option</a> merged on top (JSON only)</td></tr>
+<tr><td><code>Table(data, columns=, format=, page_size=)</code></td><td><code>columns</code>: a list, or <code>{column: label}</code></td></tr>
+<tr><td><code>Map(data, lat=, lon=, geometry=, label=, color=, popup=, overlays=, center=, zoom=, layers=)</code></td><td>points or shapes on a basemap; <code>color</code> colours by a column; <code>overlays</code> takes <code>Tiles(...)</code>; <code>center=(lon, lat)</code>/<code>zoom</code> frame a map without data; <code>layers</code> adds raw MapLibre layers over the sources <code>points</code> and <code>shapes</code>; a full-screen button unless <code>fullscreen=False</code></td></tr>
+<tr><td><code>Tiles("curated", dataset, filters=, color=, colors=, label=, popup=, emit=)</code></td><td>every row of a curated parquet as dots, however many (tiles cut by this server; nothing dropped or clustered at any zoom). The dataset is registered once in <code>widgets/datasets.py</code>: <code>dataset("tz_poi_master", "tz_poi_master/tz_poi_master.parquet", id="poi_id", lat="lat", lon="lon", properties=[...], filters=[...])</code>. Only its declared filters and properties can be asked for; tenant embeds only when it declares <code>tenant_scope</code>. Below its <code>low_zoom</code> tiles carry the colour only, and a click fetches that point</td></tr>
+<tr><td><code>Tiles(server, source, kind=, filters=, color=, colors=, weight=, minzoom=, label=, popup=, paint=, filter=)</code></td><td>vector tiles from a registered tile server, as <code>Map(overlays=[...])</code>: e.g. <code>Tiles("martin", "locations_heatmap_tile", kind="heatmap", weight="count", filters={"admin_1": "Gauteng"})</code> and <code>Tiles("martin", "locations_tile", minzoom=14, label="name")</code>. <code>kind="hexagons"</code> draws a heatmap source's H3 cells (<code>locations_heatmap_tile</code>) as hexagons coloured by <code>weight</code> (e.g. <code>"count"</code>) relative to the busiest one in view, grouping single points into finer cells where the source sends them; a click shows the count. The viewer's browser fetches them; a click fires <code>pg-widget:select</code> with the feature's properties (Martin's locations carry their <code>id</code>). <code>task ctl -- tiles</code> lists servers and sources</td></tr>
+<tr><td><code>List(data, label=, subtitle=, value=, badge=)</code></td><td>one item per row (also <code>Items</code>)</td></tr>
+<tr><td><code>Carousel(data, src=, caption=, height=, fit=)</code></td><td>images one at a time (arrows, thumbnails, swipe, arrow keys); <code>src</code> a column of https URLs, other rows left out. The viewer's browser loads them, so a host page's CSP needs their hosts in <code>img-src</code>: the layout lists them as <code>image_hosts</code>. See <code>widgets/outlet_photos.py</code></td></tr>
+<tr><td><code>Empty(message)</code></td><td>nothing to show, and why (the same markdown as <code>Text</code>). A render whose blocks are all <code>Empty</code> (or whose data blocks all came back without rows) is marked empty, so a host page can hide the widget (<code>empty="hide"</code>) or show the message</td></tr>
+<tr><td><code>Text(markdown)</code></td><td>paragraphs, <b>**bold**</b>, <i>*italic*</i>, <code>`code`</code>, "- " lists, https links</td></tr>
+</table>
+<p>Every block takes <code>title=</code> and <code>span=</code> (1, 2, 3 or <code>"full"</code>). Return one block, a list,
+or <code>Layout([...], columns=3)</code>. Formats: <code>int</code>, <code>number</code>, <code>decimal:1</code>,
+<code>percent</code>, <code>percent:1</code>, <code>currency:ZAR</code>, <code>date</code>, <code>datetime</code>.</p>
+
+<h2>Composing widgets</h2>
+<p>Make widgets reusable on their own, and let pages combine them. <code>Table</code>, <code>List</code>,
+<code>Chart</code>, <code>Map</code> and <code>Tiles</code> take <code>emit={"param": "column"}</code>: a click on a row,
+item, bar or map feature puts those values on the <code>pg-widget:select</code> event as <code>params</code>, and any
+widget on the page with <code>follow="#that-widget"</code> takes the ones it accepts as its own parameters.
+<code>Map(draw="area")</code> adds a draw tool that emits the drawn shape as <code>"lon lat,lon lat,..."</code>;
+<code>Tiles(..., drill="parent_id")</code> lets people click down a boundary hierarchy (Martin's
+<code>boundaries_africa_tile</code>). See <code>widgets/area_select.py</code> and <code>widgets/product_breakdown.py</code>:
+a picker that only emits, and a breakdown that takes <code>boundary_id</code> or <code>area</code> and emits
+<code>category</code>.</p>
+<pre><code>&lt;pg-widget id="picker" name="area-select"&gt;&lt;/pg-widget&gt;
+&lt;pg-widget id="mix" name="product-breakdown" follow="#picker"&gt;&lt;/pg-widget&gt;
+&lt;pg-widget name="product-breakdown" level="product" follow="#picker, #mix"&gt;&lt;/pg-widget&gt;</code></pre>
+
+<h2>Limits</h2>
+<ul>
+  <li><code>@widget(timeout=20)</code>: seconds a render may take (at most 60); slower calls are stopped.</li>
+  <li><code>@widget(cache=300)</code>: seconds a result is reused for the same parameters.</li>
+  <li>Output up to 1 MB; tables 1,000 rows, charts 5,000 points, maps 5,000 features (more is cut, with a warning).
+    More points on a map: a registered dataset with <code>Tiles("curated", ...)</code>.</li>
+  <li>Keep live queries small and say so in the widget: <code>product-breakdown</code> runs districts and drawn areas
+    up to 5,000 km² live, and reads provinces from a table a pipeline pre-computes.</li>
+</ul>
+
+<h2>Tenants: widgets for customers</h2>
+<p>A <b>tenant</b> is a customer we show data to: an M360 subscription, or one defined in
+<code>pipelines/pipelines/tenants/&lt;id&gt;.yaml</code>. The <code>entitlements</code> pipeline turns both into grants
+(countries, provinces, location types, survey fields, datasets, widgets) in the sandbox schema
+<code>entitlements</code>; <code>task ctl -- tenants</code> lists them. Pages for customers use a tenant embed and a
+tenant token, and the platform keeps each widget to the tenant. To make a widget tenant-safe:</p>
+<ul>
+  <li>Mark every input that picks data: <code>Param(UUID, scope="location")</code>, <code>scope="admin_1"</code>
+    (province) or <code>scope="country"</code>. Out of scope answers <code>not_found</code>, like a missing id.</li>
+  <li>Declare <code>@widget(tenant=True)</code> (refused while any id is unscoped).</li>
+  <li>Compute aggregates within <code>scope()</code> (the tenant's Scope, <code>None</code> elsewhere): averages and
+    "higher than N% of …" over the tenant's countries and provinces only (see <code>outlet_indices.py</code>).</li>
+  <li>Filter lookups by <code>scope()</code> in SQL so the names listed are the tenant's (they are filtered afterwards
+    anyway).</li>
+</ul>
+<p>The platform does the rest: survey fields the tenant may not view come back from <code>query()</code> as empty;
+<code>query("tenant", sql, dataset="accounts")</code> reads data curated for that tenant only (the SQL says
+<code>tenant_id = %(tenant_id)s</code>, the platform binds it); <code>Tiles(...)</code> go through the tile gateway,
+which forces the tenant's country and provinces onto Martin's query; ids a render emits are checked again, and a
+render that would leak is dropped. Test as a tenant:
+<code>run(path, tenant="playground:demo-brewing", location_id=...)</code>.</p>
+
+<h2>Who can see what</h2>
+<p>Widgets run as the widget server's identity: read-only on every source and store, and on curated. On a page, a
+widget answers only to an <b>embed key</b> registered for that page's origin
+(<code>task ctl -- add-embed &lt;app&gt; --origin https://app.example --widget bread-outlets --unscoped</code> for an internal tool, <code>--tenant</code> for customers' pages). On a plain
+embed, anything a widget shows should be fit for every user of the pages that embed it; customers' data goes behind a
+tenant embed (above), where the token decides.</p>
+</article>
+{% endblock %}

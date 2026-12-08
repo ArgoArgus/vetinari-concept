@@ -1,0 +1,53 @@
+# The shared login gate. A protected Ingress adds the annotation
+#   traefik.ingress.kubernetes.io/router.middlewares: data-oauth2-proxy@kubernetescrd
+# and its host gets a /oauth2 route to oauth2-proxy below, for the callback.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: oauth2-proxy
+  namespace: data
+spec:
+  forwardAuth:
+    address: http://oauth2-proxy.data.svc.cluster.local/
+    trustForwardHeader: true
+    authResponseHeaders:
+      - X-Auth-Request-User
+      - X-Auth-Request-Email
+      - X-Auth-Request-Groups
+      - X-Auth-Request-Preferred-Username
+---
+# Admins only, after the login gate above: oauth2-proxy's /oauth2/auth with
+# allowed_groups answers 202 for members of playground-admins and 403 for anyone
+# else. Chain it after data-oauth2-proxy, which signs people in first:
+#   traefik.ingress.kubernetes.io/router.middlewares: data-oauth2-proxy@kubernetescrd,data-oauth2-proxy-admins@kubernetescrd
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: oauth2-proxy-admins
+  namespace: data
+spec:
+  forwardAuth:
+    address: http://oauth2-proxy.data.svc.cluster.local/oauth2/auth?allowed_groups=playground-admins
+    trustForwardHeader: true
+---
+# /oauth2/* (callback, sign-out) on every protected host goes to oauth2-proxy
+# itself. An IngressRoute, because an Ingress can't point at a Service in
+# another namespace (MLflow's Ingress is in local-infra).
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: oauth2-proxy-callbacks
+  namespace: data
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: >-
+        (Host(`sql.playground.localhost`) || Host(`dagster.playground.localhost`) ||
+        Host(`mlflow.playground.localhost`) || Host(`apps.playground.localhost`) ||
+        Host(`home.playground.localhost`) || Host(`widgets.playground.localhost`) ||
+        Host(`gateway.playground.localhost`)) && PathPrefix(`/oauth2/`)
+      services:
+        - name: oauth2-proxy
+          port: 80
+  tls: {}

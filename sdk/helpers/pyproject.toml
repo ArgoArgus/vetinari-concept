@@ -1,0 +1,22 @@
+[project]
+name = "playground-helpers"
+version = "0.1.0"
+description = "Data Playground helpers: credentials, sandbox, S3 and LLM access without typing secrets"
+readme = "README.md"
+requires-python = ">=3.12"
+# Only what every mode needs. mlflow (LLM calls), duckdb (s3_setup),
+# openai (llm_client) and pandas, psycopg, pymysql (widgets) are imported
+# lazily; the images install them.
+dependencies = ["requests>=2.32"]
+
+# pd.read_csv("playground://<bucket>/<key>") etc. (see playground_helpers/fs.py)
+[project.entry-points."fsspec.specs"]
+playground = "playground_helpers.fs:PlaygroundFileSystem"
+
+[dependency-groups]
+dev = ["pytest==9.2.0", "requests-mock==1.12.1", "openai==3.42.0", "s3fs==2026.9.0",
+       "pandas==3.0.6", "duckdb==1.5.6", "dagster==1.13.26"]
+
+[build-system]
+requires = ["uv_build>=0.12.22,<0.13"]
+build-backend = "uv_build"

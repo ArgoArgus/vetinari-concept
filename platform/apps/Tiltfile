@@ -1,0 +1,25 @@
+# Apps (milestone 7): the marimo app server at apps.playground.localhost,
+# serving apps/ from main of playground/projects (git-sync). Label 4-apps.
+
+LABEL = '4-apps'
+
+def apps():
+    # A Mapbox public token for basemaps (see the script); maps fall back to
+    # CARTO's free tiles without one.
+    local_resource(
+        'mapbox-token',
+        cmd='bash platform/apps/mapbox-token.sh',
+        deps=['platform/apps/mapbox-token.sh'],
+        resource_deps=['openbao-platform'],
+        labels=[LABEL],
+    )
+    # The notebook image (built in the 2-workspace layer) runs the apps too.
+    k8s_yaml('platform/marimo-apps/marimo-apps.yaml')
+    k8s_resource(
+        'marimo-apps',
+        objects=['marimo-apps:serviceaccount:data', 'marimo-apps:ingress:data', 'git-sync:externalsecret:data'],
+        resource_deps=['sandbox-bootstrap', 'storage-bootstrap', 'openbao-platform',
+                       'networkpolicies', 'oauth2-proxy-routes', 'gitea-config'],
+        labels=[LABEL],
+        links=[link('https://apps.playground.localhost', 'marimo apps')],
+    )

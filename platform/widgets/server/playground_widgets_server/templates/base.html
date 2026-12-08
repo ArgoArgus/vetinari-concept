@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Widgets{% endblock %} · Data Playground</title>
+<link rel="stylesheet" href="/static/gallery.css">
+<script type="module" src="/embed.js"></script>
+<script type="module" src="/static/gallery.js"></script>
+<script>
+  try { const t = localStorage.getItem("pg-gallery-theme"); const d = t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches); document.documentElement.classList.add(d ? "dark" : "light"); } catch (e) {}
+</script>
+</head>
+<body data-page="{{ page }}" data-ref="{{ ref }}" data-public-url="{{ public_url }}" data-embed-demo="{{ embed_demo }}"{% block bodyattrs %}{% endblock %}>
+<header class="top">
+  <a class="brand" href="/"><span class="logo">▦</span> Widgets <span class="sub">Data Playground</span></a>
+  <nav>
+    <a href="/" {% if page == 'index' %}aria-current="page"{% endif %}>Gallery</a>
+    <a href="/tenants" {% if page == 'tenants' %}aria-current="page"{% endif %}>Tenants</a>
+    <a href="/docs" {% if page == 'docs' %}aria-current="page"{% endif %}>Authoring docs</a>
+    <a href="{{ embed_demo }}/" target="_blank" rel="noopener">Embed demo ↗</a>
+  </nav>
+  <div class="tools">
+    <label class="ref">Branch <select id="ref" aria-label="Branch or pull request"><option value="main">main</option></select></label>
+    <button id="theme" type="button" title="Light or dark">◐</button>
+    <span class="user">{{ user }}</span>
+  </div>
+</header>
+<main>
+{% block main %}{% endblock %}
+</main>
+</body>
+</html>

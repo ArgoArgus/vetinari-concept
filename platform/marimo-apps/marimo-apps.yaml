@@ -1,0 +1,152 @@
+# The marimo app server at apps.playground.localhost (section 6.11): one
+# Deployment serving every app in apps/ of the projects repo, behind oauth2-proxy.
+#
+# The apps run as service account marimo-apps, which OpenBao's `apps` role
+# (Kubernetes auth) is bound to: a read-only sandbox login (apps_reader) and S3
+# keys for the curated and team buckets. Every viewer sees what that identity
+# sees; apps have no access to anyone's personal schema or bucket.
+#
+# The apps come from main of playground/projects in Gitea: a git-sync sidecar
+# pulls it every 10 seconds, and marimo (--watch) picks up new and changed
+# apps. Production does the same against the production git host.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: git-sync
+  namespace: data
+spec:
+  refreshInterval: 1m
+  secretStoreRef: {kind: ClusterSecretStore, name: openbao}
+  target: {name: git-sync}
+  data:
+    - secretKey: username
+      remoteRef: {key: playground/services/git-sync, property: username}
+    - secretKey: token
+      remoteRef: {key: playground/services/git-sync, property: token}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: marimo-apps
+  namespace: data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: marimo-apps
+  namespace: data
+  labels: {app.kubernetes.io/name: marimo-apps}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: marimo-apps}
+  template:
+    metadata:
+      # component: playgroundctl's per-source network rules (outside-source-*) select pods by it.
+      labels: {app.kubernetes.io/name: marimo-apps, app.kubernetes.io/component: app-server}
+    spec:
+      serviceAccountName: marimo-apps
+      securityContext: {runAsUser: 1000, runAsGroup: 100, fsGroup: 100}
+      initContainers:
+        # A native sidecar: started before marimo, running alongside it.
+        - name: git-sync
+          image: registry.k8s.io/git-sync/git-sync:v4.8.0
+          restartPolicy: Always
+          args:
+            - --repo=http://gitea.local-infra.svc:3000/playground/projects.git
+            - --ref=main
+            # A directory git-sync creates itself: git refuses the volume's
+            # root, which belongs to root ("dubious ownership").
+            - --root=/git/repo
+            - --link=current
+            - --period=10s
+            - --password-file=/etc/git-sync/token
+          env:
+            - name: GITSYNC_USERNAME
+              valueFrom: {secretKeyRef: {name: git-sync, key: username}}
+          resources:
+            requests: {cpu: 5m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: git, mountPath: /git}
+            - {name: git-sync, mountPath: /etc/git-sync, readOnly: true}
+      containers:
+        - name: marimo
+          image: playground-notebook           # replaced by Tilt with the built image
+          # The DuckDB extensions shipped in the image go where DuckDB looks
+          # (the pod has no internet to download them). Then, once git-sync
+          # has the first checkout, serve its apps/ folder.
+          # --no-token: marimo's own login is off; oauth2-proxy guards the URL.
+          command: [bash, -c]
+          args:
+            - >-
+              mkdir -p ~/.duckdb && cp -r /opt/duckdb/extensions ~/.duckdb/ &&
+              until [ -d /git/repo/current/apps ]; do sleep 2; done &&
+              exec marimo run /git/repo/current/apps --host 0.0.0.0 --port 2718 --headless --watch --no-token
+          env:
+            - {name: BAO_ADDR, value: "http://openbao.local-infra.svc:8200"}
+            # Registered outside stores go through the egress proxy (only their hosts are allowed).
+            - {name: PLAYGROUND_EGRESS_PROXY, value: "http://egress-proxy.local-infra.svc:3128"}
+            # No sharing to marimo's public services or HTML publishing (marimo's admin setting).
+            - {name: MARIMO_RESTRICT_SHARING, value: "1"}
+            - {name: MLFLOW_TRACKING_URI, value: "http://mlflow.local-infra.svc:5000"}
+            - {name: MLFLOW_DEPLOYMENTS_TARGET, value: "http://mlflow-gateway.local-infra.svc:5000"}
+            - {name: SANDBOX_HOST, value: sandbox-rw.data.svc}
+            - {name: S3_ENDPOINT, value: "seaweedfs-s3.data.svc:8333"}
+            - {name: SSL_CERT_FILE, value: /etc/playground-ca/ca-bundle.crt}
+            - {name: REQUESTS_CA_BUNDLE, value: /etc/playground-ca/ca-bundle.crt}
+            # Local convenience: the live helpers from sdk/helpers ahead of the
+            # image's copy. Production uses the image's.
+            - {name: PYTHONPATH, value: /opt/sdk-helpers/src}
+          ports:
+            - {name: http, containerPort: 2718}
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: git, mountPath: /git, readOnly: true}
+            - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
+            - {name: sdk-helpers, mountPath: /opt/sdk-helpers, readOnly: true}
+      volumes:
+        - name: git
+          emptyDir: {}
+        - name: git-sync
+          secret: {secretName: git-sync}
+        - name: playground-ca
+          configMap: {name: playground-ca}
+        - name: sdk-helpers
+          hostPath: {path: /mnt/sdk-helpers, type: Directory}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: marimo-apps
+  namespace: data
+spec:
+  selector: {app.kubernetes.io/name: marimo-apps}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: marimo-apps
+  namespace: data
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: data-oauth2-proxy@kubernetescrd
+spec:
+  rules:
+    - host: apps.playground.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: marimo-apps, port: {number: 80}}

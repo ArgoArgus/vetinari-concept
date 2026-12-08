@@ -1,0 +1,23 @@
+# The widget server (service account data/widgets): read-only, but wider than
+# apps. Widgets may read every source and store (through their fixed read-only
+# logins) and curated; not `team` and not anyone's own schema or bucket.
+path "db-sandbox/static-creds/widgets_reader"       { capabilities = ["read"] }
+path "kv/data/playground/services/s3/widgets"       { capabilities = ["read"] }
+path "kv/data/playground/sources/*"                 { capabilities = ["read"] }
+path "kv/data/playground/stores/*"                  { capabilities = ["read"] }
+path "kv/metadata/playground/sources"               { capabilities = ["list"] }
+path "kv/metadata/playground/sources/"              { capabilities = ["list"] }
+path "kv/metadata/playground/stores"                { capabilities = ["list"] }
+path "kv/metadata/playground/stores/"               { capabilities = ["list"] }
+
+# Embed keys (written by playgroundctl add-embed), checked on every API call.
+path "kv/data/playground/widgets/embeds/*"          { capabilities = ["read"] }
+path "kv/metadata/playground/widgets/embeds"        { capabilities = ["list"] }
+path "kv/metadata/playground/widgets/embeds/"       { capabilities = ["list"] }
+
+# Public settings every identity may read (the Mapbox browser token for basemaps).
+path "kv/data/playground/public/*" { capabilities = ["read"] }
+
+# Tenant tokens: the signing key, the tenant embeds' secret hashes and the
+# issued tokens (written by playgroundctl; see the server's tenancy.py).
+path "kv/data/playground/widgets/tenancy"           { capabilities = ["read"] }

@@ -1,0 +1,42 @@
+"""{{ title }}{% if description %}: {{ description }}{% endif %}
+
+Try it in a notebook before opening a pull request:
+
+    from playground_helpers.widgets import run
+    run("~/projects/widgets/{{ widget_name }}.py", {{ param_name }}={% if param_type == 'int' %}{{ example }}{% else %}"{{ example }}"{% endif %}, lookups=True)
+"""
+
+from playground_helpers.widgets import Chart, Empty, Kpi, Map, Param, Table, query, widget
+{%- if param_type == 'uuid' %}
+from playground_helpers.widgets import UUID
+{%- endif %}
+
+
+def lookup_{{ param_name }}(q: str, limit: int):
+    """(value, label) rows for the gallery's picker: replace with your table."""
+    return query("{{ source }}", """
+        select id::text, name from warehouse.locations
+        where name ilike %(q)s order by name limit %(n)s""", q=f"%{q}%", n=limit)
+
+
+@widget(title="{{ title }}", category="{{ category }}", kind="{{ kind }}", tags=["{{ source }}"], cache=300,
+        {%- if tenant_safe %} tenant=True,{% endif %} params={
+    # {% if tenant_safe %}tenant=True: customers' pages can show it; the id is checked against each tenant's area{% else %}Not for customers' pages (tenant=True and a scoped id make a widget tenant-safe){% endif %}
+    "{{ param_name }}": Param({% if param_type == 'uuid' %}UUID{% else %}{{ param_type }}{% endif %}, example={% if param_type == 'int' %}{{ example }}{% else %}"{{ example }}"{% endif %}, lookup=lookup_{{ param_name }}
+                         {%- if tenant_safe %}, scope="{{ 'location' if param_name == 'location_id' else 'boundary' }}"{% endif %}),
+})
+def {{ widget_name }}({{ param_name }}):
+    """{{ description or title }}"""
+    rows = query("{{ source }}", """
+        select l.name, g.admin_1, l.start_latitude as lat, l.start_longitude as lon
+        from warehouse.locations l left join warehouse.location_geometry g on g.location_id = l.id
+        where l.id = %(id)s{% if param_type == 'uuid' %}::uuid{% endif %}""", id=str({{ param_name }}))
+    if rows.empty:
+        # Empty: the page can hide the widget (empty="hide") or show this message.
+        return Empty(f"Nothing found for `{{ '{' }}{{ param_name }}{{ '}' }}`.")
+    return [
+        Kpi(rows, value="name", caption="admin_1", span="full"),
+        Table(rows, title="Details", span="full"),
+        # Chart(df, kind="bar", x="category", y="value", title="..."),
+        # Map(rows, lat="lat", lon="lon", label="name"),
+    ]

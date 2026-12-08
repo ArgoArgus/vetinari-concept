@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Outlets · widget demos</title>
+<link rel="stylesheet" href="/demo.css">
+<!-- Signed in as a tenant (top bar): loads embed.js with the tenant embed key and the backend's token URL. -->
+<script src="/tenant.js"></script>
+</head>
+<body>
+<div class="app">
+<nav id="nav" aria-label="Demos"></nav>
+<main>
+  <h1>Outlets: Martin tiles</h1>
+  <p class="lead">Outlet density from Martin's vector tiles (through the widget server's tile gateway, which keeps them
+  to the signed-in tenant's country and provinces), then one dot per outlet from zoom 14. Click an outlet, or search one
+  by name, and its survey photos, indices, warehouse profile and motion foot traffic follow it: all of it only what
+  the tenant in the top bar is entitled to. Switch tenant there. Glue: a few lines of script.</p>
+  <div class="toolbar">
+    <label>Find an outlet <input id="outlet-q" list="outlets" placeholder="type a name in this tenant's area…"></label>
+    <datalist id="outlets"></datalist>
+    <label>Days of motion <select id="days"><option>1</option><option selected>3</option><option>7</option><option>14</option></select></label>
+  </div>
+  <div class="grid">
+    <pg-widget class="c12" id="outlet-map" name="outlet-map" theme="auto"></pg-widget>
+    <pg-widget class="c7" id="outlet-photos" name="outlet-photos" theme="auto" hidden></pg-widget>
+    <pg-widget class="c5" id="outlet-indices" name="outlet-indices" theme="auto" hidden></pg-widget>
+    <pg-widget class="c6" id="outlet-profile" name="outlet-profile" theme="auto" hidden></pg-widget>
+    <pg-widget class="c6" id="outlet-traffic" name="outlet-foot-traffic" days="3" theme="auto" hidden></pg-widget>
+  </div>
+  <details id="wired"></details>
+</main>
+</div>
+<script src="/nav.js" defer></script>
+<script data-glue="On sign-in, the tenant's first outlet; clicking an outlet (or picking one in the search box) sets location-id on the photos, indices, profile and foot traffic">
+  const DETAIL = ["outlet-photos", "outlet-indices", "outlet-profile", "outlet-traffic"];
+  const pick = (id) => DETAIL.forEach((w) => { const el = document.getElementById(w); el.setAttribute("location-id", id); demoTenant.show(el); });
+  const q = document.getElementById("outlet-q"), list = document.getElementById("outlets");
+  document.getElementById("outlet-map").addEventListener("pg-widget:select", (e) => {
+    const id = (e.detail.params && e.detail.params.location_id) || (e.detail.row && e.detail.row.id);
+    if (id) { pick(id); q.value = (e.detail.row && e.detail.row.name) || ""; }
+  });
+  document.getElementById("days").addEventListener("change", (e) => document.getElementById("outlet-traffic").setAttribute("days", e.target.value));
+  let timer, labels = new Map();
+  const search = async () => {   // the name search is scoped too: it lists the tenant's outlets only
+    const r = await demoTenant.get(`/widgets/outlet-profile/lookup/location_id?limit=15&q=${encodeURIComponent(q.value)}`);
+    const rows = r.ok ? await r.json() : [];
+    labels = new Map(rows.map((x) => [x.label, x.value]));
+    list.replaceChildren(...rows.map((x) => Object.assign(document.createElement("option"), {value: x.label})));
+    return rows;
+  };
+  q.addEventListener("input", () => {
+    clearTimeout(timer);
+    if (labels.has(q.value)) { pick(labels.get(q.value)); return; }
+    timer = setTimeout(search, 250);
+  });
+  document.addEventListener("demo:tenant", async () => {
+    q.value = "";
+    const rows = await search();
+    if (rows.length) { pick(rows[0].value); q.value = rows[0].label; }
+  });
+</script>
+</body>
+</html>

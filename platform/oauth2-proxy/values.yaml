@@ -1,0 +1,50 @@
+# oauth2-proxy chart 10.7.1 (oauth2-proxy v7.15.5). Keys checked against the
+# chart's values.yaml.
+#
+# One instance in front of every web UI that has no Keycloak login of its own
+# (CloudBeaver, Dagster, MLflow, marimo apps), used as a Traefik forwardAuth
+# middleware (middleware.yaml): Traefik asks it about every request; it answers
+# 202 for a signed-in member of playground-users, and otherwise a redirect to
+# Keycloak, which Traefik passes to the browser.
+
+config:
+  existingSecret: oauth2-proxy         # client-id, client-secret, cookie-secret (from OpenBao)
+  cookieName: _playground_auth
+  emailDomains: ["*"]
+  upstreams: ["static://202"]          # forwardAuth only: no real upstream
+
+extraArgs:
+  # Plain oidc, not keycloak-oidc: that one also adds every realm role to the
+  # groups as "role:<name>" (default-roles-playground, offline_access, ...),
+  # and CloudBeaver makes each group a team, failing the sign-in on teams it
+  # doesn't have. Groups come only from the clients' "groups" claim.
+  provider: oidc
+  oidc-groups-claim: groups
+  oidc-issuer-url: https://auth.playground.localhost/realms/playground
+  provider-ca-file: /etc/playground-ca/ca.crt
+  allowed-group: playground-users
+  code-challenge-method: S256
+  # Behind Traefik: take host, scheme and URI from X-Forwarded-*, so the
+  # callback is https://<the protected host>/oauth2/callback.
+  reverse-proxy: true
+  skip-provider-button: true
+  whitelist-domain: .playground.localhost
+  cookie-secure: true
+  cookie-samesite: lax
+  # Identity headers for the upstream (X-Auth-Request-User, -Email, -Groups,
+  # -Preferred-Username), copied onto the request by the middleware.
+  set-xauthrequest: true
+  silence-ping-logging: true
+
+extraVolumes:
+  - name: playground-ca
+    configMap: {name: playground-ca}
+extraVolumeMounts:
+  - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
+
+resources:
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {memory: 128Mi}
+
+podDisruptionBudget:
+  enabled: false

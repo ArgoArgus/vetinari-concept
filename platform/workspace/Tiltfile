@@ -1,0 +1,182 @@
+# The workspace (milestone 5): the notebook image, JupyterHub, oauth2-proxy,
+# CloudBeaver and the `data` namespace NetworkPolicies. Label 2-workspace.
+
+load('ext://helm_resource', 'helm_resource')
+
+LABEL = '2-workspace'
+CTL = 'uv run --quiet --project platform/tools/playgroundctl playgroundctl'
+DEMO_USERS = ['jaco', 'second']
+
+def chart(name, chart, repo, version, values, image_deps=[], image_keys=[], resource_deps=[], links=[]):
+    helm_resource(
+        name,
+        chart,
+        namespace='data',
+        flags=['--repo', repo, '--version', version, '--values', values, '--timeout', '20m'],
+        deps=[values],
+        image_deps=image_deps,
+        image_keys=image_keys,
+        resource_deps=resource_deps,
+        labels=[LABEL],
+        links=links,
+    )
+
+def workspace():
+    # --- Secrets: oauth2-proxy's cookie secret into OpenBao, then synced ------
+    local_resource(
+        'workspace-secrets',
+        cmd='bash platform/workspace/secrets.sh',
+        deps=['platform/workspace/secrets.sh'],
+        resource_deps=['openbao-config', 'keycloak-config'],
+        labels=[LABEL],
+    )
+    k8s_yaml('platform/workspace/external-secrets.yaml')
+    k8s_resource(
+        new_name='workspace-external-secrets',
+        objects=['jupyterhub-oauth:externalsecret:data', 'oauth2-proxy:externalsecret:data'],
+        resource_deps=['workspace-secrets', 'secret-store'],
+        labels=[LABEL],
+    )
+
+    # --- NetworkPolicies -------------------------------------------------------
+    k8s_yaml('platform/networkpolicies/data.yaml')
+    k8s_resource(
+        new_name='networkpolicies',
+        objects=['%s:networkpolicy:data' % n for n in [
+            'default-deny-ingress', 'allow-from-traefik', 'allow-cnpg-operator', 'sandbox-clients',
+            'keycloak-db-clients', 'seaweedfs-clients', 'no-internet', 'dagster-code-server',
+            'marimo-apps-egress', 'widgets-egress', 'widgets-from-app-backends']],
+        resource_deps=['sandbox-bootstrap', 'seaweedfs'],
+        labels=[LABEL],
+    )
+
+    # --- Notebook image and JupyterHub -----------------------------------------
+    docker_build('playground-notebook', 'sdk', dockerfile='sdk/images/notebook/Dockerfile')
+    chart('jupyterhub', 'jupyterhub', 'https://hub.jupyter.org/helm-chart', '4.4.3',
+          'platform/jupyterhub/values.yaml',
+          image_deps=['playground-notebook'],
+          image_keys=[('singleuser.image.name', 'singleuser.image.tag')],
+          resource_deps=['workspace-external-secrets', 'onboard-users', 'networkpolicies'],
+          links=[link('https://hub.playground.localhost', 'JupyterHub')])
+
+    # --- oauth2-proxy: the login gate for the other web UIs ----------------------
+    chart('oauth2-proxy', 'oauth2-proxy', 'https://oauth2-proxy.github.io/manifests', '10.7.1',
+          'platform/oauth2-proxy/values.yaml',
+          resource_deps=['workspace-external-secrets', 'networkpolicies'])
+    k8s_yaml('platform/oauth2-proxy/middleware.yaml')
+    k8s_resource(
+        new_name='oauth2-proxy-routes',
+        objects=['oauth2-proxy:middleware:data', 'oauth2-proxy-admins:middleware:data',
+                 'oauth2-proxy-callbacks:ingressroute:data'],
+        resource_deps=['oauth2-proxy'],
+        labels=[LABEL],
+    )
+
+    # --- Home page: links to every tool (home.playground.localhost) -----------
+    home = {f: str(read_file('platform/home/' + f)) for f in ['index.html', 'nginx.conf']}
+    k8s_yaml(encode_yaml({
+        'apiVersion': 'v1', 'kind': 'ConfigMap',
+        'metadata': {'name': 'home', 'namespace': 'data'},
+        'data': home,
+    }))
+    home_hash = str(hash(home['index.html'] + home['nginx.conf']))
+    k8s_yaml(blob(str(read_file('platform/home/home.yaml')).replace('__CONFIG_HASH__', home_hash)))
+    k8s_resource(
+        'home',
+        objects=['home:configmap:data', 'home:ingress:data'],
+        resource_deps=['oauth2-proxy-routes', 'networkpolicies'],
+        labels=[LABEL],
+        links=[link('https://home.playground.localhost', 'home page')],
+    )
+
+    # --- CloudBeaver -----------------------------------------------------------
+    conf = {f: str(read_file('platform/cloudbeaver/' + f))
+            for f in ['cloudbeaver.conf', 'initial-data.conf', 'initial-data-sources.conf']}
+    k8s_yaml(encode_yaml({
+        'apiVersion': 'v1', 'kind': 'ConfigMap',
+        'metadata': {'name': 'cloudbeaver-conf', 'namespace': 'data'},
+        'data': conf,
+    }))
+    conf_hash = str(hash(''.join([conf[k] for k in sorted(conf.keys())])))
+    k8s_yaml(blob(str(read_file('platform/cloudbeaver/cloudbeaver.yaml')).replace('__CONF_HASH__', '"%s"' % conf_hash)))
+    k8s_resource(
+        'cloudbeaver',
+        objects=['cloudbeaver:persistentvolumeclaim:data', 'cloudbeaver:ingress:data',
+                 'cloudbeaver-conf:configmap:data', 'cloudbeaver-admin:externalsecret:data'],
+        resource_deps=['workspace-secrets', 'secret-store', 'oauth2-proxy-routes', 'networkpolicies'],
+        labels=[LABEL],
+        links=[link('https://sql.playground.localhost', 'CloudBeaver')],
+    )
+
+    # --- Gitea: the projects repository (stand-in for the production git host)
+    local_resource(
+        'gitea-secrets',
+        cmd='bash platform/gitea/secrets.sh',
+        deps=['platform/gitea/secrets.sh'],
+        resource_deps=['openbao-config'],
+        labels=[LABEL],
+    )
+    k8s_yaml('platform/gitea/gitea.yaml')
+    k8s_resource(
+        'gitea',
+        objects=['gitea:persistentvolumeclaim:local-infra', 'gitea:externalsecret:local-infra',
+                 'gitea:ingress:local-infra'],
+        resource_deps=['gitea-secrets', 'secret-store', 'certs'],
+        labels=[LABEL],
+        links=[link('https://git.playground.localhost', 'Gitea')],
+    )
+    # Admin, Keycloak sign-in, bot, org, repo and branch protection; then the
+    # repo's first content (from projects/) and everyone's git account.
+    local_resource(
+        'gitea-config',
+        cmd=' && '.join([CTL + ' bootstrap-git', 'bash platform/gitea/seed.sh'] +
+                        [CTL + ' onboard ' + u for u in DEMO_USERS]),
+        deps=['platform/gitea/seed.sh'],
+        resource_deps=['gitea', 'keycloak-config', 'onboard-users'],
+        labels=[LABEL],
+    )
+
+    # --- The files page: buckets in a browser, any file size (SFTPGo, stateless) ---
+    # Its people come from OpenBao (playgroundctl files-sync; onboard and offboard
+    # run it too), each with their own SeaweedFS keys.
+    local_resource(
+        'files-config',
+        cmd=CTL + ' files-sync',
+        deps=['platform/tools/playgroundctl/src/playgroundctl/files.py'],
+        resource_deps=['onboard-users'],
+        labels=[LABEL],
+    )
+    k8s_yaml('platform/files/files.yaml')
+    k8s_resource(
+        'sftpgo',
+        objects=['sftpgo-oidc:externalsecret:data', 'files:ingress:data'],
+        resource_deps=['files-config', 'keycloak-config', 'secret-store', 'certs', 'networkpolicies'],
+        labels=[LABEL],
+        links=[link('https://files.playground.localhost', 'Files')],
+    )
+
+    # --- Outside sources and stores (playgroundctl add-source / add-store) ----
+    # The allow-list and the per-source policies are written by playgroundctl
+    # from ConfigMap data/outside-sources; this re-applies them at bring-up.
+    local_resource(
+        'outside-sync',
+        cmd=CTL + ' sync-outside && ' + CTL + ' sync-tiles',
+        deps=['platform/tools/playgroundctl/src/playgroundctl/outside.py',
+              'platform/tools/playgroundctl/src/playgroundctl/tiles.py'],
+        resource_deps=['networkpolicies'],
+        labels=[LABEL],
+    )
+    # OpenBao runs in dev mode and forgets source passwords and store keys when the cluster stops
+    # (outside-sync restores stores read without keys). This step goes red, listing the add-source /
+    # add-store commands to run, while any are missing; nothing waits for it. Re-run it once they are added.
+    local_resource(
+        'outside-logins',
+        cmd=CTL + ' sources --check',
+        resource_deps=['outside-sync'],
+        labels=[LABEL],
+    )
+    proxy = str(read_file('platform/egress-proxy/egress-proxy.yaml'))
+    k8s_yaml(blob(proxy.replace('__CONFIG_HASH__', str(hash(proxy)))))
+    k8s_resource('egress-proxy', objects=['egress-proxy:configmap:local-infra'],
+                 resource_deps=['outside-sync'], labels=[LABEL])
+

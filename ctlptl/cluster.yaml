@@ -1,0 +1,75 @@
+# k3d cluster plus local registry, applied with `task up` (ctlptl apply -f).
+# __PROJECT_ROOT__ is replaced by the Taskfile with the repo's absolute path:
+# k3d needs absolute host paths and ctlptl doesn't expand variables.
+apiVersion: ctlptl.dev/v1alpha1
+kind: Registry
+name: ctlptl-registry
+port: 5005
+---
+apiVersion: ctlptl.dev/v1alpha1
+kind: Cluster
+name: k3d-playground
+product: k3d
+registry: ctlptl-registry
+k3d:
+  v1alpha5Simple:
+    servers: 1
+    # One node: on a laptop a second (agent) node only duplicated every image
+    # and made restarts fragile (pinned addresses). Folded into the server on
+    # 2026-11-19 (platform/tools/move-volume.py).
+    agents: 0
+    image: rancher/k3s:v1.37.1-k3s1
+    ports:
+      - port: 80:80
+        nodeFilters: [loadbalancer]
+      - port: 443:443
+        nodeFilters: [loadbalancer]
+      - port: 5432:5432
+        nodeFilters: [loadbalancer]
+    volumes:
+      # Unused since milestone 8 (Dagster and the app server now take the
+      # projects from Gitea); kept so existing clusters needn't be recreated.
+      - volume: __PROJECT_ROOT__/projects:/mnt/projects
+        nodeFilters: [server:*]
+      # Local convenience: the helpers package, pip-installed -e in user pods.
+      - volume: __PROJECT_ROOT__/sdk/helpers:/mnt/sdk-helpers
+        nodeFilters: [server:*]
+    options:
+      k3s:
+        extraArgs:
+          # We install our own Traefik so we control the postgres entrypoint.
+          - arg: --disable=traefik
+            nodeFilters: [server:*]
+          # Embedded etcd instead of the default SQLite (kine). On Docker
+          # Desktop/WSL2, kine's compaction failed fatally under the I/O load
+          # of a full bring-up ("Transaction commit failed") and k3s restarted.
+          - arg: --cluster-init
+            nodeFilters: [server:*]
+          # Throwaway cluster: etcd skips fsync, so a slow (HDD-backed) Docker
+          # disk can't stall it for seconds. A crash may corrupt the cluster;
+          # `task reset` rebuilds it. Never do this in production.
+          - arg: --etcd-arg=unsafe-no-fsync=true
+            nodeFilters: [server:*]
+          # k3s exits when a controller loses its leader lease. A busy laptop
+          # (here: a parallel cargo build in the same WSL VM) can stall disk
+          # syncs for tens of seconds, which is longer than the default 15s
+          # lease. Longer leases make a stall slow instead of fatal.
+          - arg: --kube-controller-manager-arg=leader-elect-lease-duration=60s
+            nodeFilters: [server:*]
+          - arg: --kube-controller-manager-arg=leader-elect-renew-deadline=45s
+            nodeFilters: [server:*]
+          - arg: --kube-scheduler-arg=leader-elect-lease-duration=60s
+            nodeFilters: [server:*]
+          - arg: --kube-scheduler-arg=leader-elect-renew-deadline=45s
+            nodeFilters: [server:*]
+          - arg: --kube-cloud-controller-manager-arg=leader-elect-lease-duration=60s
+            nodeFilters: [server:*]
+          - arg: --kube-cloud-controller-manager-arg=leader-elect-renew-deadline=45s
+            nodeFilters: [server:*]
+          # Kubernetes >= 1.35 refuses to start on cgroup v1 by default, which
+          # Docker Desktop on WSL2 still uses. Harmless on cgroup v2 hosts.
+          - arg: --kubelet-arg=fail-cgroupv1=false
+            nodeFilters: [server:*]
+      kubeconfig:
+        updateDefaultKubeconfig: true
+        switchCurrentContext: true

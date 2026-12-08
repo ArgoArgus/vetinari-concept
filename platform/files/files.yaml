@@ -1,0 +1,114 @@
+# The files page at files.playground.localhost: the buckets in a browser, for
+# files of any size (JupyterLab's bucket panels lose all but the last 1 MB of
+# uploads over 15 MB). SFTPGo's web client only: no SFTP, FTP, WebDAV, admin
+# UI or REST API, sign-in through Keycloak, no share links.
+#
+# Stateless: the in-memory data provider loads its people from the Secret
+# sftpgo-users, written from OpenBao by `playgroundctl files-sync` (each person
+# with their own SeaweedFS keys, so SeaweedFS keeps deciding what they may do).
+# Settings are SFTPGO_<section>__<key> environment variables (docs.sftpgo.com).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: sftpgo-oidc
+  namespace: data
+spec:
+  refreshInterval: 1m
+  secretStoreRef: {kind: ClusterSecretStore, name: openbao}
+  target: {name: sftpgo-oidc}
+  data:
+    - secretKey: client_secret
+      remoteRef: {key: playground/clients/sftpgo, property: client_secret}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sftpgo
+  namespace: data
+  labels: {app.kubernetes.io/name: sftpgo}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: sftpgo}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: sftpgo}
+    spec:
+      securityContext: {runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, runAsNonRoot: true}
+      containers:
+        - name: sftpgo
+          image: drakkan/sftpgo:v2.7.6
+          env:
+            # People and folders: loaded from the file at start, nothing written back.
+            - {name: SFTPGO_DATA_PROVIDER__DRIVER, value: memory}
+            - {name: SFTPGO_DATA_PROVIDER__NAME, value: /etc/playground-files/users.json}
+            # The web client only.
+            - {name: SFTPGO_SFTPD__BINDINGS__0__PORT, value: "0"}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__PORT, value: "8080"}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__ENABLE_WEB_ADMIN, value: "false"}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__ENABLE_REST_API, value: "false"}
+            # Keycloak is the only way in: no login form (8), no user token (32) or API key (128) logins.
+            - {name: SFTPGO_HTTPD__BINDINGS__0__DISABLED_LOGIN_METHODS, value: "168"}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__OIDC__CONFIG_URL, value: "https://auth.playground.localhost/realms/playground"}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__OIDC__CLIENT_ID, value: sftpgo}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__OIDC__CLIENT_SECRET_FILE, value: /etc/sftpgo-oidc/client_secret}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__OIDC__REDIRECT_BASE_URL, value: "https://files.playground.localhost"}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__OIDC__USERNAME_FIELD, value: preferred_username}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__BRANDING__WEB_CLIENT__NAME, value: "Playground files"}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__BRANDING__WEB_CLIENT__SHORT_NAME, value: "Files"}
+            # Keycloak's discovery document is served over HTTPS with the demo CA.
+            - {name: SSL_CERT_FILE, value: /etc/playground-ca/ca-bundle.crt}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 3
+            failureThreshold: 60
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            # Uploads stream to SeaweedFS in 16 MB parts, 4 at a time: ~64 MB per upload in flight.
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: users, mountPath: /etc/playground-files, readOnly: true}
+            - {name: oidc, mountPath: /etc/sftpgo-oidc, readOnly: true}
+            - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
+            - {name: work, mountPath: /srv/sftpgo}
+            - {name: work, mountPath: /var/lib/sftpgo, subPath: state}
+      volumes:
+        - name: users
+          secret: {secretName: sftpgo-users}
+        - name: oidc
+          secret: {secretName: sftpgo-oidc}
+        - name: playground-ca
+          configMap: {name: playground-ca}
+        - name: work           # people's (empty) home folders and SFTPGo's scratch files; the data is in SeaweedFS
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sftpgo
+  namespace: data
+spec:
+  selector: {app.kubernetes.io/name: sftpgo}
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: files
+  namespace: data
+spec:
+  rules:
+    - host: files.playground.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: sftpgo, port: {number: 8080}}

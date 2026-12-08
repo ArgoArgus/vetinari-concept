@@ -1,0 +1,101 @@
+# Single-node SeaweedFS: master, volume, filer and S3 gateway in one process.
+# Identities and buckets live in the filer (on the PVC) and are managed with
+# `weed shell` by configure.sh and playgroundctl. With at least one identity
+# configured, anonymous requests are denied.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: seaweedfs
+  namespace: data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 5Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seaweedfs
+  namespace: data
+  labels: {app.kubernetes.io/name: seaweedfs}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: seaweedfs}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: seaweedfs}
+    spec:
+      containers:
+        - name: seaweedfs
+          image: chrislusf/seaweedfs:4.48
+          workingDir: /data
+          command: [weed]
+          env:
+            - {name: WEED_MASTER_VOLUME_GROWTH_COPY_1, value: "2"}
+          args:
+            - server
+            - -dir=/data
+            - -ip=127.0.0.1
+            - -ip.bind=0.0.0.0
+            # Every bucket is a collection with volumes of its own, and the
+            # master grows a collection 7 volumes at a time by default
+            # (WEED_MASTER_VOLUME_GROWTH_COPY_1 below makes that 2). Volumes
+            # fill as data is written, so a high count costs no disk.
+            - -master.volumeSizeLimitMB=128
+            - -volume.max=64
+            - -filer
+            - -s3
+            - -s3.port=8333
+          ports:
+            - {name: s3, containerPort: 8333}
+          readinessProbe:
+            tcpSocket: {port: s3}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 768Mi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: seaweedfs}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs-s3
+  namespace: data
+spec:
+  selector: {app.kubernetes.io/name: seaweedfs}
+  ports:
+    - {name: s3, port: 8333, targetPort: s3}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: seaweedfs-s3
+  namespace: data
+spec:
+  rules:
+    - host: s3.playground.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: seaweedfs-s3, port: {name: s3}}}
+---
+# The admin identity, synced from OpenBao KV. `playgroundctl bootstrap`
+# generates it there if missing and applies it to SeaweedFS from this Secret.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: seaweedfs-admin
+  namespace: data
+spec:
+  refreshInterval: 1m
+  secretStoreRef: {kind: ClusterSecretStore, name: openbao}
+  target: {name: seaweedfs-admin}
+  dataFrom:
+    - extract: {key: playground/services/s3/admin}

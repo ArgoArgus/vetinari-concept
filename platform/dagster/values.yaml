@@ -1,0 +1,104 @@
+# Dagster chart 1.13.26. Keys checked against the chart's values.yaml (and its
+# dagster-user-deployments subchart). The code image is set by Tilt.
+
+telemetry:
+  enabled: false                      # no internet from `data`
+
+# Storage: the sandbox cluster's `dagster` database, as the `dagster` role.
+# Its password is OpenBao's static credential, put in this Secret by
+# platform/dagster/db-secret.sh. No Postgres of the chart's own.
+postgresql:
+  enabled: false
+  postgresqlHost: sandbox-rw.data.svc
+  postgresqlUsername: dagster
+  postgresqlDatabase: dagster
+  postgresqlParams:
+    sslmode: require
+  service:
+    port: 5432
+generatePostgresqlPasswordSecret: false
+global:
+  postgresqlSecretName: dagster-postgresql-secret
+
+dagsterWebserver:
+  image:
+    repository: docker.io/dagster/dagster-celery-k8s
+    tag: 1.13.26
+    pullPolicy: IfNotPresent
+  checkDbReadyInitContainer: false    # would pull a separate postgres image
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 768Mi}
+
+dagsterDaemon:
+  image:
+    repository: docker.io/dagster/dagster-celery-k8s
+    tag: 1.13.26
+    pullPolicy: IfNotPresent
+  checkDbReadyInitContainer: false
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 768Mi}
+  runCoordinator:
+    enabled: true
+    type: QueuedRunCoordinator
+    config:
+      queuedRunCoordinator:
+        maxConcurrentRuns: 3
+        dequeueIntervalSeconds: 5
+  # The first run on a node pulls the code image, which on a slow laptop disk
+  # can take longer than the default 5 minutes.
+  runMonitoring:
+    enabled: true
+    startTimeoutSeconds: 900
+
+# Runs are Kubernetes Jobs in `data`. With includeConfigInLaunchedRuns they
+# get the code server's image, environment, volumes and service account
+# (dagster-run, which OpenBao's `pipelines` role is bound to).
+runLauncher:
+  type: K8sRunLauncher
+  config:
+    k8sRunLauncher:
+      jobNamespace: data
+      imagePullPolicy: IfNotPresent
+      resources:
+        requests: {cpu: 100m, memory: 256Mi}
+        limits: {memory: 1Gi}
+      runK8sConfig:
+        jobSpecConfig:
+          ttlSecondsAfterFinished: 3600
+
+dagster-user-deployments:
+  serviceAccount:
+    create: true
+    name: dagster-run
+  deployments:
+    - name: pipelines
+      image:
+        repository: playground-pipelines   # replaced by Tilt with the built image
+        tag: dev
+        pullPolicy: IfNotPresent
+      # The code is the image's: built from main of playground/projects on
+      # every merge (platform/pipelines/ci.sh). A new image restarts the code
+      # server, and Dagster's webserver picks the location up again.
+      codeServerArgs: ["-m", "pipelines.definitions", "-d", "/opt/dagster/app"]
+      port: 3030
+      includeConfigInLaunchedRuns:
+        enabled: true
+      env:
+        - {name: BAO_ADDR, value: "http://openbao.local-infra.svc:8200"}
+        - {name: MLFLOW_TRACKING_URI, value: "http://mlflow.local-infra.svc:5000"}
+        - {name: MLFLOW_DEPLOYMENTS_TARGET, value: "http://mlflow-gateway.local-infra.svc:5000"}
+        - {name: SANDBOX_HOST, value: sandbox-rw.data.svc}
+        - {name: S3_ENDPOINT, value: "seaweedfs-s3.data.svc:8333"}
+        - {name: PLAYGROUND_EGRESS_PROXY, value: "http://egress-proxy.local-infra.svc:3128"}
+        - {name: SSL_CERT_FILE, value: /etc/playground-ca/ca-bundle.crt}
+        - {name: REQUESTS_CA_BUNDLE, value: /etc/playground-ca/ca-bundle.crt}
+      volumes:
+        - name: playground-ca
+          configMap: {name: playground-ca}
+      volumeMounts:
+        - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
+      resources:
+        requests: {cpu: 50m, memory: 256Mi}
+        limits: {memory: 1Gi}

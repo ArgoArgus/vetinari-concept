@@ -1,0 +1,94 @@
+# The egress proxy: the only way from the platform's pods to object stores
+# outside the cluster. Pods in `data` have no internet route; a registered
+# store's hosts (`playgroundctl add-store`) are added to the allow-list
+# (ConfigMap egress-proxy-allowed, written by playgroundctl), and the helpers
+# send S3 traffic for outside stores through here. Everything else is refused.
+#
+# Databases outside the cluster don't use the proxy (Postgres isn't HTTP):
+# each registered source gets a NetworkPolicy for its addresses instead.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: egress-proxy
+  namespace: local-infra
+data:
+  squid.conf: |
+    http_port 3128
+    # Squid sizes its tables by the file-descriptor limit, which is about a
+    # million in a container: cap it, or it needs gigabytes at start.
+    max_filedescriptors 1024
+    # Short in-cluster names (seaweedfs-s3.data.svc) need the pod's DNS search
+    # domains, which Squid's own resolver ignores unless told.
+    dns_defnames on
+    # HTTPS (CONNECT) to allowed hosts only; plain HTTP only to the
+    # platform's own SeaweedFS (DuckDB uses one proxy for every S3 endpoint).
+    acl SSL_ports port 443
+    acl Safe_ports port 443 8333
+    acl CONNECT method CONNECT
+    acl allowed dstdomain "/etc/squid/allowed/domains"
+    http_access deny !Safe_ports
+    http_access deny CONNECT !SSL_ports
+    http_access allow allowed
+    http_access deny all
+    # A forward proxy only: no cache. Squid can't reopen the container's
+    # stdout/stderr by path here, so its messages go to the stderr it already
+    # has (-d 1) and the access log to a file:
+    #   kubectl -n local-infra exec deploy/egress-proxy -- tail /tmp/access.log
+    cache deny all
+    cache_mem 8 MB
+    access_log stdio:/tmp/access.log
+    cache_log /dev/null
+    logfile_rotate 0
+    pid_filename /tmp/squid.pid
+    coredump_dir /tmp
+    shutdown_lifetime 1 seconds
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: egress-proxy
+  namespace: local-infra
+  labels: {app.kubernetes.io/name: egress-proxy}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: egress-proxy}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: egress-proxy}
+      # Replaced by the Tiltfile with a hash of this file, so a config change
+      # rolls the pod (a subPath mount never sees ConfigMap updates).
+      annotations: {playground/config-hash: "__CONFIG_HASH__"}
+    spec:
+      # Squid's own `proxy` user from the start (no root at all).
+      securityContext: {runAsUser: 13, runAsGroup: 13, runAsNonRoot: true}
+      containers:
+        - name: squid
+          image: ubuntu/squid:6.6-24.04_edge@sha256:8a3baed477e2c282ab8aa5edad442f69873246964f225c5c2ae8364b6610963c
+          command: [squid, -N, -d, "1", -f, /etc/squid/squid.conf]
+          ports:
+            - {name: proxy, containerPort: 3128}
+          readinessProbe:
+            tcpSocket: {port: proxy}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 5m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/squid/squid.conf, subPath: squid.conf, readOnly: true}
+            - {name: allowed, mountPath: /etc/squid/allowed, readOnly: true}
+      volumes:
+        - name: config
+          configMap: {name: egress-proxy}
+        - name: allowed
+          configMap: {name: egress-proxy-allowed}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: egress-proxy
+  namespace: local-infra
+spec:
+  selector: {app.kubernetes.io/name: egress-proxy}
+  ports:
+    - {name: proxy, port: 3128, targetPort: proxy}

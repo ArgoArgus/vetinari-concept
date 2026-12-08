@@ -1,0 +1,105 @@
+# Widgets (milestone 10): the widget server at widgets.playground.localhost,
+# serving widgets/ from main of playground/projects (git-sync), and the embed
+# demo at embed-demo.playground.localhost. Label 5-widgets.
+
+LABEL = '5-widgets'
+CTL = 'uv run --quiet --project platform/tools/playgroundctl playgroundctl'
+
+# DEMO-ONLY: a fixed embed key so the static example pages can carry it. Real
+# consumers get a generated one from `task ctl -- add-embed ...`.
+DEMO_KEY = 'pgw_DemoOnlyEmbedKey00000001'
+# DEMO-ONLY: the tenant pages' embed (every call needs a tenant token). Its
+# server secret goes to the Secret the demo's stand-in backend reads.
+DEMO_TENANT_KEY = 'pgw_DemoTenantEmbedKey000001'
+DEMO_ORIGIN = 'https://embed-demo.playground.localhost'
+
+def tile_origins():
+    # The registered tile servers' origins, for the embed demo's CSP: read from
+    # playgroundctl's mirror (ConfigMap data/tile-servers) when the Tiltfile
+    # loads, so a server added later shows up at the next load.
+    raw = str(local('kubectl -n data get configmap tile-servers -o jsonpath={.data.servers} 2>/dev/null || true',
+                    quiet=True, echo_off=True)).strip()
+    servers = decode_json(raw) if raw else {}
+    origins = []
+    for name in sorted(servers.keys()):
+        parts = servers[name].get('url', '').split('/')
+        if len(parts) > 2 and parts[2]:
+            origin = parts[0] + '//' + parts[2]
+            if origin not in origins:
+                origins.append(origin)
+    return ' '.join(origins)
+
+def widgets():
+    # The notebook image (2-workspace) plus the server and its browser
+    # libraries. Server edits sync into the pod and helper edits arrive through its mount; uvicorn reloads on both.
+    docker_build('playground-widgets', 'platform/widgets', dockerfile='platform/widgets/Dockerfile',
+                 only=['Dockerfile', 'vendor.py', 'server'],
+                 live_update=[sync('platform/widgets/server', '/opt/widgets-server')])
+    k8s_yaml('platform/widgets/widgets.yaml')
+    k8s_resource(
+        'widgets',
+        objects=['widgets:serviceaccount:data', 'widgets:ingress:data', 'widgets-public:ingress:data',
+                 'widgets-git:externalsecret:data'],
+        resource_deps=['sandbox-bootstrap', 'storage-bootstrap', 'openbao-platform', 'networkpolicies',
+                       'oauth2-proxy-routes', 'gitea-config', 'mapbox-token', 'outside-sync'],
+        labels=[LABEL],
+        links=[link('https://widgets.playground.localhost', 'widget gallery')],
+    )
+
+    # Embed keys live in OpenBao (dev mode: lost on restart), mirrored in the
+    # ConfigMap data/widget-embeds and restored from it; then the demo's key.
+    local_resource(
+        'widget-embeds',
+        cmd=CTL + ' sync-embeds && ' + CTL + ' sync-tenancy && ' +
+            CTL + ' add-embed embed-demo --origin ' + DEMO_ORIGIN +
+            ' --all-widgets --key ' + DEMO_KEY + ' --unscoped --if-missing --description "the embed demo\'s unscoped (internal) widgets and checks" && ' +
+            CTL + ' add-embed embed-demo-tenants --origin ' + DEMO_ORIGIN + ' --all-widgets --key ' + DEMO_TENANT_KEY +
+            ' --tenant --secret-to data/embed-demo-host --if-missing --description "the embed demo tenant pages"',
+        deps=['platform/tools/playgroundctl/src/playgroundctl/widgets.py',
+              'platform/tools/playgroundctl/src/playgroundctl/tenancy.py'],
+        resource_deps=['openbao-platform'],
+        labels=[LABEL],
+    )
+
+    # The example widgets and the build-widget skill, put on main of the
+    # projects repo if they aren't there yet (later changes: pull requests).
+    local_resource(
+        'widgets-examples',
+        cmd=CTL + ' publish-projects widgets .claude/skills/build-widget',
+        deps=['projects/widgets', 'projects/.claude/skills/build-widget'],
+        resource_deps=['gitea-config'],
+        labels=[LABEL],
+    )
+
+    # The embed demo: a static site that stands in for another team's web
+    # app. Public (its visitors aren't playground users).
+    files = ['index.html', 'outlets.html', 'areas.html', 'react.html', 'docs.html',
+             'tenants.html', 'report.html', 'demo.css', 'nav.js', 'tenant.js', 'nginx.conf', 'host.py']
+    site = {f: str(read_file('platform/embed-demo/' + f)).replace('__DEMO_KEY__', DEMO_KEY)
+                                                          .replace('__DEMO_TENANT_KEY__', DEMO_TENANT_KEY)
+                                                          .replace('__TILE_HOSTS__', tile_origins()) for f in files}
+    k8s_yaml(encode_yaml({
+        'apiVersion': 'v1', 'kind': 'ConfigMap',
+        'metadata': {'name': 'embed-demo', 'namespace': 'data'},
+        'data': site,
+    }))
+    site_hash = str(hash(''.join([site[f] for f in files])))
+    k8s_yaml(blob(str(read_file('platform/embed-demo/embed-demo.yaml')).replace('__CONFIG_HASH__', site_hash)))
+    k8s_resource(
+        'embed-demo',
+        objects=['embed-demo:configmap:data', 'embed-demo:ingress:data'],
+        resource_deps=['networkpolicies', 'widget-embeds'],
+        labels=[LABEL],
+        links=[link(DEMO_ORIGIN, 'embed demo')],
+    )
+
+    # The report page's tenant token: issued for the made-up tenant Demo
+    # Brewing (a page without a backend), renewed when it is missing, revoked
+    # or near its end. Needs the `entitlements` asset to have run once.
+    local_resource(
+        'embed-demo-report',
+        cmd='bash platform/embed-demo/report-token.sh',
+        deps=['platform/embed-demo/report-token.sh'],
+        resource_deps=['widget-embeds'],
+        labels=[LABEL],
+    )

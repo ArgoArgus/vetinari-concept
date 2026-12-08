@@ -1,0 +1,74 @@
+# A widget for the widget server (widgets.playground.localhost): one Python
+# function that reads data and returns built-in blocks.
+_subdirectory: template
+_templates_suffix: .jinja
+
+widget_name:
+  type: str
+  help: "File and function name, e.g. outlet_sales (lowercase letters, digits, underscores); the widget is outlet-sales"
+  validator: >-
+    {% if not widget_name.isidentifier() or widget_name != widget_name.lower() or widget_name.startswith('_') %}
+    lowercase letters, digits and underscores, starting with a letter
+    {% endif %}
+
+title:
+  type: str
+  help: Title shown on the widget and in the gallery
+  default: "{{ widget_name | replace('_', ' ') | capitalize }}"
+
+description:
+  type: str
+  help: One sentence on what it shows
+  default: ""
+
+param_name:
+  type: str
+  help: "The id it is about, e.g. location_id (a warehouse outlet) or boundary_id"
+  default: location_id
+  validator: >-
+    {% if not param_name.isidentifier() or param_name != param_name.lower() %}
+    lowercase letters, digits and underscores
+    {% endif %}
+
+param_type:
+  type: str
+  help: "int, str or uuid (GUIDs such as the frontend's location ids)"
+  choices: [int, str, uuid]
+  default: uuid
+
+example:
+  type: str
+  help: A value of that id that has data (the gallery and checks render it)
+  default: "019e725e-6607-70c7-b94e-0199184c269b"
+  validator: >-
+    {% if param_type == "int" and not (example | string).lstrip("-").isdigit() %}
+    param_type is int: give a whole number (or -d param_type=str / uuid)
+    {% elif param_type == "uuid" and (example | length != 36 or (example | string).count("-") != 4) %}
+    param_type is uuid: give a UUID like 019e725e-6607-70c7-b94e-0199184c269b (or -d param_type=int / str)
+    {% endif %}
+
+tenant_safe:
+  type: bool
+  help: "Can customers (tenants) see it? Yes scopes the id to each tenant's area; it needs location_id or boundary_id"
+  default: false
+  validator: >-
+    {% if tenant_safe and param_name not in ("location_id", "boundary_id") %}
+    tenant-safe widgets take location_id or boundary_id (the kinds of id scoped to a tenant); rename the param or answer no
+    {% endif %}
+
+category:
+  type: str
+  help: What it is about (the gallery groups by this)
+  choices: ["Outlets", "Areas & markets"]
+  default: Outlets
+
+kind:
+  type: str
+  help: "picker: people select something in it; detail: about one thing, by id; summary: figures for a set or area"
+  choices: [picker, detail, summary]
+  default: detail
+
+source:
+  type: str
+  help: "Where the data is: a source (list_sources()), curated, or duckdb"
+  default: warehouse

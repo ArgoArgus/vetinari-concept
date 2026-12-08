@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>React · widget demos</title>
+<link rel="stylesheet" href="/demo.css">
+<!-- Signed in as a tenant (top bar): embed.js with the tenant embed key; the internal section below passes the
+     unscoped key per element with embed-key. -->
+<script src="/tenant.js"></script>
+<!-- React without a build step (UMD files the widget server serves for this demo). Your app bundles its own React. -->
+<script src="https://widgets.playground.localhost/static/vendor/react-18.3.1/react.production.min.js"></script>
+<script src="https://widgets.playground.localhost/static/vendor/react-dom-18.3.1/react-dom.production.min.js"></script>
+</head>
+<body>
+<div class="app">
+<nav id="nav" aria-label="Demos"></nav>
+<main>
+  <h1>React</h1>
+  <p class="lead">The same widgets from a React component. The outlets are the signed-in tenant's (top bar): the map's
+  tiles come through the tile gateway in its country, and clicking an outlet (zoom in until the dots appear) shows its
+  profile and foot traffic next to it. React state drives the widgets' attributes. The bread section is an internal
+  tool on the same page: its element carries the unscoped key (<code>embed-key</code>), the rest the
+  tenant's.</p>
+  <div id="app"></div>
+  <details id="wired"></details>
+</main>
+</div>
+<script src="/nav.js" defer></script>
+<script data-glue="The React component: state drives the attributes, a ref listens for selections (React 18, no build step)">
+  const e = React.createElement;
+  const INTERNAL_KEY = "__DEMO_KEY__";   // the internal section: an internal tool's unscoped key
+  // The pickers' options come from the widgets' own lookups (outlet-map's are scoped to the tenant), not from lists here.
+  const options = async (widget, param, internal = false) => {
+    const path = `/widgets/${widget}/lookup/${param}?limit=50&q=`;
+    const r = internal
+      ? await fetch(`${demoTenant.api}${path}&key=${INTERNAL_KEY}`, {credentials: "omit"})
+      : await demoTenant.get(path);
+    return r.ok ? (await r.json()).map((x) => ({value: String(x.value), label: x.label})) : [];
+  };
+
+  // <pg-widget> from React: plain string attributes (no className on the element itself: React 18
+  // writes it as an attribute called "classname"), events through a ref.
+  function Widget({onSelect, onLoaded, ...attrs}) {
+    const ref = React.useRef(null);
+    React.useEffect(() => {
+      const el = ref.current;
+      const sel = (ev) => onSelect && onSelect(ev.detail);
+      const load = (ev) => onLoaded && onLoaded(ev.detail);
+      el.addEventListener("pg-widget:select", sel);
+      el.addEventListener("pg-widget:loaded", load);
+      return () => { el.removeEventListener("pg-widget:select", sel); el.removeEventListener("pg-widget:loaded", load); };
+    }, [onSelect, onLoaded]);
+    const clean = Object.fromEntries(Object.entries(attrs).filter(([, v]) => v !== null && v !== undefined && v !== "")
+      .map(([k, v]) => [k, String(v)]));
+    return e("pg-widget", {ref, theme: "auto", ...clean});
+  }
+  const Cell = ({span, children}) => e("div", {className: `c${span}`}, children);
+
+  function Select({label, value, onChange, options, empty}) {
+    return e("label", null, label, e("select", {value, onChange: (ev) => onChange(ev.target.value)},
+      empty ? e("option", {value: ""}, empty) : null,
+      options.map((o) => e("option", {key: o.value, value: o.value}, o.label))));
+  }
+
+  function App() {
+    const [province, setProvince] = React.useState("");
+    const [category, setCategory] = React.useState("");
+    const [verified, setVerified] = React.useState(true);
+    const [outlet, setOutlet] = React.useState({id: null, name: ""});
+    // Signed in (or switched tenant): start at the tenant's first outlet; its own province list.
+    React.useEffect(() => {
+      const first = async () => {
+        const r = await demoTenant.get("/widgets/outlet-profile/lookup/location_id?limit=1&q=");
+        const rows = r.ok ? await r.json() : [];
+        setOutlet(rows.length ? {id: rows[0].value, name: rows[0].label} : {id: null, name: ""});
+        setProvince("");
+        setCategory("");
+        const [provinces, categories] = await Promise.all([options("outlet-map", "province"), options("outlet-map", "category")]);
+        setLists((l) => ({...l, provinces, categories}));
+      };
+      document.addEventListener("demo:tenant", first);
+      if (demoTenant.granted) first();
+      return () => document.removeEventListener("demo:tenant", first);
+    }, []);
+    const [country, setCountry] = React.useState("");
+    const [lists, setLists] = React.useState({provinces: [], categories: [], countries: []});
+    React.useEffect(() => {     // the internal section's countries (curated.bread_outlets): once
+      options("bread-outlets", "country", true).then((countries) => {
+        setLists((l) => ({...l, countries}));
+        if (countries.length) setCountry((c) => c || countries[0].value);
+      });
+    }, []);
+    const pickOutlet = React.useCallback((d) => { if (d.row && d.row.id) setOutlet({id: d.row.id, name: d.row.name}); }, []);
+    return e(React.Fragment, null,
+      e("h2", null, "Outlets from Martin tiles"),
+      e("div", {className: "toolbar"},
+        e(Select, {label: "Province", value: province, onChange: setProvince, options: lists.provinces, empty: "All of the tenant's area"}),
+        e(Select, {label: "Outlet category", value: category, onChange: setCategory, options: lists.categories, empty: "Any"}),
+        e("label", null, "Status", e("select", {value: verified ? "1" : "0", onChange: (ev) => setVerified(ev.target.value === "1")},
+          e("option", {value: "1"}, "Verified"), e("option", {value: "0"}, "Unverified"))),
+        e("label", null, "Selected outlet", e("input", {readOnly: true, value: outlet.name || outlet.id}))),
+      e("div", {className: "grid"},
+        e(Cell, {span: 12}, e(Widget, {name: "outlet-map", province, category, verified, onSelect: pickOutlet})),
+        outlet.id ? e(Cell, {span: 6}, e(Widget, {name: "outlet-profile", "location-id": outlet.id})) : null,
+        outlet.id && (!demoTenant.granted || demoTenant.granted.has("outlet-foot-traffic"))
+          ? e(Cell, {span: 6}, e(Widget, {name: "outlet-foot-traffic", "location-id": outlet.id, days: 3})) : null),
+      e("h2", null, "Outlets that sell bread, from curated data (internal tool, unscoped key)"),
+      e("div", {className: "toolbar"},
+        e(Select, {label: "Country", value: country, onChange: setCountry, options: lists.countries})),
+      country ? e("div", {className: "grid"},
+        e(Cell, {span: 12}, e(Widget, {name: "bread-outlets", country, verified, "embed-key": INTERNAL_KEY}))) : null);
+  }
+  ReactDOM.createRoot(document.getElementById("app")).render(e(App));
+</script>
+</body>
+</html>

@@ -1,0 +1,838 @@
+/*
+ * <pg-widget>: Data Playground widgets in any web page.
+ *
+ *   <script type="module" src="https://widgets.playground.localhost/embed.js?key=pgw_..."></script>
+ *   <pg-widget name="outlet-profile" location-id="019e725e-..." theme="auto"></pg-widget>
+ *
+ * Every attribute except the reserved ones below is a widget parameter
+ * (location-id -> location_id); change one and the widget re-renders. Or pass them
+ * all at once: params='{"location_id": "019e725e-..."}'.
+ *
+ * Reserved: name, theme (auto | light | dark | class), embed-key, api, ref,
+ * params, loading (lazy), header (none), follow, data-layout. A widget with the
+ * `hidden` attribute doesn't fetch until it is shown.
+ *   theme="auto"   dark when <html> has class "dark" or data-theme="dark",
+ *                  light for "light", else the OS setting
+ *   theme="class"  dark exactly when <html> has class "dark" (Tailwind)
+ *
+ * Tenants: a page that shows a customer (tenant) their own data gets a tenant
+ * token and every widget, lookup and map tile is scoped to that tenant:
+ *   <script type="module" src=".../embed.js?key=pgw_..." data-token-url="/widget-token"></script>
+ *     the host's own backend answers {token, expires_at} for its signed-in user
+ *     (it gets them from POST /api/v1/tenant-token); refreshed before expiry
+ *   <script ... data-token="...">   a token issued for a page without a backend
+ *   customElements.get("pg-widget").setTokenUrl(url) / .setToken(token) / .setTokenProvider(async fn)
+ *     switch tenant (or token source) and re-render; fetched tokens are refreshed a minute before they
+ *     expire, when the tab is shown again, and on a 401 token_expired (retried once). Each new token
+ *     fires a pg-widget:token event on document.
+ *
+ * Styling: CSS custom properties on the element or any ancestor, e.g.
+ *   pg-widget { --pg-font: Manrope; --pg-primary: #007BC2; --pg-radius: 8px; }
+ * See the docs at https://embed-demo.playground.localhost/docs.html.
+ *
+ * Events (bubbling): pg-widget:loaded, pg-widget:error, pg-widget:select, and
+ * pg-widget:follow (on a follower, just before it applies a selection).
+ *
+ * Composition: a click in a widget (a row, a map feature, a drawn area) puts
+ * `params` on its pg-widget:select event; a widget with follow="<selector>"
+ * takes the ones it accepts as its own parameters (null removes one):
+ *   <pg-widget id="picker" name="area-select"></pg-widget>
+ *   <pg-widget name="product-breakdown" follow="#picker"></pg-widget>
+ */
+
+const SCRIPT = new URL(import.meta.url);
+const BASE = SCRIPT.origin;
+const DEFAULT_KEY = SCRIPT.searchParams.get("key") || "";
+const SCRIPT_EL = [...document.querySelectorAll("script[src]")]
+  .find((s) => { try { return new URL(s.src, location.href).href === SCRIPT.href; } catch { return false; } });
+
+// --- tenant tokens --------------------------------------------------------------------------
+// Where tokens come from: a URL on the host's own backend (data-token-url, same-origin GET with the user's
+// cookies), a function the page sets (setTokenProvider, for apps that authenticate otherwise), or one fixed
+// token (data-token, an issued token: never refreshed). Fetched tokens are refreshed a minute before they expire.
+const TOKEN = {url: SCRIPT_EL?.dataset.tokenUrl || null, provider: null, value: SCRIPT_EL?.dataset.token || null,
+  exp: 0, pending: null};
+const refreshable = () => !!(TOKEN.url || TOKEN.provider);
+
+function tokenClaims(t) {
+  try { return JSON.parse(atob(t.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return {}; }
+}
+
+async function tenantToken(force = false) {
+  if (!refreshable()) return TOKEN.value;
+  const now = Date.now() / 1000;
+  if (!force && TOKEN.value && TOKEN.exp - now > 60) return TOKEN.value;
+  if (!TOKEN.pending) {
+    const fetched = TOKEN.provider ? Promise.resolve().then(() => TOKEN.provider())
+      : fetch(TOKEN.url, {credentials: "same-origin", cache: "no-store"})
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`the page's token URL answered HTTP ${r.status}`))));
+    TOKEN.pending = fetched
+      .then((t) => {
+        if (typeof t === "string") t = {token: t};
+        if (!t || !t.token) throw new Error("the page's token source gave no token");
+        TOKEN.value = t.token;
+        TOKEN.exp = t.expires_at || tokenClaims(t.token).exp || now + 300;
+        document.dispatchEvent(new CustomEvent("pg-widget:token", {detail: {expires_at: TOKEN.exp}}));
+        return t.token;
+      })
+      .finally(() => { TOKEN.pending = null; });
+  }
+  return TOKEN.pending;
+}
+
+/** Fetch from the widget API with the embed key's page and, for tenant pages, the tenant token. */
+async function apiFetch(url, init = {}, retried = false) {
+  const token = await tenantToken();
+  const headers = {...(init.headers || {}), ...(token ? {Authorization: `Bearer ${token}`} : {})};
+  const res = await fetch(url, {...init, headers, mode: "cors",
+    credentials: url.origin === location.origin ? "same-origin" : "omit"});
+  if (res.status === 401 && refreshable() && !retried) {
+    const body = await res.clone().json().catch(() => ({}));
+    if (body.code === "token_expired" || body.code === "bad_token") { await tenantToken(true); return apiFetch(url, init, true); }
+  }
+  return res;
+}
+
+// Keep a fetched token fresh in the background, so maps (whose tile requests can't wait) always have one.
+// Background tabs throttle timers, so also refresh when the tab is shown again (a map's next tiles need it).
+setInterval(() => { if (refreshable() && TOKEN.value) tenantToken().catch(() => {}); }, 30_000);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && refreshable() && TOKEN.value) tenantToken().catch(() => {});
+});
+// What a page says its theme is ("dark", "light" or null), from the markers sites and tools put on <html> or
+// <body>: class dark / light (Tailwind, marimo's body), data-theme (marimo, many sites), and JupyterLab's
+// data-jp-theme-light. A page that only adds and removes "dark" says nothing when light (see theme="class").
+const THEME_ATTRS = ["class", "data-theme", "data-jp-theme-light"];
+function pageTheme(doc) {
+  for (const el of [doc.documentElement, doc.body]) {
+    if (!el) continue;
+    const t = (el.dataset.theme || "").toLowerCase();
+    if (el.classList.contains("dark") || t === "dark") return "dark";
+    if (el.classList.contains("light") || t === "light") return "light";
+    if (el.dataset.jpThemeLight === "true") return "light";
+    if (el.dataset.jpThemeLight === "false") return "dark";
+  }
+  return null;
+}
+// The pages whose theme a widget follows: its own and, in a same-origin iframe (a notebook's output), the
+// page around it.
+function themeDocs() {
+  const docs = [document];
+  try { if (window.parent !== window && window.parent.document) docs.push(window.parent.document); } catch (e) { /* another origin */ }
+  return docs;
+}
+
+// Codes that mean the page isn't set up for this widget: shown as such, and explained once in the console.
+const SETUP_CODES = {
+  bad_key: {title: "Unknown embed key", hint: "check the key in embed.js?key=…"},
+  forbidden_origin: {title: "Not allowed on this site", hint: "an admin adds this page's origin: task ctl -- add-embed <name> --origin <origin>"},
+  widget_not_allowed: {title: "Not allowed for this embed key", hint: "an admin adds it: task ctl -- add-embed <name> --widget <widget>"},
+  unknown_widget: {title: "No such widget", hint: "check the name attribute; the gallery lists them"},
+  widget_not_granted: {title: "Not available for this customer", hint: "the tenant isn't granted this widget"},
+  token_required: {title: "Needs a tenant token", hint: "add data-token-url to the script tag, or call PgWidget.setTokenProvider"},
+  token_unavailable: {title: "No tenant token", hint: "the page's token URL or provider failed; pg-widget:token-error says why"},
+  token_expired: {title: "Tenant token expired", hint: null},
+  bad_token: {title: "Tenant token not valid", hint: null},
+};
+const WARNED = new Set();
+let tokenErrorSent = 0;
+/** A failed token fetch, once per few seconds for the whole page: the app can sign the user in again. */
+function tokenError(e) {
+  if (Date.now() - tokenErrorSent < 5000) return;
+  tokenErrorSent = Date.now();
+  document.dispatchEvent(new CustomEvent("pg-widget:token-error", {detail: {message: String(e.message || e)}}));
+}
+
+const RESERVED = new Set(["name", "theme", "embed-key", "api", "ref", "params", "loading", "header", "follow",
+  "class", "style", "id", "slot", "hidden", "title", "lang", "dir", "tabindex", "part", "is",
+  // what frameworks put on custom elements (React 18 writes className as "classname")
+  "classname", "htmlfor", "key", "frameless", "empty", "errors"]);
+// (playground_helpers.widgets._widget.HOST_ATTRIBUTES mirrors this list: a test compares them.)
+
+const CSS = `
+*, *::before, *::after { box-sizing: border-box; }
+:host { display: block; position: relative; min-width: 0;
+  --_font: var(--pg-font, var(--font-family-base, Manrope, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif));
+  --_primary: var(--pg-primary, var(--color-cprimary-500, #007BC2));
+  --_accent: var(--pg-accent, var(--color-cprimary, #1EAFFB));
+  --_secondary: var(--pg-secondary, var(--color-csecondary, #03DAC5));
+  --_midnight: var(--pg-midnight, #002347);
+  --_radius: var(--pg-radius, 10px);
+  --_gap: var(--pg-gap, 12px);
+  --_success: var(--pg-success, var(--color-success, #22c55e));
+  --_danger: var(--pg-danger, var(--color-danger, #ef4444));
+}
+:host([hidden]) { display: none; }
+/* empty="hide": nothing to show, so take no space (data-state="empty" says so to the page's own CSS too) */
+:host([empty="hide"][data-state="empty"]) { display: none; }
+.pg { font-family: var(--_font); font-size: 14px; line-height: 1.45; color: var(--_ink);
+  -webkit-font-smoothing: antialiased;
+  --_surface: var(--pg-surface, var(--color-surface, #ffffff));
+  --_surface-2: var(--pg-surface-alt, var(--color-surface-alt, #fafafa));
+  --_ink: var(--pg-ink, var(--color-on-surface-strong, #171717));
+  --_muted: var(--pg-muted, var(--color-on-surface, #525252));
+  --_line: var(--pg-line, var(--color-outline, #e5e5e5));
+}
+.pg.dark {
+  --_surface: var(--pg-surface-dark, var(--color-surface-dark, #121212));
+  --_surface-2: var(--pg-surface-alt-dark, var(--color-surface-dark-alt, #171717));
+  --_ink: var(--pg-ink-dark, var(--color-on-surface-dark-strong, #ffffff));
+  --_muted: var(--pg-muted-dark, var(--color-on-surface-dark, #a3a3a3));
+  --_line: var(--pg-line-dark, var(--color-outline-dark, #333333));
+}
+.frame { background: var(--_surface); border: 1px solid var(--_line); border-radius: var(--_radius);
+  padding: calc(var(--_gap) + 2px); }
+:host([frameless]) .frame { background: transparent; border: 0; padding: 0; }
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 var(--_gap); }
+.head h2 { font-size: 15px; font-weight: 700; margin: 0; color: var(--_ink); letter-spacing: -0.01em; }
+.head .meta { font-size: 11px; color: var(--_muted); white-space: nowrap; }
+.grid { display: grid; gap: var(--_gap); grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }
+.narrow .grid { grid-template-columns: minmax(0, 1fr); }
+.block { min-width: 0; background: var(--_surface-2); border: 1px solid var(--_line); border-radius: calc(var(--_radius) - 2px);
+  padding: 12px; }
+.block-kpi, .block-text { background: transparent; border: 0; padding: 0; }
+.block.span-2 { grid-column: span 2; } .block.span-3 { grid-column: span 3; } .block.span-full { grid-column: 1 / -1; }
+.narrow .block { grid-column: auto !important; }
+.block h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--_muted);
+  margin: 0 0 8px; }
+.kpis { display: grid; gap: var(--_gap); grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.kpi-item { background: var(--_surface-2); border: 1px solid var(--_line); border-radius: calc(var(--_radius) - 2px);
+  padding: 10px 12px; min-width: 0; border-left: 3px solid var(--_primary); }
+.kpi-label { font-size: 12px; color: var(--_muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kpi-value { font-size: 22px; font-weight: 700; color: var(--_ink); letter-spacing: -0.02em; line-height: 1.2;
+  overflow-wrap: break-word; }
+.kpi-value.words { font-size: 17px; letter-spacing: -0.01em; line-height: 1.3; hyphens: auto; }
+.kpi-caption { font-size: 12px; color: var(--_muted); margin-top: 2px; }
+.block-text p { margin: 0 0 8px; color: var(--_ink); } .block-text p:last-child { margin-bottom: 0; }
+.block-text ul { margin: 0 0 8px; padding-left: 18px; } .block-text code { font-size: 12px; background: var(--_surface-2);
+  border: 1px solid var(--_line); border-radius: 4px; padding: 0 4px; }
+a { color: var(--_primary); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 600; color: var(--_muted); font-size: 12px; padding: 6px 8px;
+  border-bottom: 1px solid var(--_line); white-space: nowrap; }
+td { padding: 6px 8px; border-bottom: 1px solid var(--_line); color: var(--_ink); vertical-align: top; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tbody tr { cursor: pointer; } tbody tr:hover td { background: color-mix(in srgb, var(--_primary) 8%, transparent); }
+.table-wrap { overflow-x: auto; }
+.pager { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px;
+  color: var(--_muted); }
+button { font: inherit; font-size: 12px; color: var(--_ink); background: var(--_surface); border: 1px solid var(--_line);
+  border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+button:disabled { opacity: .4; cursor: default; }
+.list { list-style: none; margin: 0; padding: 0; }
+.list li { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--_line);
+  cursor: pointer; } .list li:last-child { border-bottom: 0; }
+.list .l { flex: 1; min-width: 0; } .list .t { color: var(--_ink); font-weight: 600; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; } .list .s { color: var(--_muted); font-size: 12px; }
+.list .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+.badge { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px;
+  background: color-mix(in srgb, var(--_primary) 15%, transparent); color: var(--_primary); white-space: nowrap; }
+.chart, .map { width: 100%; }
+.map { border-radius: calc(var(--_radius) - 4px); overflow: hidden; }
+.skeleton .bar { height: 14px; border-radius: 6px; background: var(--_surface-2); margin: 10px 0; overflow: hidden;
+  position: relative; }
+.skeleton .bar::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--_line) 70%, transparent), transparent);
+  animation: shimmer 1.2s infinite; }
+@keyframes shimmer { to { transform: translateX(100%); } }
+.notice { display: flex; gap: 10px; align-items: flex-start; color: var(--_ink); }
+.notice .icon { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 700; background: color-mix(in srgb, var(--_primary) 15%, transparent); color: var(--_primary); }
+.notice.error .icon { background: color-mix(in srgb, var(--_danger) 15%, transparent); color: var(--_danger); }
+.notice .msg { font-size: 13px; } .notice .id { font-size: 11px; color: var(--_muted); margin-top: 2px; }
+.notice pre { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; color: var(--_muted); }
+.warn { font-size: 11px; color: var(--_muted); margin-top: 8px; }
+.maplibregl-popup-content { font: 12px var(--_font); color: #171717; }
+.carousel .stage { position: relative; overflow: hidden; border-radius: calc(var(--_radius) - 4px); outline: none;
+  background: color-mix(in srgb, var(--_ink) 7%, var(--_surface)); touch-action: pan-y; }
+.carousel .stage:focus-visible { box-shadow: 0 0 0 2px var(--_primary); }
+.carousel .stage img { display: block; width: 100%; height: 100%; object-fit: var(--fit, cover); cursor: zoom-in;
+  transition: opacity .2s; }
+.carousel .stage img.loading { opacity: 0; }
+.carousel .broken { position: absolute; inset: 0; display: grid; place-items: center; font-size: 13px; color: var(--_muted); }
+.carousel .broken[hidden] { display: none; }
+.carousel .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; padding: 0;
+  border: 0; border-radius: 50%; display: grid; place-items: center; background: rgb(0 0 0 / .45); color: #fff;
+  backdrop-filter: blur(4px); transition: background .15s; }
+.carousel .nav:hover { background: rgb(0 0 0 / .65); }
+.carousel .nav svg { width: 18px; height: 18px; }
+.carousel .nav.prev { left: 10px; } .carousel .nav.next { right: 10px; }
+.carousel .count { position: absolute; right: 10px; bottom: 10px; font-size: 11px; font-weight: 600; color: #fff;
+  background: rgb(0 0 0 / .55); border-radius: 999px; padding: 2px 9px; font-variant-numeric: tabular-nums; }
+.carousel .cap { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 8px;
+  font-size: 13px; font-weight: 600; color: var(--_ink); min-height: 1.45em; }
+.carousel .cap a { font-size: 12px; font-weight: 500; white-space: nowrap; text-decoration: none; }
+.carousel .thumbs { position: relative; display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; padding: 2px; scrollbar-width: thin; }
+.carousel .thumbs button { flex: none; width: 68px; height: 50px; padding: 0; overflow: hidden; border-radius: 6px;
+  border: 2px solid transparent; background: var(--_surface); opacity: .65; transition: opacity .15s; }
+.carousel .thumbs button:hover { opacity: .9; }
+.carousel .thumbs button.on { border-color: var(--_primary); opacity: 1; }
+.carousel .thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.carousel .thumbs img.gone { visibility: hidden; }
+.carousel .thumbs button { background: color-mix(in srgb, var(--_ink) 7%, var(--_surface)); }
+/* map actions toolbar, styled like ../frontend's (_MapToolbar.cshtml) */
+.pg-toolbar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center;
+  gap: 8px; padding: 6px 10px; border-radius: 12px; border: 1px solid rgba(212, 212, 212, .7); background: rgba(163, 163, 163, .85);
+  color: #404040; box-shadow: 0 12px 32px rgba(0, 0, 0, .20); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  max-width: calc(100% - 2rem); }
+.pg-tool-group { display: flex; align-items: center; gap: 4px; }
+.pg-tool-group + .pg-tool-group { border-left: 1px solid rgba(212, 212, 212, .7); padding-left: 8px; }
+.pg-toolbar button { position: relative; display: grid; place-items: center; border: 0; border-radius: 8px; padding: 8px 12px;
+  background: rgba(255, 255, 255, .85); color: #404040; cursor: pointer; transition: background .2s, color .2s, box-shadow .2s; }
+.pg-toolbar button svg { width: 20px; height: 20px; }
+.pg-toolbar button::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 4px; height: 2px; border-radius: 999px;
+  background: var(--_accent); transform: scaleX(0); transition: transform .2s; }
+.pg-toolbar button:hover { background: rgba(0, 0, 0, .05); color: #171717; box-shadow: 0 0 6px rgba(0, 0, 0, .08); }
+.pg-toolbar button:hover::after, .pg-toolbar button:focus-visible::after, .pg-toolbar button.active::after { transform: scaleX(1); }
+.pg-toolbar button:focus-visible { outline: none; box-shadow: 0 0 0 1px rgba(115, 115, 115, .6); background: rgba(0, 0, 0, .1); }
+.pg-toolbar button.active { background: rgba(0, 0, 0, .05); color: var(--_accent); filter: drop-shadow(0 0 8px rgba(0, 0, 0, .10)); }
+.dark .pg-toolbar { border: 0; background: rgba(0, 0, 0, .6); color: #a3a3a3; box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+.dark .pg-toolbar button { background: transparent; color: #a3a3a3; }
+.dark .pg-toolbar button::after { background: #fff; }
+.dark .pg-toolbar button:hover { background: rgba(255, 255, 255, .08); color: #f5f5f5; box-shadow: 0 0 6px rgba(255, 255, 255, .05); }
+.dark .pg-toolbar button.active { background: rgba(255, 255, 255, .05); color: #fff; }
+.dark .pg-tool-group + .pg-tool-group { border-left-color: rgba(82, 82, 82, .5); }
+.pg-toolbar-hint { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); z-index: 3; font: 600 12px var(--_font);
+  color: #fff; background: rgba(0, 0, 0, .62); border-radius: 999px; padding: 4px 12px; white-space: nowrap; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .pg-toolbar button, .pg-toolbar button::after { transition: none; } }
+`;
+
+let SHEET = null;
+const META = new Map();   // widget metadata URL -> Promise<Set of param names>
+function sheet() {
+  if (!SHEET) { SHEET = new CSSStyleSheet(); SHEET.replaceSync(CSS); }
+  return SHEET;
+}
+
+// --- formatting -----------------------------------------------------------------------
+
+export function fmt(value, format) {
+  if (value === null || value === undefined || value === "") return "—";
+  const [kind, arg] = String(format || "").split(":");
+  try {
+    if (kind === "date" || kind === "datetime") {
+      const d = new Date(value);
+      if (isNaN(d)) return String(value);
+      return kind === "date" ? d.toLocaleDateString(undefined, {year: "numeric", month: "short", day: "numeric"})
+                             : d.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
+    }
+    if (typeof value === "boolean") return value ? "Yes" : "No";
+    if (typeof value !== "number") return String(value);
+    if (kind === "int") return new Intl.NumberFormat(undefined, {maximumFractionDigits: 0}).format(value);
+    if (kind === "decimal") return new Intl.NumberFormat(undefined, {minimumFractionDigits: +arg || 0,
+      maximumFractionDigits: +arg || 0}).format(value);
+    if (kind === "percent") return new Intl.NumberFormat(undefined, {style: "percent",
+      maximumFractionDigits: +arg || 0}).format(value);
+    if (kind === "currency") return new Intl.NumberFormat(undefined, {style: "currency", currency: arg || "ZAR",
+      maximumFractionDigits: 0}).format(value);
+    return new Intl.NumberFormat(undefined, {maximumFractionDigits: Math.abs(value) < 10 ? 2 : 1}).format(value);
+  } catch (e) {
+    return String(value);
+  }
+}
+
+function el(tag, attrs = {}, ...children) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  }
+  for (const c of children.flat()) if (c !== null && c !== undefined) n.append(c instanceof Node ? c : String(c));
+  return n;
+}
+
+// A small, safe markdown subset: paragraphs, - lists, **bold**, *italic*, `code`, [text](https://...).
+function inline(text) {
+  const out = [];
+  const re = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const t = m[0];
+    if (t.startsWith("**")) out.push(el("strong", {text: t.slice(2, -2)}));
+    else if (t.startsWith("`")) out.push(el("code", {text: t.slice(1, -1)}));
+    else if (t.startsWith("[")) {
+      const [, label, href] = t.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+      out.push(/^https:\/\//.test(href) ? el("a", {href, target: "_blank", rel: "noopener noreferrer", text: label})
+                                        : label);
+    } else out.push(el("em", {text: t.slice(1, -1)}));
+    last = m.index + t.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function markdown(md) {
+  const frag = document.createDocumentFragment();
+  for (const para of String(md || "").split(/\n\s*\n/)) {
+    const lines = para.split("\n").filter((l) => l.trim());
+    if (!lines.length) continue;
+    if (lines.every((l) => /^\s*[-*] /.test(l))) {
+      frag.append(el("ul", {}, lines.map((l) => el("li", {}, inline(l.replace(/^\s*[-*] /, ""))))));
+    } else frag.append(el("p", {}, inline(lines.join(" "))));
+  }
+  return frag;
+}
+
+// --- blocks ------------------------------------------------------------------------------
+
+const RENDER = {
+  kpi(b) {
+    return el("div", {class: "kpis"}, b.items.map((i) => el("div", {class: "kpi-item"},
+      el("div", {class: "kpi-label", text: i.label ?? ""}),
+      el("div", {class: typeof i.value === "string" && i.value.length > 12 ? "kpi-value words" : "kpi-value",
+        text: fmt(i.value, i.format)}),
+      i.caption !== null && i.caption !== undefined ? el("div", {class: "kpi-caption", text: String(i.caption)}) : null)));
+  },
+  text(b) {
+    return el("div", {class: "md"}, markdown(b.markdown));
+  },
+  empty(b) {
+    return el("div", {class: "notice empty", role: "status"}, el("div", {class: "icon", text: "–"}),
+      el("div", {class: "msg md"}, markdown(b.message)));   // the same safe markdown as text blocks
+  },
+  list(b, ctx) {
+    return el("ul", {class: "list"}, b.items.map((i, n) => el("li", {onclick: () => ctx.select(b, i, n, i.params)},
+      el("div", {class: "l"}, el("div", {class: "t", text: fmt(i.label)}),
+        i.subtitle !== null && i.subtitle !== undefined ? el("div", {class: "s", text: fmt(i.subtitle)}) : null),
+      i.badge !== null && i.badge !== undefined ? el("span", {class: "badge", text: String(i.badge)}) : null,
+      i.value !== null && i.value !== undefined ? el("span", {class: "v", text: fmt(i.value, b.format)}) : null)));
+  },
+  table(b, ctx) {
+    const wrap = el("div");
+    const shown = b.columns.map((c, j) => [c, j]).filter(([c]) => !c.hidden);
+    const numeric = b.columns.map((c, j) => b.rows.some((r) => typeof r[j] === "number"));
+    const paramsOf = (row) => b.emit ? Object.fromEntries(Object.entries(b.emit).map(([p, col]) => [p, row[col]])) : null;
+    let page = 0;
+    const size = Math.max(1, b.page_size || 10);
+    const pages = Math.max(1, Math.ceil(b.rows.length / size));
+    const draw = () => {
+      const rows = b.rows.slice(page * size, page * size + size);
+      const table = el("table", {},
+        el("thead", {}, el("tr", {}, shown.map(([c, j]) => el("th", {class: numeric[j] ? "num" : null, text: c.label})))),
+        el("tbody", {}, rows.map((r, n) => {
+          const row = Object.fromEntries(b.columns.map((c, j) => [c.key, r[j]]));
+          return el("tr", {onclick: () => ctx.select(b, row, page * size + n, paramsOf(row))},
+            shown.map(([c, j]) => el("td", {class: numeric[j] ? "num" : null, text: fmt(r[j], c.format)})));
+        })));
+      const pager = pages > 1 ? el("div", {class: "pager"},
+        el("button", {onclick: () => { page--; draw(); }, disabled: page === 0 ? "" : null, text: "‹"}),
+        `${page + 1} / ${pages}`,
+        el("button", {onclick: () => { page++; draw(); }, disabled: page >= pages - 1 ? "" : null, text: "›"})) : null;
+      wrap.replaceChildren(...[el("div", {class: "table-wrap"}, table), pager].filter(Boolean));
+    };
+    draw();
+    return wrap;
+  },
+  chart(b, ctx) {
+    const box = el("div", {class: "chart", style: `height:${b.height || 240}px`});
+    ctx.lazy(box, () => import(new URL("./static/blocks/chart.js", import.meta.url).href).then((m) => m.mount(box, b, ctx)));
+    return box;
+  },
+  carousel(b, ctx) {
+    const items = (b.items || []).filter((i) => /^https:\/\//.test(i.src || ""));
+    if (!items.length) return el("div", {class: "s", text: "No images."});
+    const chevron = (d) => {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "2.5"); svg.setAttribute("stroke-linecap", "round");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d); svg.append(path); return svg;
+    };
+    const img = el("img", {referrerpolicy: "no-referrer", decoding: "async", draggable: "false"});
+    const broken = el("div", {class: "broken", hidden: ""}, "This image couldn't be loaded.");
+    const count = el("div", {class: "count"});
+    const stage = el("div", {class: "stage", tabindex: "0", role: "region", "aria-roledescription": "carousel",
+      "aria-label": b.title || "Images", style: `height:${b.height || 320}px;--fit:${b.fit === "contain" ? "contain" : "cover"}`},
+      img, broken);
+    const cap = el("div", {class: "cap"});
+    const thumbs = items.length > 1 ? el("div", {class: "thumbs"}, items.map((i, n) =>
+      el("button", {type: "button", title: i.caption || `Image ${n + 1}`, "aria-label": `Show image ${n + 1}`, onclick: () => show(n)},
+        el("img", {src: i.src, alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer",
+          onerror: (e) => e.target.classList.add("gone")})))) : null;
+    let at = 0;
+    const show = (n) => {
+      at = (n + items.length) % items.length;
+      const i = items[at];
+      broken.hidden = true;
+      img.classList.add("loading");
+      img.alt = i.caption || `Image ${at + 1} of ${items.length}`;
+      img.src = i.src;
+      count.textContent = `${at + 1} / ${items.length}`;
+      cap.replaceChildren(el("span", {text: i.caption ?? ""}),
+        el("a", {href: i.src, target: "_blank", rel: "noopener noreferrer", text: "Full size ↗"}));
+      if (thumbs) [...thumbs.children].forEach((t, k) => {
+        t.classList.toggle("on", k === at);
+        if (k === at) {   // keep it in view by scrolling the strip only, never the host page
+          const strip = thumbs, left = t.offsetLeft;   // the strip is the offsetParent
+          if (left < strip.scrollLeft) strip.scrollLeft = left;
+          else if (left + t.offsetWidth > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left + t.offsetWidth - strip.clientWidth;
+        }
+      });
+      for (const k of [at + 1, at - 1]) {   // warm the neighbours
+        const next = items[(k + items.length) % items.length];
+        if (next && next !== i) Object.assign(new Image(), {referrerPolicy: "no-referrer", src: next.src});
+      }
+    };
+    const current = () => img.getAttribute("src") === items[at].src;
+    img.addEventListener("load", () => { if (current()) { img.classList.remove("loading"); broken.hidden = true; } });
+    img.addEventListener("error", () => { if (current()) { img.classList.remove("loading"); broken.hidden = false; } });
+    let swiped = false;
+    img.addEventListener("click", () => { if (!swiped) ctx.select(b, items[at], at, items[at].params); });
+    if (items.length > 1) {
+      stage.append(
+        el("button", {type: "button", class: "nav prev", "aria-label": "Previous image", onclick: () => show(at - 1)},
+          chevron("M15 6l-6 6 6 6")),
+        el("button", {type: "button", class: "nav next", "aria-label": "Next image", onclick: () => show(at + 1)},
+          chevron("M9 6l6 6-6 6")),
+        count);
+      stage.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowLeft") { show(at - 1); e.preventDefault(); }
+        if (e.key === "ArrowRight") { show(at + 1); e.preventDefault(); }
+      });
+      let x0 = null;
+      stage.addEventListener("pointerdown", (e) => { x0 = e.clientX; swiped = false; });
+      stage.addEventListener("pointerup", (e) => {
+        if (x0 !== null && Math.abs(e.clientX - x0) > 40) { swiped = true; show(at + (e.clientX < x0 ? 1 : -1)); }
+        x0 = null;
+      });
+    }
+    show(0);
+    return el("div", {class: "carousel"}, stage, cap, thumbs);
+  },
+  map(b, ctx) {
+    const box = el("div", {class: "map", style: `height:${b.height || 320}px`});
+    ctx.lazy(box, () => import(new URL("./static/blocks/map.js", import.meta.url).href).then((m) => m.mount(box, b, ctx)));
+    return box;
+  },
+};
+
+// --- the element ----------------------------------------------------------------------------
+
+function snake(attr) { return attr.replace(/-/g, "_"); }
+
+function palette(host) {
+  const v = getComputedStyle(host).getPropertyValue("--pg-palette").trim();
+  return v ? v.split(",").map((s) => s.trim()).filter(Boolean)
+           : ["#007BC2", "#03DAC5", "#1EAFFB", "#F59E0B", "#8B5CF6", "#EF4444", "#10B981", "#002347"];
+}
+
+class PgWidget extends HTMLElement {
+  constructor() {
+    super();
+    try { this.internals = this.attachInternals(); } catch (e) { this.internals = null; }
+    this.attachShadow({mode: "open"});
+    this.shadowRoot.adoptedStyleSheets = [sheet()];
+    this.root = el("div", {class: "pg", part: "root"});
+    this.shadowRoot.append(this.root);
+    this.instances = new Set();
+    this.timer = null;
+    this.abort = null;
+    this.layout = null;
+  }
+
+  connectedCallback() {
+    this.attrObserver = new MutationObserver((records) => {
+      if (records.some((r) => r.attributeName === "theme")) this.applyTheme();
+      if (records.some((r) => !["theme", "style", "class", "data-state", "empty", "errors"].includes(r.attributeName)))
+        this.schedule();
+    });
+    this.attrObserver.observe(this, {attributes: true});
+    this.htmlObserver = new MutationObserver(() => this.applyTheme());
+    for (const doc of themeDocs())
+      for (const el of [doc.documentElement, doc.body])
+        if (el) this.htmlObserver.observe(el, {attributes: true, attributeFilter: THEME_ATTRS});
+    this.media = matchMedia("(prefers-color-scheme: dark)");
+    this.onMedia = () => this.applyTheme();
+    this.media.addEventListener("change", this.onMedia);
+    this.sizeObserver = new ResizeObserver(() => {
+      this.root.classList.toggle("narrow", this.clientWidth < 520);
+      for (const i of this.instances) i.resize?.();
+    });
+    this.sizeObserver.observe(this);
+    this.onFollowed = (e) => this.followed(e);
+    document.addEventListener("pg-widget:select", this.onFollowed);
+    this.applyTheme();
+    if (this.getAttribute("loading") === "lazy" && "IntersectionObserver" in window) {
+      this.visible = new IntersectionObserver((entries) => {
+        if (entries.some((e) => e.isIntersecting)) { this.visible.disconnect(); this.visible = null; this.load(); }
+      });
+      this.visible.observe(this);
+      this.skeleton();
+    } else this.schedule(0);
+  }
+
+  disconnectedCallback() {
+    this.attrObserver?.disconnect(); this.htmlObserver?.disconnect(); this.sizeObserver?.disconnect();
+    this.visible?.disconnect(); this.media?.removeEventListener("change", this.onMedia);
+    document.removeEventListener("pg-widget:select", this.onFollowed);
+    this.abort?.abort();
+    this.dispose();
+  }
+
+  get dark() {
+    const mode = (this.getAttribute("theme") || "auto").toLowerCase();
+    if (mode === "dark") return true;
+    if (mode === "light") return false;
+    if (mode === "class") {        // Tailwind's convention: dark exactly when <html class="dark">
+      const html = document.documentElement;
+      return html.classList.contains("dark") || html.dataset.theme === "dark";
+    }
+    // auto: what the page (or, in a notebook's iframe, the notebook) says, else the OS setting
+    for (const doc of themeDocs()) {
+      const t = pageTheme(doc);
+      if (t) return t === "dark";
+    }
+    return matchMedia("(prefers-color-scheme: dark)").matches;
+  }
+
+  applyTheme() {
+    const dark = this.dark;
+    if (this._dark === dark) return;
+    this._dark = dark;
+    this.root.classList.toggle("dark", dark);
+    for (const i of this.instances) i.theme?.(dark);
+  }
+
+  /** The widget's params: the `params` JSON, then attributes. With `known` (the names the widget takes),
+   *  other attributes are left out, so what a framework or the page adds (hx-get, role, x-data,
+   *  Razor's b-xyz) doesn't fail the render; they are listed once in the console. */
+  params(known = null) {
+    let out = {};
+    const raw = this.getAttribute("params");
+    if (raw) { try { out = {...JSON.parse(raw)}; } catch (e) { console.warn("pg-widget: params isn't JSON", e); } }
+    const ignored = [];
+    for (const a of this.attributes) {
+      const n = a.name;
+      // on<event> handlers (onclick), but not parameters that start with "on" (only-open)
+      if (RESERVED.has(n) || n.startsWith("data-") || n.startsWith("aria-") || /^on[a-z]+$/.test(n)) continue;
+      if (known && !known.has(snake(n))) { ignored.push(n); continue; }
+      out[snake(n)] = a.value;
+    }
+    if (ignored.length) {
+      const note = `${this.getAttribute("name")}: ${ignored.join(", ")}`;
+      if (this.ignoredNote !== note) {
+        this.ignoredNote = note;
+        console.info(`pg-widget ${this.getAttribute("name")}: not sending attribute(s) ${ignored.join(", ")}: ` +
+          `not parameters of this widget (it takes ${[...known].join(", ") || "none"})`);
+      }
+    }
+    return out;
+  }
+
+  schedule(delay = 150) {
+    clearTimeout(this.timer);
+    if (this.visible) return;
+    this.timer = setTimeout(() => this.load(), delay);
+  }
+
+  url(kind, extra = {}, known = null) {
+    const api = this.getAttribute("api") || `${BASE}/api/v1`;
+    const base = new URL(api, location.href);
+    const u = new URL(`${base.pathname.replace(/\/$/, "")}/widgets/${encodeURIComponent(this.getAttribute("name"))}/${kind}`,
+      base);
+    const key = this.getAttribute("embed-key") || DEFAULT_KEY;
+    if (key && !this.getAttribute("api")) u.searchParams.set("key", key);
+    if (this.getAttribute("ref")) u.searchParams.set("_ref", this.getAttribute("ref"));
+    for (const [k, v] of Object.entries({...this.params(known), ...extra}))
+      if (v !== null && v !== undefined && v !== "") u.searchParams.set(k, String(v));
+    return u;
+  }
+
+  async load() {
+    const inline = this.getAttribute("data-layout");
+    if (inline) {
+      try { this.render(JSON.parse(inline)); } catch (e) { this.fail({code: "bad_layout", message: String(e)}); }
+      return;
+    }
+    if (!this.getAttribute("name")) { this.fail({code: "no_name", message: "pg-widget needs a name attribute"}); return; }
+    // A hidden widget doesn't fetch (a page that shows it once it has its parameters, or only to some
+    // tenants, shouldn't pay for renders nobody sees); removing `hidden` loads it.
+    if (this.hidden) return;
+    this.abort?.abort();
+    const abort = (this.abort = new AbortController());
+    if (!this.layout) this.skeleton();
+    // A tenant page's token comes from the page's own backend: if that fails, say so (not "can't reach").
+    try { await tenantToken(); } catch (e) {
+      if (abort.signal.aborted) return;
+      tokenError(e);
+      this.fail({code: "token_unavailable", message: `The page couldn't get its tenant token (${e.message || e})`});
+      return;
+    }
+    // Send only the attributes the widget takes (its parameter list is fetched once per page).
+    const known = await this.accepted();
+    if (abort.signal.aborted) return;
+    const url = this.url("render", {}, known);
+    const t0 = performance.now();
+    let res, body;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        res = await apiFetch(url, {signal: abort.signal});
+        body = await res.json().catch(() => ({code: "bad_response", message: `HTTP ${res.status}`}));
+      } catch (e) {
+        if (abort.signal.aborted) return;
+        this.fail({code: "network", message: `Can't reach ${url.origin} (${e.message || e})`});
+        return;
+      }
+      // Too many requests: wait as long as the server says (with a little spread, so a page's widgets
+      // don't all come back at once), up to 3 times, keeping the loading state.
+      if (res.status !== 429 || attempt >= 3) break;
+      const wait = (Number(body.retry_after) || 2 ** attempt * 2) * 1000 * (1 + Math.random() * 0.25);
+      await new Promise((ok) => setTimeout(ok, Math.min(wait, 65000)));
+      if (abort.signal.aborted) return;
+    }
+    if (abort.signal.aborted) return;
+    if (!res.ok) { this.fail(body, res.status); return; }
+    this.render(body);
+    this.emit("loaded", {name: body.widget, params: body.params, revision: body.revision, ref: body.ref,
+      cached: body.cached, ms: Math.round(performance.now() - t0), empty: !!body.empty,
+      empty_message: body.empty ? body.empty_message : null});
+  }
+
+  /** follow="<selector>": take the params of a matching widget's selection. */
+  async followed(e) {
+    const sel = this.getAttribute("follow");
+    const params = e.detail && e.detail.params;
+    if (!sel || !params || e.target === this || !(e.target instanceof Element) || !e.target.matches(sel)) return;
+    const accepted = await this.accepted();
+    const applied = Object.fromEntries(Object.entries(params).filter(([k]) => !accepted || accepted.has(k)));
+    // Tell the page (before the attributes change) that what follows comes from `follow`.
+    this.emit("follow", {from: e.target.id ? `#${e.target.id}` : e.target.getAttribute("name"), params: applied});
+    for (const [k, v] of Object.entries(params)) {
+      if (accepted && !accepted.has(k)) continue;
+      const attr = k.replace(/_/g, "-");
+      if (v === null || v === undefined || v === "") this.removeAttribute(attr);
+      else this.setAttribute(attr, typeof v === "object" ? JSON.stringify(v) : String(v));
+    }
+  }
+
+  /** The parameter names this widget takes (from the API; null if unknown). */
+  async accepted() {
+    const name = this.getAttribute("name");
+    const u = this.url("x");
+    u.pathname = u.pathname.replace(/\/x$/, "");
+    for (const k of [...u.searchParams.keys()]) if (k !== "key" && k !== "_ref") u.searchParams.delete(k);
+    const cacheKey = u.toString();
+    if (!META.has(cacheKey)) {
+      const names = apiFetch(u)
+        .then((r) => (r.ok ? r.json() : null)).then((m) => (m ? new Set(m.params.map((p) => p.name)) : null))
+        .catch(() => null);
+      META.set(cacheKey, names);
+      // A failed lookup isn't kept: the next load asks again (until then every attribute is sent).
+      names.then((n) => { if (!n && META.get(cacheKey) === names) META.delete(cacheKey); });
+    }
+    return META.get(cacheKey);
+  }
+
+  emit(kind, detail) {
+    this.dispatchEvent(new CustomEvent(`pg-widget:${kind}`, {detail, bubbles: true, composed: true}));
+  }
+
+  dispose() {
+    for (const i of this.instances) { try { i.dispose?.(); } catch (e) { /* ignore */ } }
+    this.instances.clear();
+  }
+
+  frame(children, title, meta) {
+    const head = this.getAttribute("header") === "none" || !title ? null
+      : el("div", {class: "head", part: "head"}, el("h2", {text: title}), meta ? el("span", {class: "meta", text: meta}) : null);
+    return el("div", {class: "frame", part: "frame"}, head, children);
+  }
+
+  /** loading | ready | empty | error: on the element as data-state (and :state(...)) for the page's CSS. */
+  setState(state) {
+    if (this.dataset.state !== state) this.dataset.state = state;
+    try {
+      for (const s of ["loading", "ready", "empty", "error"]) this.internals?.states?.[s === state ? "add" : "delete"](s);
+    } catch (e) { /* CustomStateSet not supported: data-state is enough */ }
+  }
+
+  skeleton() {
+    this.setState("loading");
+    this.dispose();
+    this.root.replaceChildren(this.frame(el("div", {class: "skeleton", "aria-busy": "true"},
+      el("div", {class: "bar", style: "width:40%"}), el("div", {class: "bar", style: "height:64px"}),
+      el("div", {class: "bar", style: "width:70%"})), null));
+  }
+
+  fail(err, status) {
+    this.dispose();
+    this.layout = null;
+    this.setState("error");
+    // The page decides first: preventDefault() on pg-widget:error (or errors="hide") and the widget draws
+    // nothing, so the page can show its own message, hide the widget, or retry.
+    const detail = {code: err.code, message: err.message, error_id: err.error_id, status, source: err.source};
+    const drawOwn = this.dispatchEvent(new CustomEvent("pg-widget:error", {detail, bubbles: true, composed: true,
+      cancelable: true}));
+    const setup = SETUP_CODES[err.code];
+    if (setup) {
+      const note = `pg-widget ${this.getAttribute("name")}: ${err.code}: ${err.message}${setup.hint ? ` (${setup.hint})` : ""}`;
+      if (!WARNED.has(note)) { WARNED.add(note); console.warn(note); }
+    }
+    if (!drawOwn || this.getAttribute("errors") === "hide") { this.root.replaceChildren(); return; }
+    const unavailable = err.code === "source_unavailable";
+    const message = unavailable
+      ? `Data source ${err.source ? `"${err.source}"` : ""} isn't connected to the playground right now.`
+      : setup ? `${setup.title}: ${err.message || err.code}` : err.message || "Something went wrong.";
+    this.root.replaceChildren(this.frame(el("div", {class: `notice ${unavailable ? "" : "error"}`, role: "status"},
+      el("div", {class: "icon", text: unavailable ? "i" : "!"}),
+      el("div", {}, el("div", {class: "msg", text: message}),
+        err.error_id ? el("div", {class: "id", text: `error ${err.error_id}`}) : null,
+        err.traceback ? el("pre", {text: err.traceback}) : null)), this.getAttribute("name")));
+  }
+
+  render(layout) {
+    this.dispose();
+    this.layout = layout;
+    this.setState(layout.empty ? "empty" : "ready");
+    const ctx = {
+      dark: () => this._dark, palette: () => palette(this), host: this, fmt, layout,
+      // For the map's tile requests to this server (the tenant tile gateway): synchronous, so the current token.
+      auth: (url) => (url.startsWith(`${BASE}/api/v1/tiles/`)
+        ? {"X-Embed-Key": this.getAttribute("embed-key") || DEFAULT_KEY, ...(TOKEN.value ? {Authorization: `Bearer ${TOKEN.value}`} : {})}
+        : null),
+      add: (inst) => this.instances.add(inst),
+      select: (block, row, index, params) => {
+        this.pgSelection = {block: block.type, title: block.title, row, index, params: params || null};
+        this.emit("select", this.pgSelection);
+      },
+      lazy: (box, start) => queueMicrotask(() => start().catch((e) => {
+        box.replaceChildren(el("div", {class: "notice error"}, el("div", {class: "icon", text: "!"}),
+          el("div", {class: "msg", text: `Couldn't draw this block: ${e.message || e}`})));
+      })),
+    };
+    const grid = el("div", {class: "grid", style: `--cols:${Math.max(1, Math.min(3, layout.columns || 2))}`});
+    for (const b of layout.blocks || []) {
+      const render = RENDER[b.type];
+      const span = b.span === "full" ? "span-full" : b.span > 1 ? `span-${b.span}` : "";
+      const node = el("section", {class: `block block-${b.type} ${span}`, part: `block block-${b.type}`},
+        b.title ? el("h3", {text: b.title}) : null,
+        render ? render(b, ctx) : el("div", {text: `(unknown block ${b.type})`}));
+      grid.append(node);
+    }
+    const warn = (layout.warnings || []).length ? el("div", {class: "warn", text: layout.warnings.join(" · ")}) : null;
+    this.root.replaceChildren(this.frame([grid, warn].filter(Boolean), layout.title, layout.ref && layout.ref !== "main" ? `preview: ${layout.ref}` : null));
+    this.root.classList.toggle("narrow", this.clientWidth < 520);
+  }
+
+  /** Re-fetch now (e.g. after changing params programmatically). */
+  refresh() { this.layout = null; this.load(); }
+
+  /** Switch tenant: a new token (or token URL), then every widget on the page renders again. */
+  static async setToken(token) { TOKEN.url = TOKEN.provider = null; TOKEN.value = token; TOKEN.exp = tokenClaims(token).exp || 0; PgWidget.refreshAll(); }
+  static async setTokenUrl(url) { TOKEN.provider = null; TOKEN.url = url; TOKEN.value = null; TOKEN.exp = 0; await tenantToken(true); PgWidget.refreshAll(); }
+  /** For apps whose token endpoint needs more than cookies (a bearer header, a CSRF token): an async function
+   * returning {token, expires_at} (or the token). Called now and before each token expires. */
+  static async setTokenProvider(fn) { TOKEN.url = null; TOKEN.provider = fn; TOKEN.value = null; TOKEN.exp = 0; await tenantToken(true); PgWidget.refreshAll(); }
+  static token() { return TOKEN.value; }
+  /** Forget the tenant token (the user signed out): widgets render again and show "needs a tenant token"
+   *  until a new token, token URL or provider is set. */
+  static signOut() { TOKEN.url = TOKEN.provider = null; TOKEN.value = null; TOKEN.exp = 0; PgWidget.refreshAll(); }
+  /** The current tenant token, fetched from the page's token URL if there is none yet (no re-render). */
+  static ensureToken() { return tenantToken(); }
+  static refreshAll() { META.clear(); document.querySelectorAll("pg-widget").forEach((w) => w.refresh()); }
+}
+
+if (!customElements.get("pg-widget")) customElements.define("pg-widget", PgWidget);
+export { PgWidget };

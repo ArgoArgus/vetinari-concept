@@ -1,0 +1,25 @@
+# Added to quay.io/jupyter/scipy-notebook (which already has pandas, numpy,
+# pyarrow, altair, SQLAlchemy and JupyterLab). Pinned; see platform/versions.yaml.
+marimo==0.25.2
+marimo-jupyter-extension==0.5.0
+# marimo's AI features (chat, generate and edit cells) run on pydantic-ai; marimo asks for >=2.34,<3.
+# anthropic: marimo's Anthropic provider, through the gateway's Anthropic passthrough.
+pydantic-ai-slim[openai,anthropic]==2.66.0
+anthropic==2.6.0
+jupysql==0.11.1
+dlt[postgres,sql_database]==1.31.0
+duckdb==1.5.6
+# run_asset(): test a pipeline asset in a notebook as Dagster runs it; the same version as pipeline-base.
+dagster==1.13.26
+polars==2.1.0
+geopandas==1.2.0
+# SQLAlchemy types for PostGIS (geometry, geography, raster) and pgvector (vector): playground_helpers
+# imports them, so marimo's data sources panel and the AI's table lookup see these columns' types.
+geoalchemy2==0.21.0
+pgvector==0.5.1
+s3fs==2026.9.0
+psycopg[binary]==3.3.6
+pymysql==1.2.3
+mlflow==3.18.0
+hvac==2.4.0
+openai==3.42.0

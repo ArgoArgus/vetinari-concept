@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Areas · widget demos</title>
+<link rel="stylesheet" href="/demo.css">
+<!-- Signed in as a tenant (top bar): loads embed.js with the tenant embed key and the backend's token URL. -->
+<script src="/tenant.js"></script>
+</head>
+<body data-glue="none">
+<div class="app">
+<nav id="nav" aria-label="Demos"></nav>
+<main>
+  <h1>Areas: composed widgets</h1>
+  <p class="lead">Three widgets, no script. Click a boundary on the map (provinces, then districts, suburbs and wards
+  as you zoom in), or press <b>Draw area</b> and drag a shape. The middle widget follows the picker and shows what
+  the outlets there sell; click a category bar and the third widget, which follows both, drills into its products.</p>
+  <p class="lead"><small>Scoped to the tenant in the top bar: the map starts in its country (inside its province, if it
+  has one), a boundary outside its area is "not found", and the counts include only the outlets it may see (its
+  location types), drawn areas too. Provinces are counted live for a tenant; whole countries aren't. Switch tenant
+  and the same three elements answer for someone else.</small></p>
+  <div class="grid">
+    <pg-widget class="c12" id="picker" name="area-select" theme="auto"></pg-widget>
+    <pg-widget class="c6" id="mix" name="product-breakdown" follow="#picker" theme="auto"></pg-widget>
+    <pg-widget class="c6" name="product-breakdown" level="product" category="Beverages" follow="#picker, #mix"
+               theme="auto"></pg-widget>
+  </div>
+  <details id="wired"></details>
+</main>
+</div>
+<script src="/nav.js" defer></script>
+</body>
+</html>

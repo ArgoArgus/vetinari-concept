@@ -1,0 +1,25 @@
+# A marimo app for the app server (apps.playground.localhost).
+_subdirectory: template
+_templates_suffix: .jinja
+
+app_name:
+  type: str
+  help: "File name of the app, without .py (lowercase letters, digits, underscores)"
+  validator: >-
+    {% if not app_name.isidentifier() or app_name != app_name.lower() %}
+    lowercase letters, digits and underscores, starting with a letter
+    {% endif %}
+
+title:
+  type: str
+  help: Title shown in the gallery and on the page
+  default: "{{ app_name | replace('_', ' ') | title }}"
+
+table:
+  type: str
+  help: "The table to start from, in curated or team (apps also read sources and stores: see the build-app skill)"
+  default: curated.bread_outlets
+  validator: >-
+    {% if table.split('.')[0] not in ('curated', 'team') %}
+    the template starts from a curated or team table; read a source with source_creds() in the app
+    {% endif %}

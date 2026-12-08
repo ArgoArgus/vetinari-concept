@@ -1,0 +1,13 @@
+[project]
+name = "check"
+version = "0.1.0"
+description = "Data Playground demo: end-to-end checks (task check) and milestone proofs"
+requires-python = ">=3.13"
+dependencies = ["requests==2.34.2", "psycopg[binary]==3.3.6", "copier==9.19.1"]
+
+[project.scripts]
+check = "check.main:main"
+
+[build-system]
+requires = ["uv_build>=0.12.22,<0.13"]
+build-backend = "uv_build"

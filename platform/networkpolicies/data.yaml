@@ -1,0 +1,275 @@
+# NetworkPolicies for the `data` namespace (section 6.12). Labels checked with
+# `kubectl get pods -n data --show-labels`.
+#
+# Ingress: denied by default; Traefik reaches the web UIs, and each internal
+# path is allowed explicitly. The JupyterHub chart adds its own policies for
+# the hub, the proxy and the user servers (platform/jupyterhub/values.yaml),
+# including the notebooks' egress allow-list.
+#
+# Egress: every pod except the notebooks, the marimo app server and the widget
+# server may reach cluster-internal addresses and DNS, but not the internet.
+# (Those three have narrower allow-lists.)
+
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: data
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Traefik is the way in for browsers, laptop psql (sandbox) and in-cluster
+# callers of *.playground.localhost URLs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-traefik
+  namespace: data
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+---
+# CloudNativePG: the operator talks to every instance (status on 8000,
+# Postgres on 5432), and instances of one cluster talk to each other.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-cnpg-operator
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/podRole: instance}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: cnpg-system}
+      ports: [{port: 8000, protocol: TCP}, {port: 5432, protocol: TCP}]
+---
+# The sandbox: everyone working in `data` (notebooks, CloudBeaver, Dagster,
+# apps), plus OpenBao, which manages its logins.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-clients
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: sandbox}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: local-infra}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: openbao}
+      ports: [{port: 5432, protocol: TCP}]
+---
+# Keycloak's database: Keycloak only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak-db-clients
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: keycloak-db}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: keycloak}
+      ports: [{port: 5432, protocol: TCP}]
+---
+# SeaweedFS S3: workloads in `data`, the MLflow tracking server (its artifact
+# store) and the egress proxy (DuckDB sends all S3 traffic through it once an
+# outside store is set up on a connection).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: seaweedfs-clients
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: seaweedfs}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: local-infra}
+          podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/name, operator: In, values: [mlflow, egress-proxy]}
+      ports: [{port: 8333, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: no-internet
+  namespace: data
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: component, operator: NotIn, values: [singleuser-server]}
+      - {key: app.kubernetes.io/name, operator: NotIn, values: [marimo-apps, widgets]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock: {cidr: 10.0.0.0/8}
+        - ipBlock: {cidr: 172.16.0.0/12}     # includes the k3d nodes (API server)
+        - ipBlock: {cidr: 192.168.0.0/16}
+---
+# Dagster: the webserver and daemon talk to the code server (gRPC); run pods
+# load the code themselves and take no connections.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dagster-code-server
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: dagster, component: user-deployments}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: component, operator: In, values: [dagster-webserver, dagster-daemon]}
+      ports: [{port: 3030, protocol: TCP}]
+---
+# The marimo app server: in from Traefik only (the policies above); out only to
+# what apps read: the sandbox, SeaweedFS, OpenBao (its login) and MLflow and
+# its gateway, Gitea (git-sync), DNS, and the egress proxy for registered stores.
+# Each registered source's own rule (outside-source-*, playgroundctl) adds its
+# address. No other UIs, no internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: marimo-apps-egress
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: marimo-apps}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: sandbox}
+      ports: [{port: 5432, protocol: TCP}]
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: seaweedfs}
+      ports: [{port: 8333, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: local-infra}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: openbao}
+      ports: [{port: 8200, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: local-infra}
+          podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/name, operator: In, values: [mlflow, mlflow-gateway]}
+      ports: [{port: 5000, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: local-infra}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: gitea}
+      ports: [{port: 3000, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: local-infra}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: egress-proxy}
+      ports: [{port: 3128, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+---
+# App backends call the widget server's API directly (tenant tokens, server to
+# server): the embed demo's stand-in backend (embed-demo pod, container host).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: widgets-from-app-backends
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: widgets}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: embed-demo}
+      ports: [{port: 8080, protocol: TCP}]
+---
+# The widget server: in from Traefik (and the app backends above) only; out to what widgets read, which is
+# wider than apps: the sandbox (curated), SeaweedFS, OpenBao, the LLM gateway,
+# Gitea (git-sync and branch previews) and the
+# egress proxy (outside stores). Outside databases come from the per-source
+# outside-source-<name> policies (playgroundctl), which select the
+# widget-server component. No internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: widgets-egress
+  namespace: data
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: widgets}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: sandbox}
+      ports: [{port: 5432, protocol: TCP}]
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: seaweedfs}
+      ports: [{port: 8333, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: local-infra}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: openbao}
+      ports: [{port: 8200, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: local-infra}
+          podSelector:
+            matchExpressions:
+              - {key: app.kubernetes.io/name, operator: In, values: [mlflow, mlflow-gateway]}
+      ports: [{port: 5000, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: local-infra}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: gitea}
+      ports: [{port: 3000, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: local-infra}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: egress-proxy}
+      ports: [{port: 3128, protocol: TCP}]
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]

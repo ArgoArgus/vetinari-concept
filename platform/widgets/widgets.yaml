@@ -1,0 +1,173 @@
+# The widget server at widgets.playground.localhost (milestone 10).
+#
+# Widgets are Python functions in widgets/ of the projects repo (main, pulled
+# every 10 s by a git-sync sidecar) that return built-in blocks; embed.js
+# draws them in any web page:
+#
+#   <script type="module" src="https://widgets.playground.localhost/embed.js?key=pgw_..."></script>
+#   <pg-widget name="outlet-profile" location-id="019e725e-..."></pg-widget>
+#
+# Two doors on one host:
+# - public (no login): /embed.js, /static/, /api/ — the API answers only
+#   requests with a known embed key from one of its origins (playgroundctl
+#   add-embed);
+# - signed in (oauth2-proxy): everything else — the gallery, its docs and
+#   previews of branches and pull requests.
+#
+# The widgets run as service account `widgets` (OpenBao role `widgets`):
+# read-only logins on every source and store, and curated. Not team, not
+# anyone's own schema or bucket.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: widgets-git
+  namespace: data
+spec:
+  refreshInterval: 1m
+  secretStoreRef: {kind: ClusterSecretStore, name: openbao}
+  target: {name: widgets-git}
+  data:
+    - secretKey: username
+      remoteRef: {key: playground/services/git-sync, property: username}
+    - secretKey: token
+      remoteRef: {key: playground/services/git-sync, property: token}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: widgets
+  namespace: data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: widgets
+  namespace: data
+  labels: {app.kubernetes.io/name: widgets}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: widgets}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: widgets, app.kubernetes.io/component: widget-server}
+    spec:
+      serviceAccountName: widgets
+      securityContext: {runAsUser: 1000, runAsGroup: 100, fsGroup: 100}
+      initContainers:
+        - name: git-sync
+          image: registry.k8s.io/git-sync/git-sync:v4.8.0
+          restartPolicy: Always
+          args:
+            - --repo=http://gitea.local-infra.svc:3000/playground/projects.git
+            - --ref=main
+            - --root=/git/repo
+            - --link=current
+            - --period=10s
+            - --password-file=/etc/git-sync/token
+          env:
+            - name: GITSYNC_USERNAME
+              valueFrom: {secretKeyRef: {name: widgets-git, key: username}}
+          resources:
+            requests: {cpu: 5m, memory: 16Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: git, mountPath: /git}
+            - {name: git-token, mountPath: /etc/git-sync, readOnly: true}
+      containers:
+        - name: widgets
+          image: playground-widgets            # replaced by Tilt with the built image
+          # DuckDB's extensions go where DuckDB looks (no internet to fetch
+          # them). --reload: Tilt syncs server code edits into the pod, and the helpers are mounted live (the render
+          # workers import them), so edits to either restart the server and its workers.
+          command: [bash, -c]
+          args:
+            - >-
+              mkdir -p ~/.duckdb && cp -r /opt/duckdb/extensions ~/.duckdb/ &&
+              exec python -m uvicorn playground_widgets_server.app:app --host 0.0.0.0 --port 8080
+              --reload --reload-dir /opt/widgets-server/playground_widgets_server
+              --reload-dir /opt/sdk-helpers/src/playground_helpers
+              --reload-include '*.html' --timeout-graceful-shutdown 5
+          env:
+            - {name: BAO_ADDR, value: "http://openbao.local-infra.svc:8200"}
+            - {name: MLFLOW_TRACKING_URI, value: "http://mlflow.local-infra.svc:5000"}
+            - {name: MLFLOW_DEPLOYMENTS_TARGET, value: "http://mlflow-gateway.local-infra.svc:5000"}
+            - {name: SANDBOX_HOST, value: sandbox-rw.data.svc}
+            - {name: S3_ENDPOINT, value: "seaweedfs-s3.data.svc:8333"}
+            - {name: PLAYGROUND_EGRESS_PROXY, value: "http://egress-proxy.local-infra.svc:3128"}
+            - {name: SSL_CERT_FILE, value: /etc/playground-ca/ca-bundle.crt}
+            - {name: REQUESTS_CA_BUNDLE, value: /etc/playground-ca/ca-bundle.crt}
+            - {name: GITEA_TOKEN_FILE, value: /etc/git-sync/token}
+            - {name: WIDGETS_WORKERS, value: "2"}
+            # The live helpers from sdk/helpers ahead of the image's copy (a
+            # local convenience; production uses the image's).
+            - {name: PYTHONPATH, value: "/opt/sdk-helpers/src:/opt/widgets-server"}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: {cpu: 20m, memory: 256Mi}
+            limits: {memory: 1536Mi}
+          volumeMounts:
+            - {name: git, mountPath: /git, readOnly: true}
+            - {name: git-token, mountPath: /etc/git-sync, readOnly: true}
+            - {name: previews, mountPath: /previews}
+            - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
+            - {name: sdk-helpers, mountPath: /opt/sdk-helpers, readOnly: true}
+      volumes:
+        - name: git
+          emptyDir: {}
+        - name: previews
+          emptyDir: {sizeLimit: 256Mi}
+        - name: git-token
+          secret: {secretName: widgets-git}
+        - name: playground-ca
+          configMap: {name: playground-ca}
+        - name: sdk-helpers
+          hostPath: {path: /mnt/sdk-helpers, type: Directory}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: widgets
+  namespace: data
+spec:
+  selector: {app.kubernetes.io/name: widgets}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+# Public: the web component, its assets and the key-checked API.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: widgets-public
+  namespace: data
+spec:
+  rules:
+    - host: widgets.playground.localhost
+      http:
+        paths:
+          - {path: /embed.js, pathType: Exact, backend: {service: {name: widgets, port: {number: 80}}}}
+          - {path: /static/, pathType: Prefix, backend: {service: {name: widgets, port: {number: 80}}}}
+          - {path: /api/, pathType: Prefix, backend: {service: {name: widgets, port: {number: 80}}}}
+---
+# Signed in: the gallery, docs and previews.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: widgets
+  namespace: data
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: data-oauth2-proxy@kubernetescrd
+spec:
+  rules:
+    - host: widgets.playground.localhost
+      http:
+        paths:
+          - {path: /, pathType: Prefix, backend: {service: {name: widgets, port: {number: 80}}}}

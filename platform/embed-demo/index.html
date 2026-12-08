@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it fits together · widget demos</title>
+<link rel="stylesheet" href="/demo.css">
+<script type="module" src="https://widgets.playground.localhost/embed.js?key=__DEMO_KEY__"></script>
+</head>
+<body>
+<div class="app">
+<nav id="nav" aria-label="Demos"></nav>
+<main>
+  <h1>Playground widgets in another team's app</h1>
+  <p class="lead">This site stands in for a product such as ../frontend or ../mapping-demo. Nobody signs in here and
+  nothing on it is part of the playground: it loads one script and places <code>&lt;pg-widget&gt;</code> elements.
+  The widgets are written by the data team in Python, read the playground's sources and curated data, and take on
+  this page's look. Pick a demo on the left.</p>
+
+  <h2>How it fits together</h2>
+  <div class="diagram">
+    <div class="step"><div class="k">1 · data</div><h3>Sources and curated</h3>
+      <p>The real sources the playground connects to (the warehouse, the motion store); tables pipelines publish to <code>curated</code>.
+      Martin serves vector tiles of the same locations.</p></div>
+    <div class="step"><div class="k">2 · widget</div><h3>A Python function</h3>
+      <p>In <code>widgets/</code> of the projects repo: parameters in, blocks out (figures, charts, tables, maps).
+      Written by a person or by Claude Code with the <code>build-widget</code> skill, tested in a notebook.</p></div>
+    <div class="step"><div class="k">3 · review</div><h3>Pull request in Gitea</h3>
+      <p>The gallery previews the branch; merging puts it live within ~20 s. Same path as pipelines and apps.</p></div>
+    <div class="step"><div class="k">4 · serve</div><h3>The widget server</h3>
+      <p>Runs it with a read-only identity, caches results, and answers only this site's embed key from this origin.</p></div>
+    <div class="step"><div class="k">5 · show</div><h3><code>embed.js</code> in this page</h3>
+      <p>Draws the blocks in shadow DOM with this page's fonts, colours and dark mode. Map tiles come straight from
+      Mapbox and Martin to your browser.</p></div>
+  </div>
+
+  <h2>Widgets compose</h2>
+  <p class="lead">A widget can emit parameters when you click something in it (a map feature, a bar, a row, a drawn
+  area). Another widget with <code>follow</code> takes the ones it understands, with no code on the page:</p>
+  <pre><code>&lt;pg-widget id="picker" name="area-select"&gt;&lt;/pg-widget&gt;                 &lt;!-- emits boundary_id or area --&gt;
+&lt;pg-widget id="mix" name="product-breakdown" follow="#picker"&gt;&lt;/pg-widget&gt;   &lt;!-- emits category --&gt;
+&lt;pg-widget name="product-breakdown" level="product" follow="#picker, #mix"&gt;&lt;/pg-widget&gt;</code></pre>
+  <p class="lead">Each one still works alone (with its own parameters, in the gallery, in any page); composition is
+  just attributes. Pages that want more control listen to <code>pg-widget:select</code> and set attributes themselves,
+  as the Outlets and React demos do.</p>
+
+  <h2>The demos</h2>
+  <div class="cards">
+    <a href="/outlets.html"><h3>Outlets: Martin tiles</h3><p>A map of every outlet from Martin's vector tiles; click one for its
+      survey photos, indices, warehouse profile and motion foot traffic. Wired with a few lines of script.</p></a>
+    <a href="/areas.html"><h3>Areas: composed widgets</h3><p>Click a boundary or draw an area; see what the outlets there sell,
+      then drill into a category. Wired only with <code>follow</code>.</p></a>
+    <a href="/react.html"><h3>React</h3><p>The outlet console as a React component: state drives attributes, a ref
+      listens to selections.</p></a>
+    <a href="/docs.html"><h3>Integration docs</h3><p>Embed keys, attributes, theming variables, events, composition, CSP, and
+      recipes for ../frontend and ../mapping-demo.</p></a>
+  </div>
+
+  <h2>What keeps it in check</h2>
+  <ul class="checks">
+    <li>An <b>embed key</b> per consuming app, bound to its origins and widgets; revoked in 15 seconds.</li>
+    <li>Widgets run with a <b>read-only identity</b>: sources and curated, never anyone's personal data.</li>
+    <li><b>Live queries are bounded</b>: time limits per widget, row and size caps, and heavy questions (a whole
+      province) answered from tables a pipeline pre-computes.</li>
+    <li>Everything reaches <code>main</code> through a <b>pull request</b>, with a preview first.</li>
+  </ul>
+</main>
+</div>
+<script src="/nav.js" defer></script>
+</body>
+</html>

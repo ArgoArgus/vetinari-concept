@@ -1,0 +1,53 @@
+# Pipelines (milestone 6): the pipeline-base and project images, Dagster with
+# the K8s run launcher, and the image rebuilt from Gitea on every merge to
+# main (pipelines-ci). Label 3-pipelines.
+
+load('ext://helm_resource', 'helm_resource')
+
+LABEL = '3-pipelines'
+
+def pipelines():
+    # Dagster's Postgres password: OpenBao's static credential for `dagster`.
+    local_resource(
+        'dagster-db-secret',
+        cmd='bash platform/dagster/db-secret.sh',
+        deps=['platform/dagster/db-secret.sh'],
+        resource_deps=['storage-bootstrap'],
+        labels=[LABEL],
+    )
+
+    docker_build('playground-pipeline-base', 'sdk', dockerfile='sdk/images/pipeline-base/Dockerfile',
+                 only=['images/pipeline-base', 'helpers'])
+    # The project image is built from main of playground/projects in Gitea:
+    # pipelines-ci exports each new commit into .build/projects, and Tilt
+    # rebuilds from there (production: CI on merge). Until Gitea has been
+    # seeded, the context starts as a copy of this repo's projects/.
+    if not os.path.exists('.build/projects/Dockerfile'):
+        local('mkdir -p .build/projects && cp -r projects/Dockerfile projects/pipelines .build/projects/', quiet=True)
+    docker_build('playground-pipelines', '.build/projects', dockerfile='.build/projects/Dockerfile',
+                 only=['Dockerfile', 'pipelines/pipelines'])
+    local_resource(
+        'pipelines-ci',
+        serve_cmd='bash platform/pipelines/ci.sh',
+        deps=['platform/pipelines/ci.sh'],
+        resource_deps=['gitea-config'],
+        labels=[LABEL],
+    )
+
+    helm_resource(
+        'dagster',
+        'dagster',
+        namespace='data',
+        flags=['--repo', 'https://dagster-io.github.io/helm', '--version', '1.13.26',
+               '--values', 'platform/dagster/values.yaml', '--timeout', '20m'],
+        deps=['platform/dagster/values.yaml'],
+        image_deps=['playground-pipelines'],
+        image_keys=[('dagster-user-deployments.deployments[0].image.repository',
+                     'dagster-user-deployments.deployments[0].image.tag')],
+        resource_deps=['dagster-db-secret', 'sandbox-bootstrap', 'networkpolicies'],
+        labels=[LABEL],
+        links=[link('https://dagster.playground.localhost', 'Dagster')],
+    )
+    k8s_yaml('platform/dagster/ingress.yaml')
+    k8s_resource(new_name='dagster-ingress', objects=['dagster:ingress:data'],
+                 resource_deps=['dagster', 'oauth2-proxy-routes'], labels=[LABEL])

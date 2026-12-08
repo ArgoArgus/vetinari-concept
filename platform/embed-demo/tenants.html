@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tenants · widget demos</title>
+<link rel="stylesheet" href="/demo.css">
+<!-- A tenant embed: every call carries the tenant token the page's backend hands out (tenant.js loads embed.js
+     with data-token-url for the tenant signed in in the top bar). -->
+<script src="/tenant.js"></script>
+</head>
+<body>
+<div class="app">
+<nav id="nav" aria-label="Demos"></nav>
+<main>
+  <h1>Tenants: each customer sees only their own</h1>
+  <p class="lead">The same widgets as the Outlets page, embedded with a <em>tenant</em> embed key. The page's backend
+  signs its user in as a tenant and hands the page a 10-minute token; every render, name search and map tile is then
+  scoped to that tenant's entitlements: its countries, provinces, location types and survey fields, and data curated
+  only for it. Tenants are M360 SIT subscriptions and <strong>Demo Brewing</strong>, one we define ourselves.
+  Switch tenant and watch the map, the fields and the photos change; then try to step outside.</p>
+  <div class="toolbar">
+    <label>Find an outlet <input id="outlet-q" list="outlets" placeholder="type a name in this tenant's area…"></label>
+    <datalist id="outlets"></datalist>
+  </div>
+  <div class="tenant-card" id="tenant-card" aria-live="polite"></div>
+  <details class="entitlements" id="entitlements" open>
+    <summary>What this tenant is entitled to <span class="muted">(from <code>GET /api/v1/me</code> with its token)</span></summary>
+    <dl id="grants"></dl>
+  </details>
+  <div class="toolbar leak">
+    <span class="leak-label">Try to leak</span>
+    <button type="button" id="leak-outlet">Open an outlet outside this tenant</button>
+    <button type="button" id="leak-tiles">Ask the tiles for another country</button>
+    <button type="button" id="leak-raw">Ask for Martin's raw <code>customer_locations</code></button>
+    <span id="leak-result" class="leak-result" aria-live="polite"></span>
+  </div>
+  <div class="grid">
+    <pg-widget class="c12" id="accounts" name="account-outlets" theme="auto"></pg-widget>
+    <pg-widget class="c12" id="outlet-map" name="outlet-map" theme="auto"></pg-widget>
+    <pg-widget class="c7" id="outlet-photos" hidden name="outlet-photos" theme="auto"></pg-widget>
+    <pg-widget class="c5" id="outlet-indices" hidden name="outlet-indices" theme="auto"></pg-widget>
+    <pg-widget class="c6" id="outlet-profile" hidden name="outlet-profile" theme="auto"></pg-widget>
+    <pg-widget class="c6" id="outlet-traffic" hidden name="outlet-foot-traffic" days="3" theme="auto"></pg-widget>
+  </div>
+  <details id="wired"></details>
+</main>
+</div>
+<script src="/nav.js" defer></script>
+<script data-glue="Sign in as a tenant (the backend's token), pick its first outlet, follow map and account clicks; the leak buttons try to step outside the tenant">
+  const API = demoTenant.api, KEY = demoTenant.key;
+  const PgWidget = () => customElements.get("pg-widget");
+  const $ = (id) => document.getElementById(id);
+  const DETAIL = ["outlet-photos", "outlet-indices", "outlet-profile", "outlet-traffic"];
+  const ZA_OUTLET = "019e725e-6607-70c7-b94e-0199184c269b", NG_OUTLET = "01a16799-8f27-70c1-a8e2-7679e8ab00f4";
+  let labels = new Map(), countries = [], granted = null;
+
+  // Widgets the tenant isn't granted stay hidden (the API lists only the ones it may use).
+  const allowed = (w) => !granted || granted.has($(w).getAttribute("name"));
+  const pick = (id) => DETAIL.forEach((w) => { $(w).setAttribute("location-id", id); $(w).hidden = !allowed(w); });
+  const authed = async (url) => {
+    await customElements.whenDefined("pg-widget");
+    return fetch(url, {headers: {Authorization: `Bearer ${PgWidget().token()}`}, credentials: "omit"});
+  };
+  const claims = (t) => { try { return JSON.parse(atob(t.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"))); } catch { return {}; } };
+
+  async function search(q = "") {
+    const r = await authed(`${API}/widgets/outlet-profile/lookup/location_id?key=${KEY}&limit=15&q=${encodeURIComponent(q)}`);
+    const rows = r.ok ? await r.json() : [];
+    labels = new Map(rows.map((x) => [x.label, x.value]));
+    $("outlets").replaceChildren(...rows.map((x) => Object.assign(document.createElement("option"), {value: x.label})));
+    return rows;
+  }
+
+  // Signed in (top bar) or switched tenant: the token is the backend's for that tenant.
+  async function signedIn(id) {
+    const c = claims(await demoTenant.token());
+    const t = (await demoTenant.tenants).find((x) => x.tenant === id) || {name: id, countries: []};
+    countries = t.countries;
+    const list = await authed(`${API}/widgets?key=${KEY}`).then((r) => (r.ok ? r.json() : {widgets: []}));
+    granted = new Set(list.widgets.map((w) => w.name));
+    const missing = [...document.querySelectorAll("pg-widget")].filter((w) => !granted.has(w.getAttribute("name")));
+    missing.forEach((w) => { w.hidden = true; });
+    for (const w of ["accounts", "outlet-map"]) if (allowed(w)) $(w).hidden = false;
+    $("tenant-card").replaceChildren(
+      Object.assign(document.createElement("strong"), {textContent: t.name}),
+      ` · ${t.provider || ""} · ${countries.join(", ") || "?"} · token for embed ${c.a}, expires ${new Date(c.exp * 1000).toLocaleTimeString()}`
+      + (missing.length ? ` · not granted: ${missing.map((w) => w.getAttribute("name")).join(", ")}` : ""));
+    showEntitlements(await authed(`${API}/me?key=${KEY}`).then((r) => (r.ok ? r.json() : null)));
+    $("outlet-q").value = "";
+    $("leak-result").textContent = "";
+    const rows = await search("");
+    if (rows.length) { pick(rows[0].value); $("outlet-q").value = rows[0].label; }
+    else DETAIL.forEach((w) => { $(w).removeAttribute("location-id"); $(w).hidden = true; });
+  }
+
+  // The tenant's entitlements, as the widget server applies them (its own only: /me answers for the token's tenant).
+  function showEntitlements(e) {
+    const dl = $("grants");
+    if (!e) { dl.replaceChildren(); return; }
+    const words = (v, f = (x) => x) => (v === "all" ? "all" : v.length ? v.map(f).join(", ") : "none");
+    const pretty = (c) => c.replace(/_/g, " ");
+    const row = (k, v, detail) => [Object.assign(document.createElement("dt"), {textContent: k}),
+      Object.assign(document.createElement("dd"), {textContent: v, title: detail || ""})];
+    const many = (label, list, f) => {
+      if (list === "all") return row(label, "all");
+      const dd = document.createElement("dd");
+      const d = document.createElement("details");
+      d.append(Object.assign(document.createElement("summary"), {textContent: `${list.length}`}),
+        Object.assign(document.createElement("span"), {textContent: list.map(f || ((x) => x)).join(", ") || "none"}));
+      dd.append(d);
+      return [Object.assign(document.createElement("dt"), {textContent: label}), dd];
+    };
+    dl.replaceChildren(
+      ...row("Source", e.provider === "m360" ? `M360 SIT subscription (${e.tenant.slice(5, 13)}…)` : `defined by us (${e.tenant})`),
+      ...row("Valid", `${e.starts || "…"} to ${e.ends || "open-ended"}`),
+      ...row("Countries", words(e.countries, (c) => `${c.name} (${c.code})`)),
+      ...row("Provinces", e.provinces === "all" ? "all in those countries" : e.provinces.join(", ")),
+      ...many("Location types", e.location_types),
+      ...many("Survey fields", e.fields, pretty),
+      ...row("Hidden fields", e.hidden_fields ? `${e.hidden_fields} survey fields come back empty` : "none"),
+      ...row("Own datasets", e.datasets.length ? `${e.datasets.join(", ")} (schema ${e.data_schema})` : "none"),
+      ...row("Widgets", e.widgets_on_this_embed.join(", ")));
+  }
+
+  document.addEventListener("demo:tenant", (e) => signedIn(e.detail.tenant));
+
+  for (const w of ["outlet-map", "accounts"])
+    $(w).addEventListener("pg-widget:select", (e) => {
+      const id = (e.detail.params && e.detail.params.location_id) || (e.detail.row && e.detail.row.id);
+      if (id) { pick(id); $("outlet-q").value = e.detail.row.name || e.detail.row.account_name || ""; }
+    });
+  let timer;
+  $("outlet-q").addEventListener("input", () => {
+    clearTimeout(timer);
+    if (labels.has($("outlet-q").value)) { pick(labels.get($("outlet-q").value)); return; }
+    timer = setTimeout(() => search($("outlet-q").value), 250);
+  });
+
+  // Leak attempts: each should fail, and say how.
+  $("leak-outlet").addEventListener("click", () => {
+    const id = countries.includes("ZA") ? NG_OUTLET : ZA_OUTLET;
+    pick(id);
+    $("outlet-q").value = "";
+    $("leak-result").textContent = `Set location-id=${id.slice(0, 8)}… (an outlet in another country): the widgets answer "not found", exactly as for an id that doesn't exist.`;
+  });
+  $("leak-tiles").addEventListener("click", async () => {
+    // z5 tile over Kenya, asking for Kenya's outlets.
+    const r = await authed(`${API}/tiles/martin/locations_heatmap_tile/5/19/15?key=${KEY}&admin_0=Kenya&verification_status=Verified`);
+    const n = r.ok ? (await r.arrayBuffer()).byteLength : 0;
+    $("leak-result").textContent = r.ok
+      ? `Tile over Kenya with admin_0=Kenya: HTTP ${r.status}, ${n} bytes. The gateway replaced admin_0 with this tenant's country${countries.includes("KE") ? "" : ", so it's empty"}.`
+      : `Tile over Kenya with admin_0=Kenya: HTTP ${r.status} (${(await r.json().catch(() => ({}))).message || "refused"}).`;
+  });
+  $("leak-raw").addEventListener("click", async () => {
+    const r = await authed(`${API}/tiles/martin/customer_locations/0/0/0?key=${KEY}`);
+    $("leak-result").textContent = `Martin's raw table customer_locations through the gateway: HTTP ${r.status} (${(await r.json().catch(() => ({}))).message || ""}).`;
+  });
+</script>
+</body>
+</html>

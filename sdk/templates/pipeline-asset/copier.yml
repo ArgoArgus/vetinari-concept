@@ -1,0 +1,30 @@
+# A Dagster asset that writes a table to `curated`. Dagster picks up every
+# module in pipelines/pipelines/assets, so nothing else needs to change.
+_subdirectory: template
+_templates_suffix: .jinja
+
+asset_name:
+  type: str
+  help: "Name of the asset and of its table in curated (lowercase letters, digits, underscores)"
+  validator: >-
+    {% if not asset_name.isidentifier() or asset_name != asset_name.lower() %}
+    lowercase letters, digits and underscores, starting with a letter
+    {% endif %}
+
+description:
+  type: str
+  help: One sentence for the Dagster UI
+  default: "{{ asset_name | replace('_', ' ') | capitalize }}"
+
+source:
+  type: str
+  help: Where the data comes from
+  choices:
+    "Another curated table (DuckDB over the sandbox)": curated
+    "The warehouse source (its read-only login, from OpenBao)": warehouse
+  default: curated
+
+group_name:
+  type: str
+  help: Group in the Dagster asset graph
+  default: team

@@ -1,0 +1,17 @@
+# The Dagster UI at dagster.playground.localhost, behind oauth2-proxy.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dagster
+  namespace: data
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: data-oauth2-proxy@kubernetescrd
+spec:
+  rules:
+    - host: dagster.playground.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: dagster-dagster-webserver, port: {number: 80}}

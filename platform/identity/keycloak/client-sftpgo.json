@@ -1,0 +1,12 @@
+{
+  "clientId": "sftpgo",
+  "name": "Files (SFTPGo: the buckets in a browser)",
+  "enabled": true,
+  "publicClient": false,
+  "clientAuthenticatorType": "client-secret",
+  "standardFlowEnabled": true,
+  "directAccessGrantsEnabled": false,
+  "redirectUris": ["https://files.playground.localhost/web/oidc/redirect"],
+  "webOrigins": ["https://files.playground.localhost"],
+  "attributes": {"post.logout.redirect.uris": "+"}
+}

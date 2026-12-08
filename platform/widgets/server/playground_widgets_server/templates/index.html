@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="intro">
+  <h1>Widgets you can drop into any web app</h1>
+  <p>Each widget is a Python function in <code>widgets/</code> of the projects repository that reads sources or
+  curated data and returns built-in blocks. Pick one to try its parameters, see it light or dark, and copy the
+  snippet for your app. New widgets arrive through pull requests; open one in the branch menu to preview it.</p>
+</section>
+<section id="problems" class="problems" hidden></section>
+<section id="cards" class="cards" aria-live="polite"><p class="muted">Loading widgets…</p></section>
+{% endblock %}

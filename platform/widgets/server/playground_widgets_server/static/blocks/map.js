@@ -1,0 +1,614 @@
+// Map blocks: MapLibre GL (vendored, loaded only when a widget has a map).
+// A raster basemap (Mapbox with the playground's public token, or CARTO),
+// points and shapes from the widget, and any raw layers it adds.
+import * as maplibregl from "../vendor/maplibre-gl-6.16.0/maplibre-gl.mjs";
+
+const CSS_URL = new URL("../vendor/maplibre-gl-6.16.0/maplibre-gl.css", import.meta.url).href;
+const TILE_HOSTS = [/^https:\/\/api\.mapbox\.com\//, /^https:\/\/[a-d]\.basemaps\.cartocdn\.com\//];
+let SHEET = null;
+
+async function sheet() {
+  if (!SHEET) {
+    SHEET = new CSSStyleSheet();
+    SHEET.replaceSync(await (await fetch(CSS_URL, {mode: "cors", credentials: "omit"})).text());
+  }
+  return SHEET;
+}
+
+function cssVar(host, name, fallback) {
+  const v = getComputedStyle(host.shadowRoot.querySelector(".pg") || host).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
+function basemap(b, dark) {
+  const bm = (b.basemap || {})[dark ? "dark" : "light"] || {};
+  const tiles = (bm.tiles || []).filter((t) => TILE_HOSTS.some((re) => re.test(t)));
+  return {tiles, attribution: bm.attribution || ""};
+}
+
+// H3 cell heatmaps (a source with h3_resolution and count, e.g. Martin's
+// locations_heatmap_tile: one point per H3 cell below z13, one per outlet from
+// z13). Each kernel covers its cell's real size in pixels at every zoom, so
+// neighbouring cells blend into a surface instead of a grid of dots, and the
+// weight is ln(count) against a typical busy cell at that resolution.
+// Constants from ../mapping-demo (src/config.js MARKET_HEAT).
+const H3HEAT = {
+  edge: {1: 418676, 2: 158244, 3: 59811, 4: 22606, 5: 8544, 6: 3229, 7: 1221, 8: 461, 9: 174},   // metres
+  peak: {1: 200000, 2: 71810, 3: 60545, 4: 24333, 5: 11342, 6: 4163, 7: 2090, 8: 947, 9: 154},
+  kernel: 1.6,                   // radius in cell spacings (√3 × edge); mapping-demo uses 2 on a busier basemap
+  curve: [[0, 0], [0.3, 0.02], [0.55, 0.15], [0.75, 0.45], [0.9, 0.8], [1, 1]],
+  pointMeters: 110, pointWeight: 0.3, intensity: 2.4,
+};
+// Heroicons (outline), the icon set ../frontend's map toolbar uses.
+const ICONS = {
+  draw: "m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10",
+  clear: "m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0",
+  home: "m2.25 12 8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25",
+};
+const MPP0 = 70360;              // metres per pixel at z0 (512 px tiles, ~26°S)
+// A filter keeps fewer outlets per cell: scale the peaks so a filtered map still uses the ramp.
+const FILTER_SHARE = {outlet_category: 0.25, outlet_type: 0.08, outlet_consumption_type: 0.5,
+  product_category: 0.5, product_sub_category: 0.25, product: 0.12};
+// Density ramp: transparent at the low end (no pale wash over sparse areas),
+// the playground blues through to deep navy for the busiest cores.
+const H3RAMP = {
+  light: [[0, "rgba(134,182,239,0)"], [0.15, "rgba(134,182,239,0.35)"], [0.4, "#86b6ef"], [0.65, "#3987e5"],
+          [0.85, "#1c5cab"], [1, "#0d366b"]],
+  dark: [[0, "rgba(28,92,171,0)"], [0.15, "rgba(28,92,171,0.45)"], [0.4, "#1c5cab"], [0.65, "#3987e5"],
+         [0.85, "#86b6ef"], [1, "#cde2fb"]],
+};
+function h3Paint(o, dark) {
+  const share = Object.keys(o.filters || {}).reduce((m, k) => m * (FILTER_SHARE[k] ?? 1), 1);
+  const byRes = (table, fallback) => ["match", ["get", "h3_resolution"],
+    ...Object.entries(table).flatMap(([r, v]) => [Number(r), v]), fallback];
+  const cell = ["==", ["get", "kind"], "cell"];
+  const meters = ["case", cell, byRes(Object.fromEntries(Object.entries(H3HEAT.edge)
+    .map(([r, e]) => [r, H3HEAT.kernel * Math.sqrt(3) * e])), H3HEAT.pointMeters), H3HEAT.pointMeters];
+  const at = (z) => ["min", 220, ["max", 4, ["*", 2 ** z / MPP0, meters]]];
+  const lnPeak = Object.fromEntries(Object.entries(H3HEAT.peak).map(([r, p]) => [r, Math.log1p(Math.max(4, p * share))]));
+  return {
+    "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], ...Array.from({length: 19}, (_, z) => [z, at(z)]).flat()],
+    "heatmap-weight": ["case", cell,
+      ["interpolate", ["linear"],
+        ["min", 1, ["/", ["ln", ["+", 1, ["coalesce", ["get", "count"], 0]]], byRes(lnPeak, Math.log1p(200000))]],
+        ...H3HEAT.curve.flat()],
+      H3HEAT.pointWeight],
+    "heatmap-intensity": H3HEAT.intensity,
+    "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], ...H3RAMP[dark ? "dark" : "light"].flat()],
+  };
+}
+
+const HEAT = {
+  light: ["rgba(134,182,239,0)", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b"],
+  dark: ["rgba(28,92,171,0)", "#1c5cab", "#3987e5", "#86b6ef", "#cde2fb"],
+};
+// Hexagons, quietest to busiest: the busiest is the strongest colour in both themes (dark navy on a light map,
+// a saturated deep blue on a dark one), and quiet cells are also more transparent (HEX_OPACITY).
+const HEX = {
+  light: ["#c6dbf5", "#86b6ef", "#3987e5", "#1c5cab", "#0d366b"],
+  dark: ["#2c3a4a", "#284d78", "#1f5fa8", "#1a62d0", "#0b4fd6"],
+};
+const HEX_OPACITY = [0.35, 0.85];
+
+// Vector tile overlays (registered tile servers, e.g. Martin). Only hosts the
+// widget server listed for this render (layout.tile_hosts) may serve them.
+// A tile URL with one query parameter set (or removed); keeps {z}/{x}/{y} intact.
+function withParam(url, key, value) {
+  const [path, query = ""] = url.split("?");
+  const q = new URLSearchParams(query);
+  if (value === null || value === undefined) q.delete(key); else q.set(key, value);
+  const qs = q.toString().replace(/\+/g, "%20");
+  return qs ? `${path}?${qs}` : path;
+}
+
+// Hexagons (Tiles(kind="hexagons")): the H3 cells a heatmap source sends (one point per cell, with its
+// h3_index and count) drawn as their outlines, coloured by count. Where the source sends one point per location
+// instead (Martin's heatmap from z13) they are grouped into finer cells here. Tiles overlap by a buffer, so a
+// cell or a location can arrive twice: each is counted once.
+const HEX_RES_FROM_POINTS = (zoom) => Math.min(12, Math.max(9, Math.floor(zoom) - 3));
+
+function hexagons(map, o, id, h3) {
+  const cells = new Map(), seen = new Set();
+  const res = HEX_RES_FROM_POINTS(map.getZoom());
+  for (const f of map.querySourceFeatures(id, {sourceLayer: o.layer})) {
+    const p = f.properties || {};
+    const w = o.weight ? Number(p[o.weight]) || 0 : 1;
+    if (p.h3_index) { cells.set(p.h3_index, Math.max(cells.get(p.h3_index) || 0, w)); continue; }
+    if (!f.geometry || f.geometry.type !== "Point") continue;
+    const key = p.id ?? f.id ?? f.geometry.coordinates.join(",");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const [lng, lat] = f.geometry.coordinates;
+    const c = h3.latLngToCell(lat, lng, res);
+    cells.set(c, (cells.get(c) || 0) + (w || 1));
+  }
+  let max = 1;
+  for (const n of cells.values()) if (n > max) max = n;
+  const features = [];
+  for (const [c, n] of cells) {
+    features.push({type: "Feature", properties: {count: n, t: Math.log1p(n) / Math.log1p(max)},
+      geometry: {type: "Polygon", coordinates: [h3.cellToBoundary(c, true)]}});
+  }
+  return {type: "FeatureCollection", features};
+}
+
+function overlays(b, ctx, dark, tilesFor = (o) => o.tiles) {
+  const allowed = (ctx.layout && ctx.layout.tile_hosts) || [];
+  const primary = cssVar(ctx.host, "--_primary", "#007BC2");
+  const surface = cssVar(ctx.host, "--_surface", "#ffffff");
+  const sources = {}, layers = [];
+  (b.overlays || []).forEach((o, i) => {
+    if (!o.tiles.every((t) => allowed.some((h) => t.startsWith(h + "/")))) {
+      console.warn("pg-widget: tile host not allowed for this widget", o.tiles);
+      return;
+    }
+    const id = `overlay-${i}`;
+    // Datasets (server "curated") carry each point's own feature id; tile servers' features have an "id" property.
+    sources[id] = {type: "vector", tiles: tilesFor(o), minzoom: 0, maxzoom: 16,
+      ...(o.server === "curated" ? {} : {promoteId: "id"})};
+    const color = o.colors && o.color
+      ? ["match", ["to-string", ["get", o.color]], ...Object.entries(o.colors).flat(), primary]
+      : (o.color && o.color.startsWith("#")) || (o.color && o.color.startsWith("rgb")) ? o.color : primary;
+    const base = {id, source: id, "source-layer": o.layer, ...(o.minzoom != null ? {minzoom: o.minzoom} : {}),
+      ...(o.maxzoom != null ? {maxzoom: o.maxzoom} : {}), ...(o.filter ? {filter: o.filter} : {})};
+    let paint;
+    if (o.kind === "hexagons") {
+      // The tiles load for an invisible layer; the hexagons are drawn from them (hexagons() above).
+      layers.push({...base, type: "circle", paint: {"circle-radius": 1, "circle-opacity": 0, "circle-stroke-opacity": 0}});
+      sources[`${id}-hex`] = {type: "geojson", data: {type: "FeatureCollection", features: []}};
+      const ramp = HEX[dark ? "dark" : "light"];
+      // The hexagon layer keeps the overlay's zoom range; the tile filter and source layer belong to the tiles.
+      const {filter: _filter, "source-layer": _layer, ...zooms} = base;
+      layers.push({...zooms, id: `${id}-hex`, source: `${id}-hex`, type: "fill", paint: {
+        "fill-color": ["interpolate", ["linear"], ["get", "t"], ...ramp.flatMap((c, j) => [j / (ramp.length - 1), c])],
+        "fill-opacity": ["interpolate", ["linear"], ["get", "t"], 0, HEX_OPACITY[0], 1, o.opacity ?? HEX_OPACITY[1]],
+        "fill-outline-color": surface, ...(o.paint || {})}});
+    } else if (o.kind === "heatmap") {
+      const ramp = HEAT[dark ? "dark" : "light"];
+      const h3 = (o.fields || []).includes("h3_resolution") && (o.fields || []).includes("count");
+      paint = {
+        "heatmap-weight": o.weight
+          ? ["interpolate", ["linear"], ["ln", ["+", 1, ["coalesce", ["to-number", ["get", o.weight]], 1]]], 0, 0.05, 9, 1]
+          : 1,
+        "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], 0, 2, 5, 7, 8, 14, 11, 22, 14, 30],
+        "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 0, 0.6, 12, 1.4],
+        "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], ...ramp.flatMap((c, j) => [j / (ramp.length - 1), c])],
+        "heatmap-opacity": o.opacity ?? 0.85,
+        ...(h3 ? h3Paint(o, dark) : {}),
+      };
+      layers.push({...base, type: "heatmap", paint: {...paint, ...(o.paint || {})}});
+    } else if (o.kind === "line") {
+      layers.push({...base, type: "line", paint: {"line-color": color, "line-width": 1.2, "line-opacity": o.opacity ?? 0.8,
+        ...(o.paint || {})}});
+    } else if (o.kind === "fill") {
+      const op = o.opacity ?? 0.25;
+      layers.push({...base, type: "fill", paint: {"fill-color": color,
+        "fill-opacity": ["case", ["boolean", ["feature-state", "selected"], false], Math.min(0.75, op + 0.35), op],
+        ...(o.paint || {})}});
+    } else {
+      layers.push({...base, type: "circle", paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 1.5, 12, 3, 15, 5, 18, 8],
+        "circle-color": color, "circle-opacity": o.opacity ?? 0.9,
+        "circle-stroke-color": surface, "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 10, 0, 14, 1],
+        ...(o.paint || {})}});
+    }
+  });
+  return {sources, layers};
+}
+
+function style(b, ctx, dark, tilesFor) {
+  const bm = basemap(b, dark);
+  const ov = overlays(b, ctx, dark, tilesFor);
+  const colors = ctx.palette();
+  const primary = cssVar(ctx.host, "--_primary", "#007BC2");
+  const surface = cssVar(ctx.host, "--_surface", "#ffffff");
+  // Colour by category: the server put the category in properties.color.
+  const cats = [...new Set(b.points.features.concat(b.shapes.features).map((f) => f.properties.color)
+    .filter((c) => c !== null && c !== undefined))];
+  const colorExpr = b.colored && cats.length
+    ? ["match", ["to-string", ["get", "color"]], ...cats.flatMap((c, i) => [String(c), colors[i % colors.length]]), primary]
+    : primary;
+  return {
+    version: 8,
+    sources: {
+      basemap: {type: "raster", tiles: bm.tiles, tileSize: 256, attribution: bm.attribution},
+      points: {type: "geojson", data: b.points},
+      shapes: {type: "geojson", data: b.shapes},
+      selection: {type: "geojson", data: {type: "FeatureCollection", features: []}},
+      ...ov.sources,
+    },
+    layers: [
+      {id: "background", type: "background", paint: {"background-color": dark ? "#1b1b1b" : "#eef1f4"}},
+      ...(bm.tiles.length ? [{id: "basemap", type: "raster", source: "basemap"}] : []),
+      ...ov.layers,
+      // Each geometry type in its own layer: a MultiPoint is dots, never a filled shape.
+      {id: "shapes-fill", type: "fill", source: "shapes", filter: ["in", ["geometry-type"], ["literal", POLYGONS]],
+        paint: {"fill-color": colorExpr, "fill-opacity": 0.25}},
+      {id: "shapes-line", type: "line", source: "shapes", filter: ["in", ["geometry-type"], ["literal", [...POLYGONS, ...LINES]]],
+        paint: {"line-color": colorExpr, "line-width": 1.5}},
+      {id: "shapes-points", type: "circle", source: "shapes", filter: ["in", ["geometry-type"], ["literal", POINTS]],
+        paint: {"circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 3, 12, 5], "circle-color": colorExpr,
+          "circle-stroke-color": surface, "circle-stroke-width": 1}},
+      {id: "points", type: "circle", source: "points",
+        paint: {"circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 4, 12, 7], "circle-color": colorExpr,
+          "circle-stroke-color": surface, "circle-stroke-width": 1.5}},
+      {id: "selection-fill", type: "fill", source: "selection", paint: {"fill-color": primary, "fill-opacity": 0.15}},
+      {id: "selection-line", type: "line", source: "selection",
+        paint: {"line-color": primary, "line-width": 2, "line-dasharray": [2, 1]}},
+      ...(b.layers || []),
+    ],
+  };
+}
+
+function bounds(b) {
+  const pts = [];
+  const walk = (c) => (typeof c[0] === "number" ? pts.push(c) : c.forEach(walk));
+  for (const f of b.points.features.concat(b.shapes.features)) if (f.geometry) walk(f.geometry.coordinates);
+  if (!pts.length) return null;
+  const lon = pts.map((p) => p[0]), lat = pts.map((p) => p[1]);
+  return [[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]];
+}
+
+const POINTS = ["Point", "MultiPoint"], LINES = ["LineString", "MultiLineString"], POLYGONS = ["Polygon", "MultiPolygon"];
+
+// One point of a dataset (Tiles("curated", ...)), by its feature id: what a low-zoom tile leaves out.
+async function pointOf(o, id, ctx) {
+  const [path, query] = o.tiles[0].split("?");
+  const url = path.replace("/{z}/{x}/{y}", `/feature/${encodeURIComponent(id)}`) + (query ? `?${query}` : "");
+  const opts = url.includes("/gallery-api/") ? {credentials: "include"} : {headers: (ctx.auth && ctx.auth(url.replace("/feature/", "/0/0/"))) || {}};
+  try {
+    const r = await fetch(url, opts);
+    return r.ok ? await r.json() : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function popupContent(f) {
+  const div = document.createElement("div");
+  if (f.properties.label !== null && f.properties.label !== undefined) {
+    const t = document.createElement("strong");
+    t.textContent = String(f.properties.label);
+    div.append(t);
+  }
+  let popup = f.properties.popup;
+  if (typeof popup === "string") { try { popup = JSON.parse(popup); } catch (e) { popup = []; } }
+  for (const [k, v] of popup || []) {
+    const row = document.createElement("div");
+    row.textContent = `${k}: ${v ?? "—"}`;
+    div.append(row);
+  }
+  return div;
+}
+
+export async function mount(box, b, ctx) {
+  const root = ctx.host.shadowRoot;
+  const css = await sheet();
+  if (!root.adoptedStyleSheets.includes(css)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, css];
+  let dark = ctx.dark();
+  // Drilling (Tiles(drill="parent_id")): the trail of boundaries clicked into.
+  const trail = [];
+  const tilesFor = (o) => (o.drill && trail.length ? o.tiles.map((t) => withParam(t, o.drill, trail[trail.length - 1].id)) : o.tiles);
+  const hexOverlays = (b.overlays || []).map((o, i) => [o, `overlay-${i}`]).filter(([o]) => o.kind === "hexagons");
+  const h3 = hexOverlays.length ? await import(new URL("../vendor/h3-js-4.5.0/h3-js.es.js", import.meta.url).href) : null;
+  const map = new maplibregl.Map({container: box, style: style(b, ctx, dark, tilesFor), attributionControl: {compact: true},
+    // Tenant maps get their tiles from the widget server's tile gateway, with the page's tenant token.
+    // Dataset tiles in a gallery or notebook preview come from the gallery's route, with the viewer's sign-in.
+    transformRequest: (url) => {
+      if (url.includes("/gallery-api/v1/tiles/")) return {url, credentials: "include"};
+      const headers = ctx.auth && ctx.auth(url); return headers ? {url, headers} : undefined;
+    },
+    cooperativeGestures: true, maxZoom: 18,
+    ...(b.bounds ? {bounds: b.bounds, fitBoundsOptions: {padding: 16}}
+      : {center: b.center || [24, -29], zoom: b.center ? (b.zoom ?? 6) : 4})});
+  map.addControl(new maplibregl.NavigationControl({showCompass: false}), "top-right");
+  if (b.fullscreen !== false) {
+    // The map alone on the whole screen; Esc (or the button) returns. Full screen, the wheel zooms without Ctrl:
+    // there is no page around the map to scroll.
+    const full = new maplibregl.FullscreenControl({container: box});
+    map.addControl(full, "top-right");
+    full.on("fullscreenstart", () => map.cooperativeGestures.disable());
+    full.on("fullscreenend", () => map.cooperativeGestures.enable());
+  }
+  box.pgMap = map;   // for scripted tests and host pages that want the map instance
+  // Overlay tiles that keep failing (tile server unreachable, blocked by the page's CSP): tell the page with a
+  // non-fatal pg-widget:error (tiles_unavailable), and unless it takes that over, say so on the map.
+  let tileErrors = 0, tileNoted = false;
+  map.on("error", (e) => {
+    const id = String(e.sourceId || (e.source && e.source.id) || "");
+    // Anything else (the widget's own points and shapes, the style) goes to the console, so a blank map has a
+    // reason someone can see (and .png() reports).
+    if (!id.startsWith("overlay-")) {
+      if (id !== "basemap") console.warn(`pg-widget map: ${(e.error && e.error.message) || e.type}` + (id ? ` (${id})` : ""));
+      return;
+    }
+    if (tileNoted || ++tileErrors < 3) return;
+    tileNoted = true;
+    const o = (b.overlays || [])[Number(id.replace(/^overlay-(\d+).*$/, "$1"))] || {};
+    const detail = {code: "tiles_unavailable", fatal: false, source: o.server,
+      message: `Map layer ${o.source || id} couldn't load from ${o.server || "its tile server"}`};
+    const show = ctx.host.dispatchEvent(new CustomEvent("pg-widget:error", {detail, bubbles: true, composed: true,
+      cancelable: true}));
+    if (!show || ctx.host.getAttribute("errors") === "hide") return;
+    const note = document.createElement("div");
+    note.textContent = "Some map layers couldn't load: their tile server isn't reachable right now.";
+    Object.assign(note.style, {position: "absolute", left: "8px", bottom: "8px", zIndex: 2, padding: "4px 8px",
+      font: "12px system-ui, sans-serif", borderRadius: "6px", background: "rgba(0,0,0,.65)", color: "#fff"});
+    box.append(note);
+  });
+  if (hexOverlays.length) {
+    // Redraw the hexagons when tiles arrive, after a move, and after a restyle (which empties their source).
+    let queued = false;
+    const redraw = () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        for (const [o, id] of hexOverlays) map.getSource(`${id}-hex`)?.setData(hexagons(map, o, id, h3));
+      });
+    };
+    map.on("sourcedata", (e) => { if (e.isSourceLoaded && hexOverlays.some(([, id]) => id === e.sourceId)) redraw(); });
+    map.on("moveend", redraw);
+    map.on("styledata", redraw);
+    for (const [, id] of hexOverlays) {
+      map.on("click", `${id}-hex`, (e) => {
+        const n = e.features[0]?.properties?.count;
+        if (n !== undefined) new maplibregl.Popup({closeButton: false}).setLngLat(e.lngLat)
+          .setText(`${Number(n).toLocaleString()} outlet${Number(n) === 1 ? "" : "s"}`).addTo(map);
+      });
+      map.on("mouseenter", `${id}-hex`, () => { map.getCanvas().style.cursor = "pointer"; });
+      map.on("mouseleave", `${id}-hex`, () => { map.getCanvas().style.cursor = ""; });
+    }
+  }
+  const fit = () => {
+    const bb = bounds(b);
+    if (!bb) {
+      if (b.bounds) map.fitBounds(b.bounds, {padding: 16, duration: 0});
+      else if (b.center) map.jumpTo({center: b.center, zoom: b.zoom ?? 6});
+      return;
+    }
+    if (bb[0][0] === bb[1][0] && bb[0][1] === bb[1][1]) map.jumpTo({center: bb[0], zoom: b.zoom ?? 14});
+    else map.fitBounds(bb, {padding: 28, maxZoom: b.zoom ?? 14, duration: 0});
+  };
+  map.once("load", fit);
+  const sized = new ResizeObserver(() => map.resize());
+  sized.observe(box);
+  // Every param this map can emit: a selection sets its own and clears the others.
+  const firstParams = (b.points.features.concat(b.shapes.features).find((f) => f.properties.params) || {}).properties;
+  const emitted = new Set([...Object.keys((firstParams && firstParams.params) || {}),
+    ...(b.overlays || []).flatMap((o) => Object.keys(o.emit || {})), ...(b.draw ? [b.draw] : [])]);
+  const withCleared = (own) => own ? {...Object.fromEntries([...emitted].map((k) => [k, null])), ...own} : null;
+  let selected = null;   // {source, sourceLayer, id} of a highlighted tile feature
+  let popup = null;
+  let drewAt = 0;
+  const highlight = (f) => {
+    if (selected) map.setFeatureState(selected, {selected: false});
+    selected = f && f.id !== undefined ? {source: f.source, sourceLayer: f.sourceLayer, id: f.id} : null;
+    if (selected) map.setFeatureState(selected, {selected: true});
+  };
+  const clickable = ["points", "shapes-fill", "shapes-points",
+    ...(b.overlays || []).map((o, i) => [o, `overlay-${i}`]).filter(([o]) => o.kind !== "heatmap" && o.kind !== "hexagons")
+      .map(([, id]) => id)];
+  const overlayOf = (layerId) => (b.overlays || [])[Number(String(layerId).replace("overlay-", ""))];
+  for (const layer of clickable) {
+    map.on("click", layer, async (e) => {
+      const f = e.features[0];
+      // A drawn shape usually ends where it started, which MapLibre reports as a click too.
+      if (drawing || Date.now() - drewAt < 400) return;
+      const o = layer.startsWith("overlay-") ? overlayOf(layer) : null;
+      let params = null;
+      if (o && o.server === "curated") {   // low zoom: the tile has the colour only; ask for this one point
+        const need = [o.id_field, o.label, ...(o.popup || []), ...Object.values(o.emit || {})].filter(Boolean);
+        if (need.some((k) => !(k in f.properties)) && f.id !== undefined) {
+          const row = await pointOf(o, f.id, ctx);
+          if (row) f.properties = {...f.properties, ...row};
+        }
+      }
+      if (o) {   // tile features: label and popup name properties of the feature
+        params = o.emit ? Object.fromEntries(Object.entries(o.emit).map(([k, prop]) => [k, f.properties[prop] ?? null])) : null;
+        f.properties = {label: o.label ? f.properties[o.label] : null,
+          popup: (o.popup || []).map((k) => [k, f.properties[k]]), ...f.properties};
+        if (o.kind === "fill") highlight(f);
+        if (o.drill && f.properties.id && f.properties.has_children !== false) drillInto(f);
+      } else if (f.properties.params) {
+        params = typeof f.properties.params === "string" ? JSON.parse(f.properties.params) : f.properties.params;
+      }
+      if (params) map.getSource("selection")?.setData({type: "FeatureCollection", features: []});
+      popup?.remove();
+      popup = new maplibregl.Popup({closeButton: false, maxWidth: "260px"}).setLngLat(e.lngLat)
+        .setDOMContent(popupContent(f)).addTo(map);
+      const row = {...f.properties};
+      delete row.popup; delete row.params;
+      ctx.select(b, row, null, withCleared(params));
+    });
+    map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
+    map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
+  }
+  const drillable = (b.overlays || []).map((o, i) => [o, `overlay-${i}`]).filter(([o]) => o.drill);
+  const crumbs = document.createElement("div");
+  crumbs.className = "maplibregl-ctrl pg-crumbs";
+  const reload = () => {
+    for (const [o, id] of drillable) map.getSource(id)?.setTiles(tilesFor(o));
+    renderCrumbs();
+  };
+  const boundsOf = (features) => {
+    const pts = [];
+    const walk = (c) => (typeof c[0] === "number" ? pts.push(c) : c.forEach(walk));
+    for (const f of features) walk(f.geometry.coordinates);
+    if (!pts.length) return null;
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]];
+  };
+  const children = () => {
+    const seen = new Map();
+    for (const [o, id] of drillable) {
+      if (o.kind !== "fill") continue;
+      for (const f of map.querySourceFeatures(id, {sourceLayer: o.layer})) {
+        if (!seen.has(f.properties.id)) seen.set(f.properties.id, f);
+      }
+    }
+    return [...seen.values()];
+  };
+  // After a drill, frame the children. A level that only repeats its parent
+  // (one child with the same name: South Africa's districts and "suburbs") is skipped.
+  // Martin's drilled tiles can take a few seconds: check whenever a source finishes
+  // loading, until the new level's features (parent_id = the clicked one) are there.
+  let settling = null;
+  const settle = () => {
+    if (settling) map.off("sourcedata", settling);
+    const last = trail[trail.length - 1];
+    const started = Date.now();
+    settling = () => {
+      const kids = children().filter((f) => !last || f.properties.parent_id === last.id);
+      if (!kids.length) {
+        if (Date.now() - started > 10000) { map.off("sourcedata", settling); settling = null; }
+        return;
+      }
+      if (!drillable.every(([, id]) => map.isSourceLoaded(id))) return;
+      map.off("sourcedata", settling); settling = null;
+      if (kids.length === 1 && last && kids[0].properties.name === last.name && kids[0].properties.has_children) {
+        trail.push({id: kids[0].properties.id, name: last.name, skip: true});
+        reload(); settle(); return;
+      }
+      const bb = boundsOf(kids);
+      if (bb) map.fitBounds(bb, {padding: 24, duration: 400, maxZoom: 15});
+    };
+    map.on("sourcedata", settling);
+  };
+  const drillInto = (f) => {
+    if (trail.length && trail[trail.length - 1].id === f.properties.id) return;
+    trail.push({id: f.properties.id, name: f.properties.name});
+    setTimeout(() => { popup?.remove(); popup = null; }, 0);   // the drilled-into area's popup is now in the way
+    const bb = boundsOf([f]);
+    if (bb) map.fitBounds(bb, {padding: 24, duration: 0, maxZoom: 15});
+    highlight(null);
+    reload(); settle();
+  };
+  const goTo = (n) => {     // keep the first n trail entries
+    trail.length = n;
+    while (trail.length && trail[trail.length - 1].skip) trail.pop();
+    reload();
+    if (trail.length) settle();
+    else if (b.bounds) map.fitBounds(b.bounds, {padding: 16, duration: 400});
+    else map.easeTo({center: b.center || [24, -29], zoom: b.center ? (b.zoom ?? 6) : 4, duration: 400});
+  };
+  const renderCrumbs = () => {
+    const shown = trail.map((t, i) => [t, i]).filter(([t]) => !t.skip);
+    const items = [[{name: "All areas"}, -1], ...shown];
+    crumbs.replaceChildren(...items.flatMap(([t, i], k) => {
+      const last = k === items.length - 1;
+      const node = document.createElement(last ? "span" : "button");
+      node.textContent = t.name;
+      node.className = last ? "here" : "crumb";
+      if (!last) { node.type = "button"; node.onclick = () => goTo(i + 1); }
+      const sep = document.createElement("span");
+      sep.className = "sep"; sep.textContent = "›";
+      return k ? [sep, node] : [node];
+    }));
+  };
+  if (drillable.length) {
+    map.addControl({onAdd: () => crumbs, onRemove: () => crumbs.remove()}, "bottom-left");
+    renderCrumbs();
+  }
+
+  // draw="<param>": a freehand area, emitted as "lon lat,lon lat,..." (at most 80 points).
+  let drawing = false;
+  // Map actions: a floating toolbar at the top centre, like ../frontend's map
+  // toolbar (icon buttons with tooltips; the active tool underlined in the brand colour).
+  const toolbar = document.createElement("nav");
+  toolbar.className = "pg-toolbar";
+  toolbar.setAttribute("aria-label", "Map actions");
+  const hint = document.createElement("div");
+  hint.className = "pg-toolbar-hint";
+  hint.hidden = true;
+  const tool = (icon, title, onclick) => {
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.title = title; btn.setAttribute("aria-label", title);
+    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${icon}"/></svg>`;
+    btn.onclick = onclick;
+    return btn;
+  };
+  const group = (...buttons) => {
+    const g = document.createElement("div");
+    g.className = "pg-tool-group";
+    g.append(...buttons);
+    return g;
+  };
+  const groups = [];
+  if (drillable.length) {
+    groups.push(group(tool(ICONS.home, "Back to all areas", () => goTo(0))));
+  }
+  let start = null;
+  const setDrawing = (on) => {
+    drawing = on;
+    if (on) { popup?.remove(); popup = null; }
+    start?.classList.toggle("active", on);
+    start?.setAttribute("aria-pressed", String(on));
+    hint.hidden = !on;
+    if (on) map.dragPan.disable(); else map.dragPan.enable();
+  };
+  if (b.draw) {
+    start = tool(ICONS.draw, "Draw an area", () => setDrawing(!drawing));
+    hint.textContent = "Drag on the map to draw an area";
+    const clear = tool(ICONS.clear, "Clear the selection", () => {
+      setDrawing(false);
+      map.getSource("selection").setData({type: "FeatureCollection", features: []});
+      highlight(null);
+      ctx.select(b, {kind: "cleared"}, null, withCleared({}));
+    });
+    groups.push(group(start, clear));
+  }
+  if (groups.length) {
+    toolbar.append(...groups);
+    box.append(toolbar, hint);
+  }
+  if (b.draw) {   // freehand drawing on the canvas
+    const canvas = map.getCanvasContainer();
+    let pts = null;
+    const lngLat = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return map.unproject([e.clientX - r.left, e.clientY - r.top]);
+    };
+    const show = (ring) => map.getSource("selection").setData({type: "Feature", properties: {},
+      geometry: {type: "Polygon", coordinates: [[...ring, ring[0]]]}});
+    canvas.addEventListener("pointerdown", (e) => {
+      if (!drawing) return;
+      e.preventDefault(); canvas.setPointerCapture(e.pointerId);
+      const p = lngLat(e); pts = [[p.lng, p.lat]];
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!drawing || !pts) return;
+      const p = lngLat(e), last = map.project(pts[pts.length - 1]), now = map.project([p.lng, p.lat]);
+      if (Math.hypot(now.x - last.x, now.y - last.y) < 4) return;
+      pts.push([p.lng, p.lat]);
+      if (pts.length > 2) show(pts);
+    });
+    canvas.addEventListener("pointerup", () => {
+      if (!drawing || !pts) return;
+      const ring = pts; pts = null;
+      drewAt = Date.now();
+      setDrawing(false);
+      if (ring.length < 3) return;
+      const step = Math.max(1, Math.ceil(ring.length / 80));
+      const kept = ring.filter((_, i) => i % step === 0);
+      show(kept);
+      highlight(null);
+      const area = kept.map(([x, y]) => `${x.toFixed(5)} ${y.toFixed(5)}`).join(",");
+      ctx.select(b, {kind: "area", vertices: kept.length}, null, withCleared({[b.draw]: area}));
+    });
+  }
+
+  ctx.add({
+    resize: () => map.resize(),
+    theme: (d) => {
+      if (d === dark) return;
+      dark = d;
+      const keep = map.getSource("selection")?.serialize?.().data;
+      requestAnimationFrame(() => {
+        map.setStyle(style(b, ctx, dark, tilesFor));
+        if (keep) map.once("styledata", () => map.getSource("selection")?.setData(keep));
+      });
+    },
+    dispose: () => { sized.disconnect(); map.remove(); },
+  });
+}

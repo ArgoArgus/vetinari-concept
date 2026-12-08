@@ -1,0 +1,40 @@
+# A tenant we define ourselves (not an M360 subscription): a made-up brewer
+# that sells to Gauteng's bars, taverns and bottle stores. The `entitlements`
+# asset turns this file into rows of entitlements.tenants and .grants; a
+# change here (merged by pull request) reaches widgets after the next run.
+#
+# Grants: country (ISO codes), admin_1 (provinces, narrows the countries),
+# location_type (names or ids, or "*"), field (location_features columns, or
+# "*"), dataset (tables curated for this tenant, in its own schema), widget
+# (which widgets its pages may show; leave out for any tenant-safe widget).
+id: demo-brewing
+name: Demo Brewing (made up)
+active: true
+starts: 2026-11-01
+ends: 2027-10-31
+demo: true
+grants:
+  country: [ZA]
+  admin_1: [Gauteng]
+  location_type:
+    - Tavern
+    - Bar or Pub
+    - Shebeen
+    - Liquor or Bottle Store or Wine Shop
+    - Restaurant
+  field:
+    - outlet_name
+    - outlet_type
+    - outlet_trading_days
+    - outlet_opening_times
+    - outlet_closing_times
+    - amount_tables
+    - amount_chairs
+    - has_liquor_licence
+    - amount_draught_taps
+    - amount_branded_fridges
+    - amount_unbranded_fridges
+    - outlet_exterior_photo
+    - outlet_entrance_photo
+  dataset: [accounts]
+  widget: [outlet-map, outlet-profile, outlet-indices, outlet-photos, account-outlets, area-select, product-breakdown]

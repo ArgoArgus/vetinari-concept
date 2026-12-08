@@ -1,0 +1,193 @@
+# The LLM path: MLflow's gateway (the one built into `mlflow server`) in
+# local-infra, and the stub. Notebooks, pipelines and widgets call it at
+# http://mlflow-gateway.local-infra.svc:5000/gateway/... (OpenAI-compatible);
+# only the gateway pod mounts the Anthropic key, and only it may leave the cluster.
+# It is its own `mlflow server` with its own small database (endpoints and the
+# encrypted key), not the tracking server. Endpoints are set by Tilt's
+# mlflow-gateway-config step (configure.py).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mlflow-gateway
+  namespace: local-infra
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow-gateway
+  namespace: local-infra
+  labels: {app.kubernetes.io/name: mlflow-gateway}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: mlflow-gateway}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: mlflow-gateway}
+      annotations:
+        playground/llm-mode: __LLM_MODE__   # set by Tilt; a mode switch restarts the pod
+    spec:
+      serviceAccountName: mlflow-gateway
+      securityContext: {runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000}   # /data (PVC) writable
+      containers:
+        - name: gateway
+          image: playground-mlflow
+          command: [mlflow, server, --host, 0.0.0.0, --port, "5000", --workers, "1",
+                    --backend-store-uri, "sqlite:////data/gateway.db",
+                    --default-artifact-root, /data/artifacts]
+          env:
+            # Encrypts the provider key in the gateway's database (MLflow's envelope encryption).
+            - name: MLFLOW_CRYPTO_KEK_PASSPHRASE
+              valueFrom: {secretKeyRef: {name: mlflow-gateway-kek, key: passphrase}}
+            # Only these providers: never the LiteLLM fallback for others.
+            - {name: MLFLOW_GATEWAY_ALLOWED_PROVIDERS, value: "openai,anthropic"}
+            # fnmatch patterns checked against the Host header.
+            - name: MLFLOW_SERVER_ALLOWED_HOSTS
+              value: "gateway.playground.localhost,mlflow-gateway.local-infra.svc*,mlflow-gateway.local-infra.svc.cluster.local*,mlflow-gateway,mlflow-gateway:*,localhost*,10.*"
+            # Its UI, for admins (gateway.playground.localhost, behind oauth2-proxy; Ingress from the Tiltfile).
+            - {name: MLFLOW_SERVER_CORS_ALLOWED_ORIGINS, value: "https://gateway.playground.localhost"}
+            # No GenAI job workers (scorers, evaluations): not used here.
+            - {name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION, value: "false"}
+          ports: [{name: http, containerPort: 5000}]
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: anthropic, mountPath: /secrets/anthropic, readOnly: true}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mlflow-gateway}
+        - name: anthropic
+          secret: {secretName: anthropic, optional: true}   # absent in stub mode
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow-gateway
+  namespace: local-infra
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow-gateway
+  namespace: local-infra
+spec:
+  selector: {app.kubernetes.io/name: mlflow-gateway}
+  ports: [{name: http, port: 5000, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm-stub
+  namespace: local-infra
+  labels: {app.kubernetes.io/name: llm-stub}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: llm-stub}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: llm-stub}
+    spec:
+      securityContext: {runAsUser: 65534, runAsGroup: 65534}
+      containers:
+        - name: stub
+          image: python:3.13.16-slim-trixie
+          command: [python, -u, /app/stub.py]
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 96Mi}
+          volumeMounts: [{name: code, mountPath: /app, readOnly: true}]
+      volumes:
+        - name: code
+          configMap: {name: llm-stub}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-stub
+  namespace: local-infra
+spec:
+  selector: {app.kubernetes.io/name: llm-stub}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+# Reads kv/playground/anthropic by logging in to OpenBao as the gateway's own
+# service account (role mlflow-gateway). ESO's cluster-wide store is denied
+# that path, so this namespaced store is the only way the key reaches the cluster.
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata:
+  name: openbao-gateway
+  namespace: local-infra
+spec:
+  provider:
+    vault:
+      server: http://openbao.local-infra.svc:8200
+      path: kv
+      version: v2
+      auth:
+        kubernetes:
+          mountPath: k8s-playground
+          role: mlflow-gateway
+          serviceAccountRef: {name: mlflow-gateway}
+---
+# Network: only the gateway may leave the cluster (443, any public address:
+# k3s NetworkPolicies have no FQDN rules, so api.anthropic.com can't be named).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mlflow-gateway
+  namespace: local-infra
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: mlflow-gateway}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: local-infra}}
+        # Traefik, for the admins' UI (gateway.playground.localhost; oauth2-proxy lets admins only through).
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{port: 5000, protocol: TCP}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - to:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: llm-stub}}
+      ports: [{port: 8080, protocol: TCP}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      ports: [{port: 443, protocol: TCP}]
+---
+# The stub answers only the gateway.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: llm-backends
+  namespace: local-infra
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: llm-stub}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: mlflow-gateway}}
+      ports: [{port: 8080, protocol: TCP}]
+  egress: []

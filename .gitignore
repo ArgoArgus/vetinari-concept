@@ -1,0 +1,32 @@
+# devbox
+.devbox/
+
+# generated at bring-up, never committed
+.certs/
+.kube/
+.helm/
+.ctlptl-cluster.yaml
+
+# tilt
+tilt_modules/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# the pipelines image build context, exported from Gitea (platform/pipelines/ci.sh)
+.build/
+
+# secrets and local settings: never committed
+.env
+.env.*
+.envrc.local
+*.pem
+*.key
+*.p12
+*.pfx
+*.age
+*.kubeconfig

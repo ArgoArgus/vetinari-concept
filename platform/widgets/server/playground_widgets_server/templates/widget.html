@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block bodyattrs %} data-widget="{{ name }}"{% endblock %}
+{% block main %}
+<p class="crumbs"><a href="/">Gallery</a> / <span id="w-name">{{ name }}</span></p>
+<div class="layout">
+  <aside class="panel">
+    <h1 id="w-title">{{ name }}</h1>
+    <p id="w-desc" class="muted"></p>
+    <div id="w-class"></div>
+    <div id="w-requires"></div>
+    <form id="params" autocomplete="off"></form>
+    <fieldset class="look">
+      <legend>Look</legend>
+      <label>Theme <select id="w-theme"><option>auto</option><option>light</option><option>dark</option><option value="class">class (Tailwind)</option></select></label>
+      <label>Host style <select id="w-palette">
+        <option value="playground">Playground</option>
+        <option value="frontend">../frontend (Manrope, brand blue)</option>
+        <option value="mapping">../mapping-demo (warm neutrals)</option>
+      </select></label>
+      <label>Width <select id="w-width"><option value="100%">Full</option><option value="640px">640 px</option><option value="380px">380 px (sidebar)</option></select></label>
+    </fieldset>
+    <p class="muted small" id="w-meta"></p>
+  </aside>
+  <section class="stage">
+    <div class="preview-wrap" id="preview-wrap"><div class="host" id="host"></div></div>
+    <div class="events" id="events" aria-live="polite"></div>
+    <section class="snippets">
+      <div class="snip-head">
+        <h2>Use it: embed, notebook or marimo</h2>
+        <label>Embed key <select id="embed"></select></label>
+      </div>
+      <div class="tabs" role="tablist">
+        <button role="tab" data-tab="html" aria-selected="true">HTML</button>
+        <button role="tab" data-tab="react">React (mapping-demo)</button>
+        <button role="tab" data-tab="razor">Razor + htmx (frontend)</button>
+        <button role="tab" data-tab="notebook">Notebook (Jupyter)</button>
+        <button role="tab" data-tab="marimo">marimo</button>
+      </div>
+      <pre id="snippet"><code></code></pre>
+      <button type="button" id="copy">Copy</button>
+      <p class="muted small" id="snip-note"></p>
+    </section>
+  </section>
+</div>
+{% endblock %}

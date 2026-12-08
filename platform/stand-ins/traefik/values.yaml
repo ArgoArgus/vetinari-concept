@@ -1,0 +1,60 @@
+# Traefik chart 42.0.0 (Traefik v3.7.14). Keys checked against the chart's values.yaml.
+# Stand-in for the production Traefik with its managed wildcard certificate.
+
+deployment:
+  replicas: 1
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+ingressClass:
+  enabled: true
+  isDefaultClass: true
+
+gateway:
+  enabled: false
+
+providers:
+  kubernetesCRD:
+    enabled: true
+    # oauth2-proxy's forwardAuth middleware lives in `data` and is reused by
+    # MLflow in `local-infra`.
+    allowCrossNamespace: true
+    crossProviderNamespaces: [data, local-infra]
+  kubernetesIngress:
+    enabled: true
+    # Lets Ingresses in these namespaces reference CRD middlewares
+    # (traefik.ingress.kubernetes.io/router.middlewares). Traefik >= v3.7.1.
+    crossProviderNamespaces: [data, local-infra]
+
+ports:
+  web:
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    http:
+      tls:
+        enabled: true
+  # Laptop access to the sandbox Postgres (IngressRouteTCP with HostSNI and
+  # alpnProtocols: [postgresql]).
+  postgres:
+    port: 5432
+    expose:
+      default: true
+    exposedPort: 5432
+    protocol: TCP
+
+# The mkcert wildcard for *.playground.localhost (secret created by Tilt from
+# .certs/, never committed) is the default certificate for every router.
+tlsStore:
+  default:
+    defaultCertificate:
+      secretName: wildcard-tls

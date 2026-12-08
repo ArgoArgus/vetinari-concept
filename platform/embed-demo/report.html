@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report · widget demos</title>
+<link rel="stylesheet" href="/demo.css">
+<!-- A report for one tenant, with no backend: its token was issued with
+     `playgroundctl tenant-token playground:demo-brewing --embed embed-demo-tenants --days 30`
+     and is revocable (`playgroundctl revoke-token <id>`). A generated report would carry it in
+     its HTML; this demo loads it from /report-token.js, which platform/embed-demo/report-token.sh renews. -->
+<script src="/report-token.js"></script>
+<script type="module">
+  const s = Object.assign(document.createElement("script"), {type: "module",
+    src: "https://widgets.playground.localhost/embed.js?key=__DEMO_TENANT_KEY__"});
+  s.dataset.token = window.PG_REPORT_TOKEN || "";
+  document.head.append(s);
+</script>
+</head>
+<body>
+<div class="app">
+<nav id="nav" aria-label="Demos"></nav>
+<main>
+  <h1>Report: Demo Brewing's accounts</h1>
+  <p class="lead">A page we hand a customer, without a backend: a static report for <strong>Demo Brewing</strong>, a
+  tenant we defined ourselves (<code>pipelines/tenants/demo-brewing.yaml</code>) with a dataset curated only for it
+  (<code>accounts</code>, in its own schema <code>tenant_playground_demo_brewing</code>). Its token was issued for 30 days and can be revoked; the widgets show
+  Demo Brewing's Gauteng taverns, bars and bottle stores and the survey fields it may see, nothing else. Click an
+  account to see its outlet.</p>
+  <div class="tenant-card" id="token-card" aria-live="polite"></div>
+  <details class="entitlements" open>
+    <summary>Demo Brewing is entitled to <span class="muted">(from <code>GET /api/v1/me</code> with the report's token)</span></summary>
+    <dl id="grants"></dl>
+  </details>
+  <div class="grid">
+    <pg-widget class="c12" id="accounts" name="account-outlets" theme="auto"></pg-widget>
+    <pg-widget class="c7" id="outlet-photos" name="outlet-photos" theme="auto" hidden></pg-widget>
+    <pg-widget class="c5" id="outlet-indices" name="outlet-indices" theme="auto" hidden></pg-widget>
+  </div>
+  <details id="wired"></details>
+</main>
+</div>
+<script src="/nav.js" defer></script>
+<script data-glue="An account click shows its outlet's photos and indices; the token (issued, not from a backend) is shown with its expiry">
+  const $ = (id) => document.getElementById(id);
+  const t = window.PG_REPORT_TOKEN;
+  if (!t) {
+    $("token-card").textContent = "No report token yet: the entitlements asset hasn't run (Dagster, group entitlements), " +
+      "then Tilt's embed-demo-report resource issues one.";
+  } else {
+    const c = JSON.parse(atob(t.split(".")[0].replace(/-/g, "+").replace(/_/g, "/")));
+    $("token-card").textContent = `Issued token ${c.jti} for ${c.t} on embed ${c.a}, valid until ${new Date(c.exp * 1000).toLocaleDateString()}.`;
+  }
+  if (t) fetch("https://widgets.playground.localhost/api/v1/me?key=__DEMO_TENANT_KEY__", {headers: {Authorization: `Bearer ${t}`}, credentials: "omit"})
+    .then((r) => (r.ok ? r.json() : null)).then((e) => {
+      if (!e) return;
+      const rows = [["Valid", `${e.starts || "…"} to ${e.ends || "open-ended"}`],
+        ["Countries", e.countries === "all" ? "all" : e.countries.map((c) => c.name).join(", ")],
+        ["Provinces", e.provinces === "all" ? "all" : e.provinces.join(", ")],
+        ["Location types", e.location_types === "all" ? "all" : e.location_types.join(", ")],
+        ["Survey fields", e.fields === "all" ? "all" : `${e.fields.length} (${e.hidden_fields} hidden)`],
+        ["Own datasets", e.datasets.length ? `${e.datasets.join(", ")} (schema ${e.data_schema})` : "none"],
+        ["Widgets", e.widgets_on_this_embed.join(", ")]];
+      $("grants").replaceChildren(...rows.flatMap(([k, v]) => [Object.assign(document.createElement("dt"), {textContent: k}),
+        Object.assign(document.createElement("dd"), {textContent: v})]));
+    });
+  $("accounts").addEventListener("pg-widget:select", (e) => {
+    const id = e.detail.params && e.detail.params.location_id;
+    if (!id) return;
+    for (const w of ["outlet-photos", "outlet-indices"]) { $(w).setAttribute("location-id", id); $(w).hidden = false; }
+  });
+</script>
+</body>
+</html>

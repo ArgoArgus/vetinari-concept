@@ -1,0 +1,227 @@
+{
+  "realm": "playground",
+  "displayName": "Data Playground (demo)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 14400,
+  "ssoSessionMaxLifespan": 43200,
+  "groups": [
+    {
+      "name": "playground-users"
+    },
+    {
+      "name": "playground-admins"
+    }
+  ],
+  "users": [
+    {
+      "username": "jaco",
+      "email": "jaco@playground.localhost",
+      "emailVerified": true,
+      "firstName": "Jaco",
+      "lastName": "Admin",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false,
+          "userLabel": "DEMO-ONLY password"
+        }
+      ],
+      "groups": [
+        "/playground-users",
+        "/playground-admins"
+      ]
+    },
+    {
+      "username": "second",
+      "email": "second@playground.localhost",
+      "emailVerified": true,
+      "firstName": "Second",
+      "lastName": "User",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo",
+          "temporary": false,
+          "userLabel": "DEMO-ONLY password"
+        }
+      ],
+      "groups": [
+        "/playground-users"
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "jupyterhub",
+      "name": "JupyterHub",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "https://hub.playground.localhost/hub/oauth_callback"
+      ],
+      "webOrigins": [
+        "https://hub.playground.localhost"
+      ],
+      "attributes": {
+        "access.token.lifespan": "43200",
+        "post.logout.redirect.uris": "https://hub.playground.localhost/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "aud-jupyterhub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "jupyterhub",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "oauth2-proxy",
+      "name": "oauth2-proxy (CloudBeaver, Dagster, MLflow, apps, widgets, the model gateway)",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "https://sql.playground.localhost/oauth2/callback",
+        "https://dagster.playground.localhost/oauth2/callback",
+        "https://mlflow.playground.localhost/oauth2/callback",
+        "https://apps.playground.localhost/oauth2/callback", "https://home.playground.localhost/oauth2/callback",
+        "https://widgets.playground.localhost/oauth2/callback",
+        "https://gateway.playground.localhost/oauth2/callback"
+      ],
+      "webOrigins": [
+        "https://sql.playground.localhost",
+        "https://dagster.playground.localhost",
+        "https://mlflow.playground.localhost",
+        "https://apps.playground.localhost", "https://home.playground.localhost",
+        "https://widgets.playground.localhost",
+        "https://gateway.playground.localhost"
+      ],
+      "attributes": {
+        "post.logout.redirect.uris": "+"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "aud-oauth2-proxy",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "oauth2-proxy",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "openbao",
+      "name": "OpenBao",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "https://bao.playground.localhost/ui/vault/auth/oidc-playground/oidc/callback",
+        "http://localhost:8250/oidc/callback"
+      ],
+      "webOrigins": [
+        "https://bao.playground.localhost"
+      ],
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "demo-check",
+      "name": "task check (demo only, direct grant)",
+      "description": "DEMO-ONLY: password grant so `task check` can get tokens without a browser. Issues tokens with aud=jupyterhub so they can log in at jwt-playground.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "aud-jupyterhub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "jupyterhub",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

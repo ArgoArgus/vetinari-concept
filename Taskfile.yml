@@ -1,0 +1,202 @@
+version: "3"
+
+# Keep the demo cluster out of ~/.kube/config, even when task runs outside devbox.
+env:
+  KUBECONFIG: "{{.ROOT_DIR}}/.kube/config"
+  CAROOT: "{{.ROOT_DIR}}/.certs/ca"
+  HELM_CONFIG_HOME: "{{.ROOT_DIR}}/.helm/config"
+  HELM_CACHE_HOME: "{{.ROOT_DIR}}/.helm/cache"
+  HELM_DATA_HOME: "{{.ROOT_DIR}}/.helm/data"
+
+vars:
+  CLUSTER_CONFIG: .ctlptl-cluster.yaml
+  KUBE_CONTEXT: k3d-playground
+
+tasks:
+  default:
+    cmds:
+      - task --list
+
+  cluster:
+    desc: Create (or reconcile) the k3d cluster and local registry
+    cmds:
+      - mkdir -p .kube projects sdk/helpers
+      - sed "s|__PROJECT_ROOT__|{{.ROOT_DIR}}|g" ctlptl/cluster.yaml > {{.CLUSTER_CONFIG}}
+      - ctlptl apply -f {{.CLUSTER_CONFIG}}
+
+  certs:
+    desc: Generate the mkcert wildcard certificate for *.playground.localhost and trust the CA
+    cmds:
+      - bash platform/stand-ins/certs/mkcert.sh
+
+  up:
+    desc: Create the cluster, then tilt up
+    cmds:
+      - task: cluster
+      - task: certs
+      - |
+        if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+          echo "WARNING: ANTHROPIC_API_KEY is not set; the LLM gateway will use the stub."
+        fi
+      - tilt up {{.CLI_ARGS}}
+
+  start:
+    desc: Start the existing (stopped) cluster and registry, keeping their volumes, then tilt up. Never creates or recreates the cluster
+    cmds:
+      - |
+        if ! k3d cluster list playground >/dev/null 2>&1; then
+          echo "There is no k3d cluster 'playground' yet: create it with task up." >&2
+          exit 1
+        fi
+        # The server's address is pinned (README, "If the cluster won't start"), but Docker only reserves an address
+        # while its container runs. `k3d cluster start` starts its helper container (k3d-playground-tools) first,
+        # and the helper can take a node's address ("Address already in use"). So start the containers ourselves,
+        # the server first, and leave the helper stopped.
+        docker stop k3d-playground-tools >/dev/null 2>&1 || true
+        docker start k3d-playground-server-0 >/dev/null && echo "started k3d-playground-server-0"
+        # The API's load balancer lists the nodes it forwards to (/etc/confd/values.yaml, kept by k3d). A node
+        # removed without `k3d node delete` stays listed, and its nginx then won't start ("host not found in
+        # upstream"). Drop listed nodes that have no container, as `k3d node delete` would have.
+        lbconf=$(mktemp)
+        if docker cp k3d-playground-serverlb:/etc/confd/values.yaml "$lbconf" 2>/dev/null; then
+          stale=""
+          for n in $(grep -o 'k3d-playground-[a-z0-9-]*' "$lbconf" | sort -u); do
+            docker inspect "$n" >/dev/null 2>&1 || stale="$stale $n"
+          done
+          if [ -n "$stale" ]; then
+            for n in $stale; do grep -v -- "- $n\$" "$lbconf" > "$lbconf.new"; mv "$lbconf.new" "$lbconf"; done
+            docker cp "$lbconf" k3d-playground-serverlb:/etc/confd/values.yaml
+            echo "load balancer: dropped node(s) that no longer exist:$stale"
+          fi
+        fi
+        rm -f "$lbconf"
+        for c in k3d-playground-serverlb ctlptl-registry; do
+          docker start "$c" >/dev/null
+          echo "started $c"
+        done
+        # After a Docker restart the load balancer can keep the server's old address: restart it once if the API
+        # doesn't answer.
+        ready=""
+        for i in $(seq 1 40); do
+          if kubectl --context {{.KUBE_CONTEXT}} get --raw /readyz >/dev/null 2>&1; then ready=1; break; fi
+          if [ "$i" = 10 ]; then docker restart k3d-playground-serverlb >/dev/null; fi
+          sleep 3
+        done
+        if [ -z "$ready" ]; then
+          echo "The cluster's API doesn't answer." >&2
+          if docker logs --tail 300 k3d-playground-server-0 2>&1 | grep -q "not a member of the etcd cluster"; then
+            echo "k3s in k3d-playground-server-0 exits: its etcd remembers another address (after a Docker restart)." >&2
+          elif [ -z "$(docker ps -q --filter name=k3d-playground-serverlb --filter status=running)" ] ||
+               [ -n "$(docker ps -q --filter name=k3d-playground-serverlb --filter status=restarting)" ]; then
+            echo "The API's load balancer, k3d-playground-serverlb, isn't running. Its last lines:" >&2
+            docker logs --tail 4 k3d-playground-serverlb 2>&1 | sed 's/^/    /' >&2
+          else
+            echo "Neither known cause was found: see docker logs k3d-playground-server-0 and k3d-playground-serverlb." >&2
+          fi
+          echo "README, \"If the cluster won't start\", has the fixes. Not task up: it can recreate the cluster." >&2
+          exit 1
+        fi
+        echo "cluster playground is up"
+        echo "If Tilt's outside-logins step turns red, it lists the add-source / add-store commands to run:"
+        echo "OpenBao forgets source passwords and store keys when the cluster stops."
+      - |
+        if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+          echo "WARNING: ANTHROPIC_API_KEY is not set; the LLM gateway will use the stub."
+        fi
+      - tilt up {{.CLI_ARGS}}
+
+  stop:
+    desc: Stop the cluster and registry to free the laptop's memory; volumes are kept (task start brings them back)
+    cmds:
+      - k3d cluster stop playground
+      - docker stop ctlptl-registry >/dev/null
+
+  down:
+    desc: tilt down, then delete the cluster
+    cmds:
+      - cmd: tilt down
+        ignore_error: true
+      - |
+        if [ -f {{.CLUSTER_CONFIG}} ]; then
+          ctlptl delete -f {{.CLUSTER_CONFIG}}
+        else
+          sed "s|__PROJECT_ROOT__|{{.ROOT_DIR}}|g" ctlptl/cluster.yaml | ctlptl delete -f -
+        fi
+
+  reset:
+    desc: down, then up
+    cmds:
+      - task: down
+      - task: up
+
+  hosts:
+    desc: Print (or with INSTALL=1, append) /etc/hosts lines for *.playground.localhost
+    vars:
+      HOSTS: home auth hub sql dagster mlflow apps widgets embed-demo git files s3 bao sandbox
+    cmds:
+      - |
+        lines=""
+        for h in {{.HOSTS}}; do lines="${lines}127.0.0.1 $h.playground.localhost"$'\n'; done
+        if [ "${INSTALL:-}" = "1" ]; then
+          printf "%s" "$lines" | while read -r l; do
+            grep -qxF "$l" /etc/hosts || echo "$l" | sudo tee -a /etc/hosts >/dev/null
+          done
+          echo "Installed into /etc/hosts"
+        else
+          printf "%s" "$lines"
+        fi
+
+  onboard:
+    desc: Onboard a user (task onboard USER=carol)
+    requires:
+      vars: [USER]
+    cmds:
+      - uv run --project platform/tools/playgroundctl playgroundctl onboard {{.USER}}
+
+  mcp:
+    desc: "Connect your local Claude Code to your notebook server's MCP endpoints (task mcp [FOR=second] [DIR=path] [SCOPE=user] [PRINT=1])"
+    cmds:
+      - MCP_USER="{{.FOR}}" MCP_DIR="{{.DIR}}" MCP_SCOPE="{{.SCOPE}}" MCP_PRINT="{{.PRINT}}" uv run --quiet --project platform/tools/check python -m check.mcp_setup
+
+  skill-eval:
+    desc: "Can Claude Code build a widget, app or pipeline from one sentence? Runs claude -p as user second and grades the pull requests (task skill-eval [CASE=widget,app,pipeline] [BUDGET=4] [CLOSE=1]); spends real Claude usage"
+    cmds:
+      - EVAL_CASE="{{.CASE}}" EVAL_BUDGET="{{.BUDGET}}" EVAL_CLOSE="{{.CLOSE}}" KUBECONFIG="{{.ROOT_DIR}}/.kube/config" uv run --quiet --project platform/tools/check python -m check.skill_eval
+
+  git-login:
+    desc: "Let git in a laptop clone of playground/projects log in with your token from OpenBao (task git-login [FOR=second] [DIR=path])"
+    cmds:
+      - GIT_LOGIN_USER="{{.FOR}}" GIT_LOGIN_DIR="{{.DIR}}" uv run --quiet --project platform/tools/check python -m check.git_setup
+
+  ctl:
+    desc: "Run playgroundctl (task ctl -- add-source warehouse --host ... ; task ctl -- sources)"
+    cmds:
+      - uv run --quiet --project platform/tools/playgroundctl playgroundctl {{.CLI_ARGS}}
+
+  test:
+    desc: "Unit tests, no cluster needed: helpers, playgroundctl, widget server (seconds; run before task check)"
+    cmds:
+      - |
+        # numpy and DuckDB need the C++ runtime that devbox's gcc ships
+        if command -v gcc >/dev/null; then export LD_LIBRARY_PATH="$(dirname "$(gcc -print-file-name=libstdc++.so.6)")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; fi
+        set -e
+        echo "== sdk/helpers";        (cd sdk/helpers && uv run --quiet pytest -q)
+        echo "== playgroundctl";      (cd platform/tools/playgroundctl && uv run --quiet pytest -q)
+        echo "== widget server";      PYTHONPATH=platform/widgets/server uv run --quiet --no-project --python 3.13 \
+          --with pytest==9.2.0 --with httpx==0.28.1 --with starlette==1.10.0 --with jinja2==3.1.6 \
+          --with-editable ./sdk/helpers python -m pytest -q platform/widgets/server/tests
+
+  check:
+    desc: "Run the end-to-end check (task check -- --only 2-workspace, task check -- --quick)"
+    cmds:
+      - uv run --quiet --project platform/tools/check check {{.CLI_ARGS}}
+
+  ci:
+    desc: Headless bring-up (stub LLM), then the end-to-end check
+    env:
+      LLM_STUB: "1"
+    cmds:
+      - task: cluster
+      - task: certs
+      - tilt ci
+      - task: check

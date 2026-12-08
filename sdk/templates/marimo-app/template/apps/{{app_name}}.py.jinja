@@ -1,0 +1,73 @@
+import marimo
+
+__generated_with = "0.25.2"   # the notebook image's marimo (platform/versions.yaml)
+app = marimo.App(width="medium", app_title="{{ title }}")
+
+
+@app.cell
+def _():
+    # Apps run on the app server as service account marimo-apps, read-only: the
+    # registered sources and stores (source_creds, s3_setup(store=...)), the
+    # sandbox schemas curated and team, and the curated and team buckets. Not
+    # your personal schema or bucket: move what the app needs into team first. Test it the way the app server runs it:
+    # run_as_app("~/projects/apps/{{ app_name }}.py") in a notebook (from playground_helpers).
+    import altair as alt
+    import marimo as mo
+    import pandas as pd
+    import psycopg
+
+    from playground_helpers import sandbox_url
+
+    def query(sql: str) -> pd.DataFrame:
+        with psycopg.connect(sandbox_url()) as conn:
+            cur = conn.execute(sql)
+            return pd.DataFrame(cur.fetchall(), columns=[c.name for c in cur.description])
+
+    return alt, mo, query
+
+
+@app.cell
+def _(mo):
+    mo.md("""
+    # {{ title }}
+
+    Data from `{{ table }}`.
+    """)
+    return
+
+
+@app.cell
+def _(mo, query):
+    # The table may not exist yet (its pipeline asset hasn't run): say so instead of failing. Any other
+    # error is shown on the page: app viewers otherwise see only "An internal error occurred", and the
+    # cause is in a log people can't read.
+    error, exists = None, False
+    try:
+        exists = bool(query("SELECT to_regclass('{{ table }}') IS NOT NULL AS ok")["ok"].iloc[0])
+        df = query("SELECT * FROM {{ table }} LIMIT 1000") if exists else None
+    except Exception as exc:
+        error = exc
+    mo.stop(error is not None, mo.callout(mo.md(
+        "**Can't read `{{ table }}`.** Apps read sources, stores and the `curated` and `team` schemas and buckets, "
+        f"with the app server's own login, not yours (not your own schema or bucket).\n\n<small>{type(error).__name__}: {error}</small>"), kind="danger"))
+    mo.stop(not exists, mo.md("`{{ table }}` doesn't exist yet: materialise its asset in Dagster first."))
+    return (df,)
+
+
+@app.cell
+def _(df, mo):
+    columns = mo.ui.dropdown(options=list(df.columns), value=df.columns[0], label="Group by")
+    columns
+    return (columns,)
+
+
+@app.cell
+def _(alt, columns, df, mo):
+    counts = df.groupby(columns.value).size().reset_index(name="rows")
+    chart = alt.Chart(counts).mark_bar().encode(x=alt.X(f"{columns.value}:N"), y="rows:Q")
+    mo.vstack([mo.ui.altair_chart(chart), mo.ui.table(df, selection=None, page_size=10)])
+    return
+
+
+if __name__ == "__main__":
+    app.run()

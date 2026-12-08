@@ -1,0 +1,33 @@
+# OpenBao chart 0.30.4 (OpenBao v2.7.1), dev mode. Keys checked against the chart's values.yaml.
+# Dev mode: in-memory storage, unsealed, root token "root" (DEMO ONLY). Nothing
+# survives a pod restart, so Tilt re-applies platform/openbao on every start.
+global:
+  enabled: true
+
+injector:
+  enabled: false
+
+server:
+  dev:
+    enabled: true
+    devRootToken: "root"
+  authDelegator:
+    enabled: true          # TokenReview for the k8s-playground auth method
+  dataStorage:
+    enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  ingress:
+    enabled: true
+    pathType: Prefix
+    activeService: true
+    hosts:
+      - host: bao.playground.localhost
+        paths: []
+
+ui:
+  enabled: true

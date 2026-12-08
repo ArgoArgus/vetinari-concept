@@ -1,0 +1,94 @@
+# Layer 1: identity and storage. Keycloak, the OpenBao platform config, the
+# sandbox Postgres, SeaweedFS and user onboarding.
+
+LABEL = '1-identity-and-storage'
+CTL = 'uv run --quiet --project platform/tools/playgroundctl playgroundctl'
+DEMO_USERS = ['jaco', 'second']  # jaco is the admin (playground-admins)
+
+def identity_and_storage():
+    # --- Keycloak -----------------------------------------------------------
+    local_resource(
+        'keycloak-secrets',
+        cmd='bash platform/identity/keycloak/secrets.sh',
+        deps=['platform/identity/keycloak/secrets.sh', 'platform/identity/keycloak/realm-playground.json'],
+        resource_deps=['certs'],
+        labels=[LABEL],
+    )
+    k8s_yaml('platform/identity/keycloak/keycloak.yaml')
+    k8s_resource(
+        new_name='keycloak-db',
+        objects=['keycloak-db:cluster:data'],
+        resource_deps=['cnpg-operator'],
+        pod_readiness='wait',
+        labels=[LABEL],
+    )
+    k8s_resource(
+        'keycloak',
+        objects=['keycloak:ingress:data'],
+        resource_deps=['keycloak-secrets', 'keycloak-db', 'traefik', 'coredns-rewrite'],
+        labels=[LABEL],
+        links=[
+            link('https://auth.playground.localhost/realms/playground/account/', 'Account (jaco / second, password: demo)'),
+            link('https://auth.playground.localhost/admin/master/console/#/playground', 'Admin console (kubectl -n data get secret keycloak-admin)'),
+        ],
+    )
+    local_resource(
+        'keycloak-config',
+        cmd='bash platform/identity/keycloak/configure.sh',
+        deps=['platform/identity/keycloak/configure.sh', 'platform/identity/keycloak/client-gitea.json',
+              'platform/identity/keycloak/client-sftpgo.json'],
+        resource_deps=['keycloak', 'openbao-config'],
+        labels=[LABEL],
+    )
+
+    # --- Sandbox Postgres --------------------------------------------------
+    k8s_yaml('platform/sandbox/cluster.yaml')
+    k8s_resource(
+        new_name='sandbox',
+        objects=['sandbox:cluster:data', 'postgres:tlsoption:data', 'sandbox:ingressroutetcp:data'],
+        resource_deps=['cnpg-operator', 'traefik'],
+        pod_readiness='wait',
+        labels=[LABEL],
+    )
+    local_resource(
+        'sandbox-bootstrap',
+        cmd='bash platform/sandbox/bootstrap.sh',
+        deps=['platform/sandbox/bootstrap.sh', 'platform/sandbox/bootstrap.sql'],
+        resource_deps=['sandbox'],
+        labels=[LABEL],
+    )
+
+    # --- OpenBao: auth methods, database engines, policies, groups ---------
+    local_resource(
+        'openbao-platform',
+        cmd='bash platform/openbao/configure-platform.sh',
+        deps=['platform/openbao/configure-platform.sh', 'platform/openbao/policies'],
+        resource_deps=['openbao-config', 'keycloak-config', 'sandbox-bootstrap'],
+        labels=[LABEL],
+    )
+
+    # --- SeaweedFS ---------------------------------------------------------
+    k8s_yaml('platform/seaweedfs/seaweedfs.yaml')
+    k8s_resource(
+        'seaweedfs',
+        objects=['seaweedfs:persistentvolumeclaim:data', 'seaweedfs-s3:ingress:data',
+                 'seaweedfs-admin:externalsecret:data'],
+        resource_deps=['traefik', 'secret-store'],
+        labels=[LABEL],
+    )
+
+    # Platform S3 identities, shared buckets and service static roles.
+    local_resource(
+        'storage-bootstrap',
+        cmd=CTL + ' bootstrap',
+        deps=['platform/tools/playgroundctl/src'],
+        resource_deps=['seaweedfs', 'openbao-platform'],
+        labels=[LABEL],
+    )
+
+    local_resource(
+        'onboard-users',
+        cmd=' && '.join([CTL + ' onboard ' + u for u in DEMO_USERS]),
+        resource_deps=['storage-bootstrap', 'keycloak-config'],
+        labels=[LABEL],
+    )

@@ -1,0 +1,92 @@
+# The LLM path (section 6.10): MLflow's gateway (built into `mlflow server`) and
+# the stub. A stand-in, so it shares the 0-stand-ins label.
+#
+# Mode: Claude when ANTHROPIC_API_KEY is set in Tilt's environment and
+# LLM_STUB is not 1; otherwise stub. The key is never read into the Tiltfile.
+
+LABEL = '0-stand-ins'
+HERE = 'platform/llm'
+
+def configmap(name, files):
+    return encode_yaml({
+        'apiVersion': 'v1', 'kind': 'ConfigMap',
+        'metadata': {'name': name, 'namespace': 'local-infra'},
+        'data': {key: str(read_file(path)) for key, path in files.items()},
+    })
+
+def llm(protect_uis=False):
+    """protect_uis: the gateway's own MLflow UI at gateway.playground.localhost, admins only
+    (oauth2-proxy, from 2-workspace). Without it there is no UI route at all."""
+    key_set = os.getenv('ANTHROPIC_API_KEY', '') != ''
+    mode = 'claude' if key_set and os.getenv('LLM_STUB', '') != '1' else 'stub'
+
+    local_resource(
+        'llm-mode',
+        cmd='bash %s/llm-mode.sh' % HERE,
+        env={'LLM_MODE': mode},
+        deps=['%s/llm-mode.sh' % HERE],
+        resource_deps=['openbao-config'],
+        labels=[LABEL],
+    )
+
+    local_resource(
+        'mlflow-gateway-kek',
+        cmd='bash %s/gateway/secrets.sh' % HERE,
+        deps=['%s/gateway/secrets.sh' % HERE],
+        resource_deps=['openbao-config'],   # local-infra exists by then
+        labels=[LABEL],
+    )
+
+    objects = str(read_file('%s/gateway/gateway.yaml' % HERE)).replace('__LLM_MODE__', mode)
+    k8s_yaml(blob(objects))
+    k8s_yaml(configmap('llm-stub', {'stub.py': '%s/stub/stub.py' % HERE}))
+
+    gateway_objects = [
+        'mlflow-gateway:serviceaccount:local-infra',
+        'mlflow-gateway:persistentvolumeclaim:local-infra',
+        'openbao-gateway:secretstore:local-infra',
+        'mlflow-gateway:networkpolicy:local-infra',
+    ]
+    if protect_uis:
+        k8s_yaml(encode_yaml({
+            'apiVersion': 'networking.k8s.io/v1', 'kind': 'Ingress',
+            'metadata': {'name': 'mlflow-gateway', 'namespace': 'local-infra', 'annotations': {
+                'traefik.ingress.kubernetes.io/router.middlewares':
+                    'data-oauth2-proxy@kubernetescrd,data-oauth2-proxy-admins@kubernetescrd'}},
+            'spec': {'rules': [{'host': 'gateway.playground.localhost', 'http': {'paths': [{
+                'path': '/', 'pathType': 'Prefix',
+                'backend': {'service': {'name': 'mlflow-gateway', 'port': {'name': 'http'}}}}]}}]},
+        }))
+        gateway_objects.append('mlflow-gateway:ingress:local-infra')
+    if mode == 'claude':
+        k8s_yaml(encode_yaml({
+            'apiVersion': 'external-secrets.io/v1', 'kind': 'ExternalSecret',
+            'metadata': {'name': 'anthropic', 'namespace': 'local-infra'},
+            'spec': {
+                'refreshInterval': '5m',
+                'secretStoreRef': {'kind': 'SecretStore', 'name': 'openbao-gateway'},
+                'target': {'name': 'anthropic'},
+                'data': [{'secretKey': 'api_key',
+                          'remoteRef': {'key': 'playground/anthropic', 'property': 'api_key'}}],
+            },
+        }))
+        gateway_objects.append('anthropic:externalsecret:local-infra')
+
+    k8s_resource('llm-stub', objects=['llm-stub:configmap:local-infra', 'llm-backends:networkpolicy:local-infra'],
+                 labels=[LABEL])
+    k8s_resource(
+        'mlflow-gateway',
+        objects=gateway_objects,
+        resource_deps=['llm-mode', 'mlflow-gateway-kek', 'llm-stub', 'secret-store'],
+        labels=[LABEL],
+    )
+    # The endpoints, through MLflow's store API inside the gateway pod (configure.py). In Claude mode
+    # the key is read there, from the mounted Secret: it never passes through Tilt.
+    local_resource(
+        'mlflow-gateway-config',
+        cmd='kubectl -n local-infra rollout status deploy/mlflow-gateway --timeout=300s >/dev/null && ' +
+            'kubectl -n local-infra exec -i deploy/mlflow-gateway -- python - %s < %s/gateway/configure.py' % (mode, HERE),
+        deps=['%s/gateway/configure.py' % HERE],
+        resource_deps=['mlflow-gateway'],
+        labels=[LABEL],
+    )

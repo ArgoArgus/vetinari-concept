@@ -1,0 +1,16 @@
+[project]
+name = "playgroundctl"
+version = "0.1.0"
+description = "Onboard and offboard Data Playground users (demo)"
+requires-python = ">=3.13"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[project.scripts]
+playgroundctl = "playgroundctl.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.22,<0.13"]
+build-backend = "uv_build"

@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Tenants{% endblock %}
+{% block main %}
+<section class="tenants-page">
+  <div class="tenants-head">
+    <div>
+      <h1>Tenants</h1>
+      <p class="muted">Who customers' pages show widgets for, and what each may see. Tenants come from two providers:
+      <b>M360</b> subscriptions (managed in M360, read-only here) and tenants <b>we define</b>: one file each in the
+      projects repository, changed by pull request. The <code>entitlements</code> pipeline turns both into grants
+      every day; the widget server enforces them.</p>
+    </div>
+    <div class="tenants-actions" id="tenants-actions"></div>
+  </div>
+  <div class="tenants-layout">
+    <div class="tenants-list">
+      <input type="search" id="tenant-q" placeholder="Search tenants…" aria-label="Search tenants">
+      <table id="tenants"><thead><tr><th>Tenant</th><th>Source</th><th>Countries</th><th>Types</th><th>Fields</th><th>State</th></tr></thead><tbody></tbody></table>
+    </div>
+    <article class="tenant-detail" id="tenant-detail"><p class="muted">Pick a tenant.</p></article>
+  </div>
+  <details class="new-tenant" id="new-tenant">
+    <summary>Define a new tenant</summary>
+    <p class="muted">Copy this into a new file named <code>&lt;id&gt;.yaml</code> in <a id="files-link" target="_blank" rel="noopener">pipelines/pipelines/tenants/</a>
+    (the button above opens Gitea's editor there) and propose it as a pull request. Once merged and synced, it is
+    listed here and its pages can get tokens for it (<code>task ctl -- add-embed … --tenant --tenants playground:&lt;id&gt;</code>).</p>
+    <pre><code id="tenant-template"></code></pre>
+  </details>
+</section>
+{% endblock %}

@@ -1,0 +1,11 @@
+# Inside the cluster, *.playground.localhost resolves to the Traefik service,
+# so pods and browsers use identical URLs. Keycloak's issuer URL depends on it.
+# k3s imports *.override keys into the main server block of its Corefile.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  playground.override: |
+    rewrite name regex (.+)\.playground\.localhost\.$ traefik.kube-system.svc.cluster.local. answer auto

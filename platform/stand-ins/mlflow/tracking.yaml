@@ -1,0 +1,88 @@
+# Stand-in for the production MLflow tracking server. Backend: SQLite on a
+# small PVC. Exposed at mlflow.playground.localhost (behind oauth2-proxy from
+# milestone 5).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow
+  namespace: local-infra
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  namespace: local-infra
+  labels: {app.kubernetes.io/name: mlflow}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: mlflow}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: mlflow}
+    spec:
+      securityContext: {fsGroup: 1000}
+      containers:
+        - name: mlflow
+          image: playground-mlflow
+          command:
+            - mlflow
+            - server
+            - --host=0.0.0.0
+            - --port=5000
+            - --workers=1
+            - --backend-store-uri=sqlite:////mlflow/mlflow.db
+            - --serve-artifacts
+            - --artifacts-destination=/mlflow/artifacts
+          env:
+            # fnmatch patterns checked against the Host header.
+            - name: MLFLOW_SERVER_ALLOWED_HOSTS
+              value: "mlflow.playground.localhost,mlflow.local-infra.svc*,mlflow.local-infra.svc.cluster.local*,mlflow,mlflow:*,localhost*,10.*"
+            - name: MLFLOW_SERVER_CORS_ALLOWED_ORIGINS
+              value: "https://mlflow.playground.localhost"
+            # MLflow 3.x starts huey worker processes for GenAI jobs (scorers,
+            # evaluations) by default; the demo doesn't use them and they push
+            # the pod past its memory limit at startup.
+            - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION
+              value: "false"
+          ports: [{name: http, containerPort: 5000}]
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts: [{name: data, mountPath: /mlflow}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mlflow}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+  namespace: local-infra
+spec:
+  selector: {app.kubernetes.io/name: mlflow}
+  ports: [{name: http, port: 5000, targetPort: http}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mlflow
+  namespace: local-infra
+spec:
+  rules:
+    - host: mlflow.playground.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: mlflow, port: {name: http}}

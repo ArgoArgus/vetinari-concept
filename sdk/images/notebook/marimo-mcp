@@ -1,0 +1,20 @@
+#!/bin/bash
+# marimo as started by the JupyterLab extension (MarimoProxyConfig.marimo_path),
+# with marimo's MCP endpoint switched on for `marimo edit`: agents such as
+# Claude Code can list the open notebooks and run code in their kernels, at
+# /user/<you>/marimo/mcp/server. JupyterHub's login guards it (a hub token),
+# and the proxy adds marimo's own token. --mcp-allow-remote: the request
+# arrives through that proxy, under the hub's host name.
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = --base-url ]; then
+    export PLAYGROUND_MARIMO_BASE_URL="$arg"   # see patch-marimo.sh: the MCP mount
+  fi
+  prev=$arg
+done
+for arg in "$@"; do
+  if [ "$arg" = edit ]; then
+    exec /opt/conda/bin/marimo "$@" --mcp "${PLAYGROUND_MARIMO_MCP:-code-mode}" --mcp-allow-remote
+  fi
+done
+exec /opt/conda/bin/marimo "$@"

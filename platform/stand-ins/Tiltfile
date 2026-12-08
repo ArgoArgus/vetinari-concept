@@ -1,0 +1,121 @@
+# Stand-ins: things that exist remotely in production, local here.
+# Loaded by the root Tiltfile; every resource is labelled 0-stand-ins.
+
+load('ext://helm_resource', 'helm_resource')
+
+LABEL = '0-stand-ins'
+HERE = 'platform/stand-ins'
+
+def chart(name, chart, repo, version, namespace, values, resource_deps=[], links=[]):
+    """A Helm chart pinned by repo URL and version (no `helm repo add`)."""
+    helm_resource(
+        name,
+        chart,
+        namespace=namespace,
+        flags=['--repo', repo, '--version', version, '--values', values],
+        deps=[values],
+        resource_deps=resource_deps,
+        labels=[LABEL],
+        links=links,
+    )
+
+def stand_ins(protect_uis=False, s3_artifacts=False):
+    """protect_uis: put MLflow's UI behind oauth2-proxy (from 2-workspace).
+    s3_artifacts: keep MLflow's artifacts in SeaweedFS (from 1-identity-and-storage);
+    without it they stay on MLflow's own volume."""
+    # Namespaces, Traefik's wildcard certificate and the CA ConfigMaps.
+    local_resource(
+        'certs',
+        cmd='bash %s/certs/apply.sh' % HERE,
+        deps=['.certs/tls.crt', '%s/namespaces.yaml' % HERE, '%s/certs/apply.sh' % HERE],
+        labels=[LABEL],
+    )
+
+    k8s_yaml('%s/coredns/coredns-custom.yaml' % HERE)
+    k8s_resource(
+        new_name='coredns-rewrite',
+        objects=['coredns-custom:configmap:kube-system'],
+        labels=[LABEL],
+    )
+
+    chart('traefik', 'traefik', 'https://traefik.github.io/charts', '42.0.0',
+          'kube-system', '%s/traefik/values.yaml' % HERE, resource_deps=['certs'])
+
+    chart('cnpg-operator', 'cloudnative-pg', 'https://cloudnative-pg.github.io/charts', '0.29.1',
+          'cnpg-system', '%s/cnpg-operator/values.yaml' % HERE, resource_deps=['certs'])
+
+    chart('openbao', 'openbao', 'https://openbao.github.io/openbao-helm', '0.30.4',
+          'local-infra', '%s/openbao/values.yaml' % HERE, resource_deps=['certs'],
+          links=[link('https://bao.playground.localhost', 'OpenBao UI (token: root)')])
+
+    chart('external-secrets', 'external-secrets', 'https://charts.external-secrets.io', '2.13.0',
+          'external-secrets', '%s/external-secrets/values.yaml' % HERE, resource_deps=['certs'])
+
+    # Dev-mode OpenBao forgets everything on restart; this re-applies it all.
+    local_resource(
+        'openbao-config',
+        cmd='bash platform/openbao/configure.sh',
+        deps=['platform/openbao'],
+        resource_deps=['openbao'],
+        labels=[LABEL],
+    )
+
+    k8s_yaml('%s/external-secrets/cluster-secret-store.yaml' % HERE)
+    k8s_resource(
+        new_name='secret-store',
+        objects=['openbao:clustersecretstore'],
+        resource_deps=['external-secrets', 'openbao-config'],
+        labels=[LABEL],
+    )
+
+    # MLflow tracking server.
+    docker_build('playground-mlflow', '%s/mlflow' % HERE)
+    tracking = decode_yaml_stream(read_file('%s/mlflow/tracking.yaml' % HERE))
+    mlflow_objects = ['mlflow:persistentvolumeclaim', 'mlflow:ingress']
+    mlflow_deps = ['certs', 'traefik']
+    for obj in tracking:
+        if obj['kind'] == 'Ingress' and protect_uis:
+            obj['metadata']['annotations'] = {
+                'traefik.ingress.kubernetes.io/router.middlewares': 'data-oauth2-proxy@kubernetescrd'}
+        if obj['kind'] == 'Deployment' and s3_artifacts:
+            c = obj['spec']['template']['spec']['containers'][0]
+            c['command'] = [a if not a.startswith('--artifacts-destination=') else
+                            '--artifacts-destination=s3://mlflow-artifacts/' for a in c['command']]
+            c['env'] = c.get('env', []) + [
+                {'name': 'MLFLOW_S3_ENDPOINT_URL', 'value': 'http://seaweedfs-s3.data.svc:8333'},
+                {'name': 'AWS_DEFAULT_REGION', 'value': 'us-east-1'},
+                {'name': 'AWS_ACCESS_KEY_ID',
+                 'valueFrom': {'secretKeyRef': {'name': 'mlflow-s3', 'key': 'access_key_id'}}},
+                {'name': 'AWS_SECRET_ACCESS_KEY',
+                 'valueFrom': {'secretKeyRef': {'name': 'mlflow-s3', 'key': 'secret_access_key'}}},
+            ]
+    if s3_artifacts:
+        # MLflow's own S3 identity (Read/Write/List on mlflow-artifacts),
+        # created by `playgroundctl bootstrap`.
+        tracking.append({
+            'apiVersion': 'external-secrets.io/v1', 'kind': 'ExternalSecret',
+            'metadata': {'name': 'mlflow-s3', 'namespace': 'local-infra'},
+            'spec': {'refreshInterval': '1m',
+                     'secretStoreRef': {'kind': 'ClusterSecretStore', 'name': 'openbao'},
+                     'target': {'name': 'mlflow-s3'},
+                     'dataFrom': [{'extract': {'key': 'playground/services/s3/mlflow'}}]},
+        })
+        mlflow_objects.append('mlflow-s3:externalsecret:local-infra')
+        mlflow_deps.append('storage-bootstrap')
+    k8s_yaml(encode_yaml_stream(tracking))
+    k8s_resource(
+        'mlflow',
+        objects=mlflow_objects,
+        resource_deps=mlflow_deps,
+        labels=[LABEL],
+        links=[link('https://mlflow.playground.localhost', 'MLflow')],
+    )
+
+    # One example experiment with a few runs, so MLflow isn't empty.
+    local_resource(
+        'seed-mlflow',
+        cmd='bash %s/mlflow/seed.sh' % HERE,
+        deps=['%s/mlflow/seed.sh' % HERE],
+        resource_deps=['mlflow'],
+        labels=[LABEL],
+    )

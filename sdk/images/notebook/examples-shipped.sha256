@@ -1,0 +1,4 @@
+# Every version of the example notebooks that images shipped before the start hook kept its own list (from git).
+# The start hook replaces a home copy only while it matches one of these, or a version the hook installed itself.
+49a9555b7590739931ca651c0127a77683370a6f987880994f60d0cffa026e4e  ./walkthrough.py
+f4d4609a08e4ee048f9c2df9401a98ea6182dae4cb80adc5f6f0813b136aadb8  ./widgets.ipynb
