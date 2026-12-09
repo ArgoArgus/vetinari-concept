@@ -33,7 +33,7 @@ if [[ $LLM_MODE == claude ]]; then
   # OpenBao first, then the key into it (from this shell's environment, never
   # a Helm value), then the rest.
   helmsman -f helmsman.yaml --apply --update-deps --group foundation --keep-untracked-releases "$@"
-  LLM_MODE=claude bash ../platform/llm/llm-key.sh
+  LLM_MODE=claude bash ../deploy/llm-key.sh
 fi
 helmsman -f helmsman.yaml --apply --update-deps "$@"
 cd ..

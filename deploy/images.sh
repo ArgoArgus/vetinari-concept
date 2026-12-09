@@ -19,10 +19,10 @@ build() {  # <name> <dockerfile> <context> [docker build args...]
   docker push "$reg/$name:$tag"
 }
 build vetinari-ops platform/ops/Dockerfile .
-build playground-mlflow platform/llm/mlflow.Dockerfile platform/llm
+build playground-mlflow platform/mlflow/Dockerfile platform/mlflow
 build playground-notebook sdk/images/notebook/Dockerfile sdk
 build playground-pipeline-base sdk/images/pipeline-base/Dockerfile sdk
-build playground-widgets platform/widgets/Dockerfile platform/widgets   # FROM playground-notebook (just built)
+build playground-widgets platform/widgets-server/Dockerfile platform/widgets-server   # FROM playground-notebook (just built)
 
 mkdir -p .build
 echo "$tag" > .build/vetinari-tag

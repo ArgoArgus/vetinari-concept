@@ -2,7 +2,7 @@ version: "3"
 
 # Keep the demo cluster out of ~/.kube/config, even when task runs outside devbox.
 # The dev:* tasks target the shared dev cluster instead (settings in .envrc.local,
-# see platform/settings/Tiltfile).
+# see deploy/settings.Tiltfile).
 env:
   KUBECONFIG: "{{.ROOT_DIR}}/.kube/config"
   PLAYGROUND_DOMAIN: playground.localhost
@@ -25,7 +25,7 @@ tasks:
     desc: Create (or reconcile) the k3d cluster and local registry
     cmds:
       - mkdir -p .kube projects sdk/helpers
-      - sed "s|__PROJECT_ROOT__|{{.ROOT_DIR}}|g" ctlptl/cluster.yaml > {{.CLUSTER_CONFIG}}
+      - sed "s|__PROJECT_ROOT__|{{.ROOT_DIR}}|g" deploy/local/cluster.yaml > {{.CLUSTER_CONFIG}}
       - ctlptl apply -f {{.CLUSTER_CONFIG}}
 
   certs:
@@ -130,7 +130,7 @@ tasks:
         if [ -f {{.CLUSTER_CONFIG}} ]; then
           ctlptl delete -f {{.CLUSTER_CONFIG}}
         else
-          sed "s|__PROJECT_ROOT__|{{.ROOT_DIR}}|g" ctlptl/cluster.yaml | ctlptl delete -f -
+          sed "s|__PROJECT_ROOT__|{{.ROOT_DIR}}|g" deploy/local/cluster.yaml | ctlptl delete -f -
         fi
 
   reset:
@@ -161,27 +161,27 @@ tasks:
     requires:
       vars: [USER]
     cmds:
-      - uv run --project platform/tools/playgroundctl playgroundctl onboard {{.USER}}
+      - uv run --project platform/ops/playgroundctl playgroundctl onboard {{.USER}}
 
   mcp:
     desc: "Connect your local Claude Code to your notebook server's MCP endpoints (task mcp [FOR=second] [DIR=path] [SCOPE=user] [PRINT=1])"
     cmds:
-      - MCP_USER="{{.FOR}}" MCP_DIR="{{.DIR}}" MCP_SCOPE="{{.SCOPE}}" MCP_PRINT="{{.PRINT}}" uv run --quiet --project platform/tools/check python -m check.mcp_setup
+      - MCP_USER="{{.FOR}}" MCP_DIR="{{.DIR}}" MCP_SCOPE="{{.SCOPE}}" MCP_PRINT="{{.PRINT}}" uv run --quiet --project platform/check python -m check.mcp_setup
 
   skill-eval:
     desc: "Can Claude Code build a widget, app or pipeline from one sentence? Runs claude -p as user second and grades the pull requests (task skill-eval [CASE=widget,app,pipeline] [BUDGET=4] [CLOSE=1]); spends real Claude usage"
     cmds:
-      - EVAL_CASE="{{.CASE}}" EVAL_BUDGET="{{.BUDGET}}" EVAL_CLOSE="{{.CLOSE}}" KUBECONFIG="{{.ROOT_DIR}}/.kube/config" uv run --quiet --project platform/tools/check python -m check.skill_eval
+      - EVAL_CASE="{{.CASE}}" EVAL_BUDGET="{{.BUDGET}}" EVAL_CLOSE="{{.CLOSE}}" KUBECONFIG="{{.ROOT_DIR}}/.kube/config" uv run --quiet --project platform/check python -m check.skill_eval
 
   git-login:
     desc: "Let git in a workstation clone of playground/projects log in with your token from OpenBao (task git-login [FOR=second] [DIR=path])"
     cmds:
-      - GIT_LOGIN_USER="{{.FOR}}" GIT_LOGIN_DIR="{{.DIR}}" uv run --quiet --project platform/tools/check python -m check.git_setup
+      - GIT_LOGIN_USER="{{.FOR}}" GIT_LOGIN_DIR="{{.DIR}}" uv run --quiet --project platform/check python -m check.git_setup
 
   ctl:
     desc: "Run playgroundctl (task ctl -- add-source warehouse --host ... ; task ctl -- sources)"
     cmds:
-      - uv run --quiet --project platform/tools/playgroundctl playgroundctl {{.CLI_ARGS}}
+      - uv run --quiet --project platform/ops/playgroundctl playgroundctl {{.CLI_ARGS}}
 
   validate:
     desc: "Static checks of the deployment, no cluster needed: the charts (lint, render, schemas), Tiltfile, Helmsman file, shell scripts"
@@ -196,15 +196,15 @@ tasks:
         if command -v gcc >/dev/null; then export LD_LIBRARY_PATH="$(dirname "$(gcc -print-file-name=libstdc++.so.6)")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; fi
         set -e
         echo "== sdk/helpers";        (cd sdk/helpers && uv run --quiet pytest -q)
-        echo "== playgroundctl";      (cd platform/tools/playgroundctl && uv run --quiet pytest -q)
-        echo "== widget server";      PYTHONPATH=platform/widgets/server uv run --quiet --no-project --python 3.13 \
+        echo "== playgroundctl";      (cd platform/ops/playgroundctl && uv run --quiet pytest -q)
+        echo "== widget server";      PYTHONPATH=platform/widgets-server uv run --quiet --no-project --python 3.13 \
           --with pytest==9.2.0 --with httpx==0.28.1 --with starlette==1.10.0 --with jinja2==3.1.6 \
-          --with-editable ./sdk/helpers python -m pytest -q platform/widgets/server/tests
+          --with-editable ./sdk/helpers python -m pytest -q platform/widgets-server/tests
 
   check:
     desc: "Run the end-to-end check (task check -- --only 2-workspace, task check -- --quick)"
     cmds:
-      - uv run --quiet --project platform/tools/check check {{.CLI_ARGS}}
+      - uv run --quiet --project platform/check check {{.CLI_ARGS}}
 
   ci:
     desc: Headless bring-up (stub LLM), then the end-to-end check
@@ -220,7 +220,7 @@ tasks:
   # Settings in .envrc.local (never committed): VETINARI_DEV_KUBECONFIG, VETINARI_DEV_CONTEXT,
   # VETINARI_DEV_REGISTRY, optionally VETINARI_DEV_DOMAIN (default vetinari.home.arpa) and
   # VETINARI_DEV_INGRESS_CLASS. Everything goes into the namespace vetinari; what lives outside it
-  # is listed in platform/cluster-scoped.md, and dev:clean removes all of it.
+  # is listed in deploy/cluster-scoped.md, and dev:clean removes all of it.
   #
   # dev:deploy is the deployment (Helmsman, deploy/helmsman.yaml): it runs from this workstation
   # and leaves nothing running here. dev:up is Tilt against the same cluster, for working on it.
@@ -269,7 +269,7 @@ tasks:
       LLM_MODE: claude
     preconditions: *dev-pre
     cmds:
-      - bash platform/llm/llm-key.sh
+      - bash deploy/llm-key.sh
 
   dev:mapbox-token:
     desc: "Put the Mapbox public token (MAPBOX_TOKEN or MAPBOX_TOKEN_FILE) into the dev cluster's OpenBao"
@@ -277,21 +277,21 @@ tasks:
       KUBECONFIG: "{{.VETINARI_DEV_KUBECONFIG}}"
     preconditions: *dev-pre
     cmds:
-      - bash platform/apps/mapbox-token.sh
+      - bash deploy/mapbox-token.sh
 
   dev:ctl:
     desc: "Run playgroundctl against the dev cluster (task dev:ctl -- sources)"
     env: *dev
     preconditions: *dev-pre
     cmds:
-      - uv run --quiet --project platform/tools/playgroundctl playgroundctl {{.CLI_ARGS}}
+      - uv run --quiet --project platform/ops/playgroundctl playgroundctl {{.CLI_ARGS}}
 
   dev:check:
     desc: "Run the end-to-end check against the dev cluster (task dev:check -- --quick)"
     env: *dev
     preconditions: *dev-pre
     cmds:
-      - uv run --quiet --project platform/tools/check check {{.CLI_ARGS}}
+      - uv run --quiet --project platform/check check {{.CLI_ARGS}}
 
   dev:clean:
     desc: Remove the playground from the dev cluster (namespace vetinari and its cluster-wide objects); lists them and asks first
@@ -299,4 +299,4 @@ tasks:
     preconditions: *dev-pre
     cmds:
       - tilt down || true
-      - bash platform/tools/dev/clean.sh
+      - bash deploy/clean.sh

@@ -272,7 +272,7 @@ opened and merged by second.
 
 - **One namespace** (`vetinari`) for everything, stand-ins included, on k3d
   locally or a shared k3s dev cluster, which only has to provide an ingress
-  controller and the CloudNativePG operator (`platform/cluster-scoped.md`).
+  controller and the CloudNativePG operator (`deploy/cluster-scoped.md`).
   The playground's own Traefik routes every host behind the cluster's
   ingress; production has its own ingress, DNS and certificates.
 - **k3d on a workstation**, one node (the server; no agents). k3s runs embedded etcd with
@@ -411,7 +411,7 @@ opened and merged by second.
   answers; marimo's cell features (generate, edit) have no endpoint then
   (the stub doesn't speak Anthropic's API). The mode is read
   when Tilt (or `task dev:deploy`) starts, so switching needs a restart.
-- **The key's path:** `platform/llm/llm-key.sh` (run by Tilt, or by
+- **The key's path:** `deploy/llm-key.sh` (run by Tilt, or by
   `task dev:deploy`) writes the key from the workstation's environment into
   `kv/playground/anthropic` (stdin only); it is never a Helm value. A namespaced
   SecretStore logs in to OpenBao as the gateway's service account (role and
@@ -671,7 +671,7 @@ opened and merged by second.
   one rootless pod, SQLite, about 70 MiB). The three-repo split is otherwise
   kept: `platform/` and `sdk/` stay in this repository; `projects/` here is
   only the seed for `playground/projects`, pushed once at bring-up
-  (`platform/gitea/seed.sh`). After that, Gitea is where pipelines, apps and
+  (the setup step `gitea-seed`). After that, Gitea is where pipelines, apps and
   widgets change. `task ctl -- projects-sync` keeps the two in step by owner:
   the platform's guidance (`CLAUDE.md`, `README.md`, `.gitignore`, the skills
   in `.claude/`) goes from here to Gitea as a bot pull request (`--push`);

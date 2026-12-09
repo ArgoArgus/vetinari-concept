@@ -17,7 +17,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends bash ca-certificates curl git jq openssl \
  && rm -rf /var/lib/apt/lists/*
 
-COPY platform/tools/playgroundctl /tmp/playgroundctl
+COPY platform/ops/playgroundctl /tmp/playgroundctl
 RUN uv pip install --system --no-cache /tmp/playgroundctl && rm -rf /tmp/playgroundctl
 
 COPY platform/ops/bin/ /usr/local/bin/

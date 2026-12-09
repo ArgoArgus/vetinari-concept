@@ -31,7 +31,7 @@ hook Jobs. On the workstation Tilt only makes the certificate, sets the
 CoreDNS key and puts your Anthropic and Mapbox keys into OpenBao.
 
 `task up` is for the first bring-up: `ctlptl apply` can delete and recreate
-a cluster that no longer matches `ctlptl/cluster.yaml`, volumes and all.
+a cluster that no longer matches `deploy/local/cluster.yaml`, volumes and all.
 Afterwards use `task stop` to free the workstation's memory and `task start` to
 bring the same cluster back (it never creates or recreates one).
 
@@ -162,7 +162,7 @@ task dev:clean                   # remove it all (lists what goes and asks first
 
 The cluster must provide an ingress controller and the CloudNativePG
 operator. Everything else goes into the namespace `vetinari`; the few things
-outside it are listed in `platform/cluster-scoped.md`. `task dev:up` runs
+outside it are listed in `deploy/cluster-scoped.md`. `task dev:up` runs
 Tilt against the same cluster, for working on it.
 
 ## Uploading files (CSV, TSV, Excel, Parquet, ...)
@@ -288,7 +288,7 @@ up the clone so `git pull` and `git push` fetch that token from OpenBao when
 needed: the first time, git asks for your Keycloak password (demo: `demo`),
 and git's in-memory cache remembers the result for 8 hours. Nothing is stored
 on disk. For a clone made another way: `task git-login [FOR=second]
-[DIR=path]`. The helper is `platform/tools/git/git-credential-playground`
+[DIR=path]`. The helper is `platform/git-credential/git-credential-playground`
 (python3, standard library only); `git credential-cache exit` forgets the
 cached token.
 
@@ -382,27 +382,40 @@ and exits non-zero on any failure:
     keys, every widget renders, the server's identity reads sources and
     curated but nothing personal, and the embed demo loads in a real browser.
 
-The milestone proofs are also there: `platform/*/verify.sh` (milestone 2's,
-the stand-ins, is `platform/openbao/verify.sh`; milestone 9's, for outside
-sources, MCP and PDF export, `platform/outside/verify.sh`; milestone 10's,
-widgets, `platform/widgets/verify.sh`). They expect the local k3d cluster.
+The milestone proofs are in `tests/milestones/`, one script per milestone
+(`m2-stand-ins.sh` to `m10-widgets.sh`, and `projects-workflow.sh`). They
+expect the local k3d cluster.
 
 ## Repository layout
 
-Three top-level folders, standing for three repositories with different
-owners:
+Code and deployment are kept apart, as in a mono repository and its
+`*-kubernetes` repository. Each component that becomes an image is one
+folder with its source and its `Dockerfile`.
 
-- `platform/`: the platform team's: the charts (`charts/`, one per part,
-  sharing `charts/vetinari-lib`), how they are deployed (`deploy/`: Helmsman,
-  the certificate, the CoreDNS key, `validate.sh`), the images' sources
-  (`platform/ops` for the setup jobs, the widget server, MLflow) and the tools
-  (`playgroundctl` for onboarding, `check`). `charts/` and `deploy/`, at the
-  top level, are the platform team's too.
+Code, in three folders standing for three repositories with different owners:
+
+- `platform/`: the platform team's components. `ops` is the image the charts'
+  setup jobs and the CI runner run, with `playgroundctl` (onboarding and the
+  platform's admin tasks). `widgets-server` is the widget server, and `mlflow`
+  MLflow with its extras. `check` is `task check` and the milestone proofs'
+  logic, and `git-credential` is git's helper for a workstation clone.
 - `sdk/`: what data scientists use but don't change: `playground_helpers`,
   the notebook and pipeline-base images, and the copier templates.
-- `projects/`: what data scientists own: pipelines, apps and widgets. At bring-up it
-  is pushed to Gitea as `playground/projects`; from then on, changes go
-  through pull requests there (see `projects/README.md`).
+- `projects/`: what data scientists own: pipelines, apps and widgets. At
+  bring-up it is pushed to Gitea as `playground/projects`; from then on,
+  changes go through pull requests there (see `projects/README.md`).
+
+Deployment, also the platform team's:
+
+- `charts/`: one Helm chart per part, sharing `vetinari-lib`.
+- `deploy/`: how the charts are installed. That covers Helmsman for the dev
+  cluster, the image push, the certificate, the CoreDNS key, the workstation
+  steps that put keys into OpenBao, and `validate.sh`. `deploy/local/` has the
+  k3d cluster and what Tilt installs in it in place of the cluster's own
+  services. The `Tiltfile` at the top reads its settings from
+  `deploy/settings.Tiltfile`.
+
+`tests/milestones/` holds the milestone proofs.
 
 Every pinned version is in `platform/versions.yaml`.
 
@@ -453,9 +466,7 @@ running (jaco's), LLM in stub mode.
   chart. Losing that Secret means losing what OpenBao holds.
 - **Image push fails with "error getting credentials"** (WSL with Docker
   Desktop): Docker Desktop's credential helper sometimes fails silently when
-  Tilt calls it under load. `platform/tools/wsl/docker-credential-desktop.exe`
-  skips it for the local registry and retries it otherwise; copy it into a
-  directory ahead of `/usr/bin` on your `PATH` (for example `~/.local/bin`),
-  then save any file in the failed image's build context to rebuild.
+  Tilt calls it under load. A manual `docker push` works; in Tilt, save any
+  file in the failed image's build context to rebuild.
 - **Slow disk**: first pulls and database starts can take minutes; the
   CNPG operator may log lost leader elections and recover by itself.

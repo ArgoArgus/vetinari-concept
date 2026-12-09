@@ -1,5 +1,5 @@
 # The playground's one namespace: everything it runs lives here, stand-ins
-# included. What lives outside it is listed in platform/cluster-scoped.md.
+# included. What lives outside it is listed in deploy/cluster-scoped.md.
 apiVersion: v1
 kind: Namespace
 metadata:

@@ -1,8 +1,8 @@
 # The ops image's build context is the repository root; only these go in.
 *
 !platform/ops/bin
-!platform/tools/playgroundctl/pyproject.toml
-!platform/tools/playgroundctl/src
+!platform/ops/playgroundctl/pyproject.toml
+!platform/ops/playgroundctl/src
 !projects
 **/__pycache__
 **/.venv

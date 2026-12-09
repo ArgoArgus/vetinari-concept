@@ -53,7 +53,7 @@ images:
   gitea: gitea/gitea:28.2.0-rootless               # the projects repository (stand-in for the git host)
   sftpgo: drakkan/sftpgo:v2.7.6                    # the files page (web client only; released 2026-09-18)
   git-sync: registry.k8s.io/git-sync/git-sync:v4.8.0   # app server and widget server sidecar
-  widgets: FROM playground-notebook                # platform/widgets/Dockerfile (server + vendored JS)
+  widgets: FROM playground-notebook                # platform/widgets-server/Dockerfile (server + vendored JS)
   nginx-unprivileged: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e   # home page, embed demo
   python-alpine: docker.io/library/python:3.13.9-alpine3.22@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1   # embed demo's stand-in app backend (host.py)
   kubectl: registry.k8s.io/kubectl:v1.37.1        # kubectl binary copied into the ops image
@@ -97,7 +97,7 @@ python:                         # notebook image extras: sdk/images/notebook/req
   starlette: 1.10.0              # widget server (in the notebook image via marimo)
   uvicorn: 0.54.0                # widget server (in the notebook image via marimo)
 
-js:                             # vendored by platform/widgets/vendor.py (npm integrity checked), looked up 2026-11-17
+js:                             # vendored by platform/widgets-server/vendor.py (npm integrity checked), looked up 2026-11-17
   echarts: 6.1.0                 # chart blocks (ESM)
   maplibre-gl: 6.16.0            # map blocks (ESM + module worker)
   react: 18.3.1                  # embed demo's React page only (UMD, no build step)

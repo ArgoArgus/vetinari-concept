@@ -2,7 +2,7 @@
 # The playground's CoreDNS key (coredns-custom.yaml) for $PLAYGROUND_DOMAIN:
 # inside the cluster, *.<domain> resolves to our Traefik. Applied server-side
 # with field manager vetinari, so the ConfigMap's other keys stay untouched;
-# platform/tools/dev/clean.sh removes it. Not part of a chart: it lives in
+# deploy/clean.sh removes it. Not part of a chart: it lives in
 # kube-system, outside the playground's namespace.
 set -euo pipefail
 domain="${PLAYGROUND_DOMAIN:-playground.localhost}"

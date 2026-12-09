@@ -3,7 +3,7 @@
 # reinstalls a chart when its files or images change.
 #
 #   task start                   the local k3d cluster (*.playground.localhost)
-#   task dev:up                  the shared dev cluster (settings in .envrc.local, platform/settings/Tiltfile)
+#   task dev:up                  the shared dev cluster (settings in .envrc.local, deploy/settings.Tiltfile)
 #   tilt up -- --only workspace  a chart and the ones it needs (those before it)
 #
 # The dev cluster's own deploy is Helmsman (deploy/helmsman.yaml, task dev:deploy):
@@ -13,7 +13,7 @@
 # the Anthropic and Mapbox keys from your environment.
 
 load('ext://helm_resource', 'helm_resource')
-load('./platform/settings/Tiltfile', 'NAMESPACE', 'TARGET', 'CONTEXT', 'REGISTRY', 'DOMAIN', 'INGRESS_CLASS', 'ENV')
+load('./deploy/settings.Tiltfile', 'NAMESPACE', 'TARGET', 'CONTEXT', 'REGISTRY', 'DOMAIN', 'INGRESS_CLASS', 'ENV')
 
 # Only the target's own cluster, never whatever context happens to be current.
 if k8s_context() != CONTEXT:
@@ -55,7 +55,7 @@ def sh(cmd):
 # The workstation's part: certificates, the namespace, the CoreDNS key, and
 # what the cluster provides (on k3d: installed here; on dev: checked).
 # ---------------------------------------------------------------------------
-local_resource('demo-info', cmd='cat platform/demo-info.txt', labels=['0-cluster'])
+local_resource('demo-info', cmd='cat deploy/demo-info.txt', labels=['0-cluster'])
 local_resource('certs', cmd='bash deploy/mkcert.sh', env=ENV, deps=['deploy/mkcert.sh'], labels=['0-cluster'])
 local_resource('namespace', cmd='kubectl apply -f deploy/namespace.yaml', deps=['deploy/namespace.yaml'],
                labels=['0-cluster'])
@@ -67,12 +67,12 @@ if TARGET == 'local':
     # IngressClass) and the CloudNativePG operator.
     helm_resource('cluster-ingress', 'traefik', release_name='cluster-ingress', namespace='kube-system',
                   flags=['--repo', 'https://traefik.github.io/charts', '--version', '42.0.0',
-                         '--values', 'platform/local-cluster/traefik-values.yaml'],
-                  deps=['platform/local-cluster/traefik-values.yaml'], labels=['0-cluster'])
+                         '--values', 'deploy/local/traefik-values.yaml'],
+                  deps=['deploy/local/traefik-values.yaml'], labels=['0-cluster'])
     helm_resource('cnpg-operator', 'cloudnative-pg', release_name='cnpg-operator', namespace='cnpg-system',
                   flags=['--repo', 'https://cloudnative-pg.github.io/charts', '--version', '0.29.1',
-                         '--create-namespace', '--values', 'platform/local-cluster/cnpg-values.yaml'],
-                  deps=['platform/local-cluster/cnpg-values.yaml'], labels=['0-cluster'])
+                         '--create-namespace', '--values', 'deploy/local/cnpg-values.yaml'],
+                  deps=['deploy/local/cnpg-values.yaml'], labels=['0-cluster'])
     # ctlptl's registry, as the node pulls from it and as pods reach it (KEP-1755).
     hosting = decode_yaml(sh("kubectl -n kube-public get configmap local-registry-hosting " +
                              "-o jsonpath='{.data.localRegistryHosting\\.v1}'") or '{}') or {}
@@ -102,16 +102,17 @@ helm_resource('external-secrets', 'external-secrets', release_name='external-sec
 # Images
 # ---------------------------------------------------------------------------
 docker_build('vetinari-ops', '.', dockerfile='platform/ops/Dockerfile',
-             only=['platform/ops', 'platform/tools/playgroundctl/pyproject.toml',
-                   'platform/tools/playgroundctl/src', 'projects'])
-docker_build('playground-mlflow', 'platform/llm', dockerfile='platform/llm/mlflow.Dockerfile', only=['mlflow.Dockerfile'])
+             only=['platform/ops/bin', 'platform/ops/playgroundctl/pyproject.toml',
+                   'platform/ops/playgroundctl/src', 'projects'])
+docker_build('playground-mlflow', 'platform/mlflow')
 docker_build('playground-notebook', 'sdk', dockerfile='sdk/images/notebook/Dockerfile')
 docker_build('playground-pipeline-base', 'sdk', dockerfile='sdk/images/pipeline-base/Dockerfile',
              only=['images/pipeline-base', 'helpers'])
 # Server edits sync into the pod and uvicorn reloads; helper edits rebuild.
-docker_build('playground-widgets', 'platform/widgets', dockerfile='platform/widgets/Dockerfile',
-             only=['Dockerfile', 'vendor.py', 'server'],
-             live_update=[sync('platform/widgets/server', '/opt/widgets-server')])
+docker_build('playground-widgets', 'platform/widgets-server',
+             only=['Dockerfile', 'vendor.py', 'playground_widgets_server'],
+             live_update=[sync('platform/widgets-server/playground_widgets_server',
+                               '/opt/widgets-server/playground_widgets_server')])
 
 # ---------------------------------------------------------------------------
 # The charts
@@ -128,11 +129,11 @@ IMAGES = {   # chart: [(image, values key of its full reference)]
     'widgets': [('vetinari-ops', 'global.images.ops'), ('playground-widgets', 'global.images.widgets')],
 }
 # Steps from this machine that a chart needs first.
-local_resource('llm-key', cmd='bash platform/llm/llm-key.sh', labels=['llm'],
+local_resource('llm-key', cmd='bash deploy/llm-key.sh', labels=['llm'],
                env=dict(ENV, LLM_MODE='claude' if os.getenv('ANTHROPIC_API_KEY', '') and os.getenv('LLM_STUB', '') != '1' else 'stub'),
-               deps=['platform/llm/llm-key.sh'], resource_deps=['secrets'])
-local_resource('mapbox-token', cmd='bash platform/apps/mapbox-token.sh', env=ENV, labels=['apps'],
-               deps=['platform/apps/mapbox-token.sh'], resource_deps=['secrets'])
+               deps=['deploy/llm-key.sh'], resource_deps=['secrets'])
+local_resource('mapbox-token', cmd='bash deploy/mapbox-token.sh', env=ENV, labels=['apps'],
+               deps=['deploy/mapbox-token.sh'], resource_deps=['secrets'])
 LLM_MODE = 'claude' if os.getenv('ANTHROPIC_API_KEY', '') and os.getenv('LLM_STUB', '') != '1' else 'stub'
 
 EXTRA = {   # chart: (flags, resource deps)
@@ -178,7 +179,7 @@ for c in enabled:
 # The end-to-end check (task check), as a button: it never runs by itself.
 local_resource(
     'task-check',
-    cmd='uv run --quiet --project platform/tools/check check' + (' --only ' + CHECK_LAYER[enabled[-1]] if only else ''),
+    cmd='uv run --quiet --project platform/check check' + (' --only ' + CHECK_LAYER[enabled[-1]] if only else ''),
     env=ENV,
     trigger_mode=TRIGGER_MODE_MANUAL,
     auto_init=False,
