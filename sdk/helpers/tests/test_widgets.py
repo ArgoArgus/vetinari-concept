@@ -16,7 +16,7 @@ def test_param_coercion():
     assert w.Param(float, example=1).coerce("2.5") == 2.5
     assert w.Param(bool, example=True).coerce("yes") is True
     assert w.Param(dt.date, example="2026-01-01").coerce("2026-10-31") == dt.date(2026, 10, 31)
-    gid = "019e725e-67c9-70b9-9d0b-9a0df9e0fc32"
+    gid = "0c8a2f4e-5b1d-4c3a-9e7f-1a2b3c4d5e6f"
     assert w.Param("uuid", example=gid).coerce(gid.upper()) == gid
     with pytest.raises(w.ParamError, match="valid uuid"):
         w.Param("uuid", example=gid).coerce("17")
@@ -88,11 +88,11 @@ def test_plain_values():
 
 
 def test_chart_pivots_long_data():
-    df = pd.DataFrame({"day": ["d1", "d1", "d2"], "motion": ["moving", "stationary", "moving"], "n": [1, 2, 3]})
-    b = w.Chart(df, kind="bar", x="day", y="n", series="motion", stack=True).to_json([])
-    assert b["y"] == ["moving", "stationary"]
+    df = pd.DataFrame({"day": ["d1", "d1", "d2"], "state": ["moving", "stopped", "moving"], "n": [1, 2, 3]})
+    b = w.Chart(df, kind="bar", x="day", y="n", series="state", stack=True).to_json([])
+    assert b["y"] == ["moving", "stopped"]
     assert b["data"]["rows"][0] == ["d1", 1, 2]
-    assert b["data"]["rows"][1] == ["d2", 3, None]       # no stationary on d2
+    assert b["data"]["rows"][1] == ["d2", 3, None]       # no stopped on d2
 
 
 def test_chart_needs_its_columns():
@@ -179,8 +179,8 @@ def test_unknown_source_is_unavailable(monkeypatch, notebook):
 
     monkeypatch.setattr(_query, "source_creds", boom)
     with pytest.raises(w.SourceUnavailable) as e:
-        w.query("warehouse", "select 1")
-    assert e.value.source == "warehouse" and e.value.status == 503
+        w.query("transit", "select 1")
+    assert e.value.source == "transit" and e.value.status == 503
 
 
 # --- discovery and run -------------------------------------------------------------------
@@ -223,45 +223,45 @@ def test_run_uses_examples(tmp_path, notebook, capsys):
 
 # --- vector tiles ----------------------------------------------------------------------------
 
-MARTIN = {"servers": {"martin": {"url": "https://tiles.example", "sources": {
-    "locations_tile": {"layers": ["locations"], "fields": ["id", "name"]},
-    "locations_heatmap_tile": {"layers": ["locations_heatmap"], "fields": ["count"]}}}}}
+TILES = {"servers": {"tiles": {"url": "https://tiles.example", "sources": {
+    "sites": {"layers": ["sites"], "fields": ["id", "name"]},
+    "sites_heatmap": {"layers": ["sites_heat"], "fields": ["count"]}}}}}
 
 
 @pytest.fixture
-def martin(notebook, requests_mock):
+def tile_server(notebook, requests_mock):
     from .conftest import BAO
 
-    requests_mock.get(f"{BAO}/v1/kv/data/playground/public/tiles", json={"data": {"data": MARTIN}})
+    requests_mock.get(f"{BAO}/v1/kv/data/playground/public/tiles", json={"data": {"data": TILES}})
     requests_mock.get(f"{BAO}/v1/kv/data/playground/public/mapbox", status_code=404)
     return notebook
 
 
-def test_vector_tiles_urls_and_plotly(martin):
-    t = ph.vector_tiles("martin", "locations_tile", admin_1="Western Cape", outlet_category=None)
-    assert t.url == "https://tiles.example/locations_tile/{z}/{x}/{y}?admin_1=Western%20Cape"
-    assert t.layer == "locations"
-    assert t.plotly_layer()["sourcelayer"] == "locations"
+def test_vector_tiles_urls_and_plotly(tile_server):
+    t = ph.vector_tiles("tiles", "sites", region="west", kind=None)
+    assert t.url == "https://tiles.example/sites/{z}/{x}/{y}?region=west"
+    assert t.layer == "sites"
+    assert t.plotly_layer()["sourcelayer"] == "sites"
     with pytest.raises(ph.PlaygroundError, match="has no source"):
-        ph.vector_tiles("martin", "nope")
+        ph.vector_tiles("tiles", "nope")
 
 
-def test_map_overlays_and_tile_hosts(martin):
-    @w.widget(title="m", params={"p": w.Param(str, example="Gauteng")})
+def test_map_overlays_and_tile_hosts(tile_server):
+    @w.widget(title="m", params={"p": w.Param(str, example="north")})
     def tiles_map(p):
-        return w.Map(overlays=[w.Tiles("martin", "locations_heatmap_tile", kind="heatmap", weight="count",
-                                       filters={"admin_1": p}),
-                               w.Tiles("martin", "locations_tile", minzoom=14, popup=["name"])],
+        return w.Map(overlays=[w.Tiles("tiles", "sites_heatmap", kind="heatmap", weight="count",
+                                       filters={"region": p}),
+                               w.Tiles("tiles", "sites", minzoom=14, popup=["name"])],
                      center=(28.1, -26.1), zoom=8)
 
-    out = w.render(tiles_map.__widget__, {"p": "Gauteng"})
+    out = w.render(tiles_map.__widget__, {"p": "north"})
     m = out["blocks"][0]
-    assert [o["layer"] for o in m["overlays"]] == ["locations_heatmap", "locations"]
-    assert m["overlays"][0]["tiles"][0].endswith("?admin_1=Gauteng") and m["center"] == [28.1, -26.1]
+    assert [o["layer"] for o in m["overlays"]] == ["sites_heat", "sites"]
+    assert m["overlays"][0]["tiles"][0].endswith("?region=north") and m["center"] == [28.1, -26.1]
     assert out["tile_hosts"] == ["https://tiles.example"]
 
 
-def test_unknown_tile_server_is_unavailable(martin):
+def test_unknown_tile_server_is_unavailable(tile_server):
     with pytest.raises(w.SourceUnavailable) as e:
         w.Map(overlays=[w.Tiles("elsewhere", "x")]).to_json([])
     assert e.value.source == "elsewhere"
@@ -270,15 +270,15 @@ def test_unknown_tile_server_is_unavailable(martin):
 # --- classification --------------------------------------------------------------------------
 
 def test_classification_is_described_and_checked():
-    @w.widget(title="c", category="Outlets", kind="picker", tags=["map"], emits=["location_id"],
+    @w.widget(title="c", category="Stations", kind="picker", tags=["map"], emits=["station_id"],
               params={"n": w.Param(int, example=1)})
     def classified(n):
-        return w.List([{"id": "x", "name": "y"}], label="name", emit={"location_id": "id"})
+        return w.List([{"id": "x", "name": "y"}], label="name", emit={"station_id": "id"})
 
     d = classified.__widget__.describe()
-    assert (d["category"], d["kind"], d["tags"], d["emits"]) == ("Outlets", "picker", ["map"], ["location_id"])
+    assert (d["category"], d["kind"], d["tags"], d["emits"]) == ("Stations", "picker", ["map"], ["station_id"])
     assert w.render(classified.__widget__, {"n": 1})["warnings"] == []
-    assert "Outlets" in w.CATEGORIES and set(w.KINDS) == {"picker", "detail", "summary"}
+    assert w.CATEGORIES == {} and set(w.KINDS) == {"picker", "detail", "summary"}
     with pytest.raises(ValueError, match="kind must be"):
         @w.widget(title="x", kind="gadget")
         def bad_kind():
@@ -320,17 +320,17 @@ def test_host_attributes_match_the_embed_script():
 
 
 
-def test_hexagon_tiles(martin):
-    hexes = w.Tiles("martin", "locations_heatmap_tile", kind="hexagons", weight="count").to_json()
+def test_hexagon_tiles(tile_server):
+    hexes = w.Tiles("tiles", "sites_heatmap", kind="hexagons", weight="count").to_json()
     assert hexes["kind"] == "hexagons" and hexes["weight"] == "count"
     with pytest.raises(w.WidgetError, match="kind must be one of"):
-        w.Tiles("martin", "locations_heatmap_tile", kind="hexes").to_json()
+        w.Tiles("tiles", "sites_heatmap", kind="hexes").to_json()
 
 
 def test_empty_renders_are_marked_so_hosts_can_hide_them():
     from playground_helpers.widgets._widget import empty_state
     t = lambda rows: w.Table(pd.DataFrame({"a": rows})).to_json([])
-    assert empty_state([w.Empty("No outlets here").to_json([])]) == "No outlets here"
+    assert empty_state([w.Empty("No stations here").to_json([])]) == "No stations here"
     assert empty_state([t([])]) == "Nothing to show."                 # data blocks, all without rows
     assert empty_state([]) == "Nothing to show."
     assert empty_state([t([1])]) is None
@@ -338,10 +338,10 @@ def test_empty_renders_are_marked_so_hosts_can_hide_them():
 
     @w.widget(title="e", name="empty-one", params={})
     def nothing():
-        return w.Empty("No outlets in this area")
+        return w.Empty("No stations in this area")
 
     out = w.render(nothing.__widget__, {})
-    assert out["empty"] is True and out["empty_message"] == "No outlets in this area"
+    assert out["empty"] is True and out["empty_message"] == "No stations in this area"
     assert "empty" not in w.render(w.widget(title="t", name="full-one", params={})(lambda: w.Text("x")).__widget__, {})
 
 

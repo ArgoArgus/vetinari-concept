@@ -1,37 +1,93 @@
-"""Tenants proof: entitlements, tokens and scoped widgets.
+"""Tenants proof: the entitlements contract, tokens and scoped widgets.
 
-1. Entitlements: the `entitlements` pipeline has synced M360 SIT subscriptions
-   and the tenant files (Demo Brewing), with grants.
-2. Tokens: the embed demo's stand-in backend mints a token for a tenant; a
-   tenant embed refuses calls without one, with a forged one, and with an
-   issued one once it is revoked.
-3. Cross-tenant matrix, through the public API as the Tenants page would:
-   in-scope outlets render, another country's outlet is "not found" exactly
-   like a made-up id, name searches stay in the tenant's area, survey fields
-   the tenant may not view are absent, tenant data is the tenant's own,
-   internal widgets are refused, and two tenants never share a render.
-4. The tile gateway: country forced, Martin's raw tables and unknown
-   parameters refused, other location types refused.
+The platform ships no tenants and the projects repository no tenant-safe
+widgets, so the check brings its own and removes them afterwards:
+
+- two tenants in the contract tables (entitlements.tenants, grants,
+  governed_columns), written as the sandbox superuser: A is granted region
+  north, the governed column `contact` and its own dataset `accounts` (a
+  table in its schema, made with entitlements.ensure_tenant); B region south;
+- fixture widgets on main (the platform bot): a scope kind resolving station
+  ids to regions, a tenant-safe card, a list that emits every station, a
+  widget on the tenant's own data, and an internal widget;
+- a tenant embed key, its server secret in a Kubernetes Secret.
+
+1. The contract: the tables exist (made by the bootstrap); playgroundctl and
+   the gallery list the fixture tenants and their grants.
+2. Tokens: an app backend mints one with the embed's server secret; a tenant
+   embed refuses calls without one, with a forged one, and with an issued one
+   once it is revoked.
+3. Cross-tenant matrix, through the public API as a customer's page would:
+   an in-scope station renders, another region's is "not found" exactly like
+   a made-up id, the name search keeps to the tenant's grants, governed
+   columns the tenant isn't granted come back empty, a render that would pass
+   on another tenant's id is dropped, tenant data is the tenant's own, and
+   internal widgets are refused.
+3b. Tenant data is kept apart by Postgres roles.
+4. The tile gateway refuses tile sources without a tile_scope.
 
 Run: uv run --project platform/check python -m check.m11
 """
 
 from __future__ import annotations
 
+import base64
+import json
 import subprocess
 import time
 import uuid
 
-from . import kube, web
+from . import fixture, gitea, kube, web
 from .report import Report
 
 R = Report()
-KEY = "pgw_DemoTenantEmbedKey000001"              # demo-only (charts/vetinari-widgets values)
-ORIGIN = f"https://embed-demo.{web.DOMAIN}"
+RUN = uuid.uuid4().hex[:6]
+ORIGIN = "https://tenant-host.check.example"
+EMBED = f"check-tenants-{RUN}"
+SECRET = f"vetinari/{EMBED}"
 CTL = ["uv", "run", "--quiet", "--project", "platform/ops/playgroundctl", "playgroundctl"]
-BREWING = "playground:demo-brewing"
-RUSTY = "019e725e-6607-70c7-b94e-0199184c269b"    # a Gauteng bar (in Demo Brewing's scope)
-LAGOS = "01a16799-8f27-70c1-a8e2-7679e8ab00f4"    # an outlet in Nigeria (outside it)
+A, B = f"check-a-{RUN}", f"check-b-{RUN}"
+CARD, LISTER, ACCOUNTS, INTERNAL = (f"check-t-card-{RUN}", f"check-t-list-{RUN}", f"check-t-accounts-{RUN}",
+                                    f"check-internal-{RUN}")
+NORTH, SOUTH = "n1", "s1"
+FIXTURE_PATH = f"widgets/check_tenants_{RUN}.py"
+FIXTURE = f'''"""Check fixtures (check.m11): made and removed by the check."""
+from playground_helpers.widgets import Kpi, List, Param, Table, query, scope, scope_kind, widget
+
+REGION = {{"n1": "north", "n2": "north", "s1": "south"}}
+NAMES = {{"n1": "North One", "n2": "North Two", "s1": "South One"}}
+station = scope_kind("check_station_{RUN}", params=["station_id"],
+                     resolve=lambda ids: {{i: {{"region": REGION[i]}} for i in ids if i in REGION}})
+
+
+def stations(q, limit):
+    return [(k, v) for k, v in NAMES.items() if q.lower() in v.lower()][:limit]
+
+
+@widget(title="Check tenant card", name="{CARD}", tenant=True, cache=0,
+        params={{"station_id": Param(str, example="n1", lookup=stations, scope="check_station_{RUN}")}})
+def card(station_id):
+    s = scope()
+    contact = query("curated", "select %(id)s as station_id, 'Ms Contact' as contact, '555' as phone", id=station_id)
+    return [Kpi({{"who": s.tenant if s else "internal", "name": NAMES[station_id]}}, value=["who", "name"]),
+            Table(contact)]
+
+
+@widget(title="Check tenant list", name="{LISTER}", tenant=True, emits=["station_id"], params={{}}, cache=0)
+def lister():
+    return List([{{"id": k, "name": v}} for k, v in NAMES.items()], label="name", emit={{"station_id": "id"}})
+
+
+@widget(title="Check tenant accounts", name="{ACCOUNTS}", tenant=True, params={{}}, cache=0)
+def accounts():
+    n = query("tenant", "select count(*)::int as n from accounts where tenant_id = %(tenant_id)s", dataset="accounts")
+    return Kpi(n, value="n", label="accounts")
+
+
+@widget(title="Check internal", name="{INTERNAL}", params={{}}, cache=0)
+def internal():
+    return Kpi(1, label="internal")
+'''
 
 
 def ctl(*args: str) -> str:
@@ -41,8 +97,31 @@ def ctl(*args: str) -> str:
     return p.stdout
 
 
+def sql(statements: str) -> subprocess.CompletedProcess:
+    return fixture.psql(statements, db="sandbox", check=False)
+
+
+def schema_of(tenant: str) -> str:
+    return sql(f"SELECT entitlements.tenant_name('{tenant}');\n").stdout.strip()
+
+
+def embed_secret() -> tuple[str, str]:
+    raw = kube.kubectl("-n", "vetinari", "get", "secret", EMBED, "-o", "json").stdout
+    data = json.loads(raw)["data"]
+    return (base64.b64decode(data["embed-key"]).decode(), base64.b64decode(data["embed-secret"]).decode())
+
+
+KEY = ""
+BACKEND_SECRET = ""
+
+
+def mint(tenant: str):
+    return web.session().post(web.url("widgets", "/api/v1/tenant-token"), json={"tenant": tenant}, timeout=30,
+                              headers={"X-Embed-Key": KEY, "Authorization": f"Bearer {BACKEND_SECRET}"})
+
+
 def token(tenant: str) -> str:
-    r = web.session().get(web.url("embed-demo", "/widget-token"), params={"tenant": tenant}, timeout=30)
+    r = mint(tenant)
     r.raise_for_status()
     return r.json()["token"]
 
@@ -53,175 +132,191 @@ def api(path: str, tok: str | None, **params):
                              headers=headers, timeout=120)
 
 
-def items(layout: dict, kind: str) -> list:
-    return [i for b in layout.get("blocks", []) if b["type"] == kind for i in b.get("items", [])]
+def listed(name: str) -> bool:
+    r = web.session().get(web.url("widgets", "/api/v1/widgets"), params={"key": KEY},
+                          headers={"Origin": ORIGIN, "Authorization": f"Bearer {token(A)}"}, timeout=60)
+    return r.ok and name in [w["name"] for w in r.json()["widgets"]]
 
 
-# What the checks below need from outside the cluster. A missing piece is reported once (step 0, or the start of
-# step 4) and the checks that depend on it are skipped, instead of each failing on its own.
-READY = {"warehouse": True, "martin": True}
+def wait_for(fn, timeout: int = 90, every: float = 3.0):
+    deadline = time.time() + timeout
+    while True:
+        try:
+            value = fn()
+        except Exception:  # noqa: BLE001 - not there yet
+            value = None
+        if value or time.time() > deadline:
+            return value
+        time.sleep(every)
 
 
-def needs(what: str, name: str, cond, detail: str = "") -> None:
-    if READY[what]:
-        R.true(name, cond() if callable(cond) else cond, detail() if callable(detail) else detail)
-    else:
-        R.skip(f"{name} (needs {what})")
+# --- fixtures -------------------------------------------------------------------------------
+
+def setup(bot) -> bool:
+    global KEY, BACKEND_SECRET
+    R.section("0. Fixtures: two tenants, tenant-safe widgets, a tenant embed")
+    made = sql(f"""INSERT INTO entitlements.tenants (tenant_id, name, provider, external_id, version)
+  VALUES ('{A}', 'Check A', 'check', '{RUN}-a', '1'), ('{B}', 'Check B', 'check', '{RUN}-b', '1');
+INSERT INTO entitlements.grants (tenant_id, dimension, value)
+  VALUES ('{A}', 'region', 'north'), ('{A}', 'column', 'contact'), ('{A}', 'dataset', 'accounts'),
+         ('{B}', 'region', 'south');
+INSERT INTO entitlements.governed_columns (column_name) VALUES ('contact'), ('phone') ON CONFLICT DO NOTHING;
+SELECT entitlements.ensure_tenant('{A}');
+SET ROLE pipelines;
+CREATE TABLE {schema_of(A)}.accounts AS SELECT '{A}'::text AS tenant_id, i AS account FROM generate_series(1, 3) i;
+RESET ROLE;
+""")
+    if not R.true("the contract tables take two fixture tenants (as the sandbox superuser)", made.returncode == 0,
+                  (made.stderr or made.stdout).strip()[-200:]):
+        return False
+    bot.put(FIXTURE_PATH, FIXTURE, f"m11: add fixtures {RUN}")
+    ctl("add-embed", EMBED, "--origin", ORIGIN, "--all-widgets", "--tenant", "--tenants", A, "--tenants", B,
+        "--secret-to", SECRET, "--description", "check.m11 (removed by the check)")
+    KEY, BACKEND_SECRET = embed_secret()
+    return R.true("fixture widgets on main and a tenant embed", wait_for(lambda: listed(CARD), 90), EMBED)
 
 
-def step0_preconditions() -> None:
-    R.section("0. What these checks need")
-    try:
-        out = ctl("sources", "--check")
-        R.ok(out.strip().splitlines()[-1] if out.strip() else "outside logins present")
-    except RuntimeError as e:
-        READY["warehouse"] = False
-        cmds = [l.strip() for l in str(e).splitlines() if "add-source" in l or "add-store" in l]
-        R.bad("OpenBao has no login for some outside sources; add them again: "
-              + ("; ".join(cmds) or str(e)[-200:]))
+def teardown(bot) -> None:
+    for step in (lambda: ctl("remove-embed", EMBED),
+                 lambda: kube.kubectl("-n", "vetinari", "delete", "secret", EMBED, "--ignore-not-found", check=False),
+                 lambda: bot.delete(FIXTURE_PATH, f"m11: remove fixtures {RUN}")):
+        try:
+            step()
+        except Exception as e:  # noqa: BLE001 - clean up the rest anyway
+            R.bad(f"cleanup: {e}"[:200])
+    schema = schema_of(A)
+    sql(f"""DELETE FROM entitlements.tenants WHERE tenant_id IN ('{A}', '{B}');
+DELETE FROM entitlements.governed_columns WHERE column_name IN ('contact', 'phone')
+  AND NOT EXISTS (SELECT 1 FROM entitlements.grants WHERE dimension = 'column' AND value IN ('contact', 'phone'));
+DROP SCHEMA IF EXISTS {schema} CASCADE;
+DROP ROLE IF EXISTS {schema};
+""")
 
 
-def step1_entitlements() -> list[dict]:
-    R.section("1. Entitlements: synced from M360 SIT and the tenant files")
+# --- checks ---------------------------------------------------------------------------------
+
+def step1_contract() -> None:
+    R.section("1. The entitlements contract")
+    cols = sql("""SELECT table_name || '(' || string_agg(column_name, ',' ORDER BY ordinal_position) || ')'
+FROM information_schema.columns WHERE table_schema = 'entitlements' GROUP BY table_name ORDER BY 1;
+""").stdout.split()
+    R.true("the bootstrap made the tables", any(c.startswith("grants(tenant_id,dimension,value") for c in cols)
+           and any(c.startswith("tenants(tenant_id,name,provider") for c in cols)
+           and any(c.startswith("governed_columns(column_name") for c in cols), " ".join(cols)[:200])
     out = ctl("tenants")
-    lines = [l for l in out.splitlines() if l.strip()]
-    R.true(f"tenants are synced ({len(lines)})", len(lines) > 1 and any(l.startswith(BREWING) for l in lines),
-           out[:200])
-    R.true("M360 subscriptions are among them", any(l.startswith("m360:") for l in lines))
-    grants = ctl("tenants", BREWING)
-    R.true("Demo Brewing's grants: ZA, Gauteng, 5 types, accounts",
-           all(x in grants for x in ("country", "ZA", "Gauteng", "location_type", "accounts")), grants[:300])
-    r = web.session().get(web.url("embed-demo", "/demo-tenants"), timeout=30)
-    tenants = r.json() if r.ok else []
-    R.true(f"the demo backend lists the demo tenants ({len(tenants)})", len(tenants) >= 2, r.text[:200])
-    return tenants
+    R.true("playgroundctl tenants lists them", A in out and B in out, out[:200])
+    grants = ctl("tenants", A)
+    R.true("... with their grants", all(x in grants for x in ("region", "north", "dataset", "accounts")), grants[:300])
+    s = web.session()
+    web.open_protected(s, "widgets", "jaco", "demo")   # demo-only password
+    g = s.get(web.url("widgets", "/gallery-api/v1/tenants"), timeout=60).json()
+    mine = {t["tenant"]: t for t in g.get("tenants", [])}
+    R.expect("the gallery's Tenants page: A's grants per dimension",
+             {"column": 1, "dataset": 1, "region": 1}, (mine.get(A) or {}).get("grants"))
+    r = web.session().get(web.url("widgets", "/api/v1/tenants"), timeout=30,
+                          headers={"X-Embed-Key": KEY, "Authorization": f"Bearer {BACKEND_SECRET}"})
+    R.true("an app backend lists the tenants its embed may use", r.ok and {A, B} <= {t["tenant"] for t in r.json()},
+           r.text[:200])
 
 
-def step2_tokens() -> str:
+def step2_tokens() -> None:
     R.section("2. Tokens: none, forged, minted, issued and revoked")
-    tok = token(BREWING)
-    R.true("the demo backend gets a token for Demo Brewing", tok.count(".") == 1)
+    tok = token(A)
+    R.true("the app backend mints a token for A (embed key and server secret)", tok.count(".") == 1)
+    r = web.session().post(web.url("widgets", "/api/v1/tenant-token"), json={"tenant": A}, timeout=30,
+                           headers={"X-Embed-Key": KEY, "Authorization": "Bearer pgs_wrong"})
+    R.expect("... not with a wrong secret", (401, "bad_secret"), (r.status_code, r.json().get("code")))
+    R.expect("... nor for a tenant that doesn't exist", 403, mint(f"nobody-{RUN}").status_code)
     r = api("/widgets", None)
     R.true("no token: 401 token_required", r.status_code == 401 and r.json()["code"] == "token_required", r.text[:150])
     r = api("/widgets", tok[:-2] + ("A" if tok[-2] != "A" else "B") + tok[-1])
     R.true("a forged token: 401 bad_token", r.status_code == 401 and r.json()["code"] == "bad_token", r.text[:150])
-    r = api("/widgets", tok)
-    names = [w["name"] for w in r.json().get("widgets", [])] if r.ok else []
-    R.true(f"with it: only tenant-safe, granted widgets are listed ({', '.join(names)})",
-           r.ok and names and "bread-outlets" not in names, r.text[:150])
-    issued = ctl("tenant-token", BREWING, "--embed", "embed-demo-tenants", "--days", "1", "--note", "check",
-                 "--quiet").strip()
+    names = [w["name"] for w in api("/widgets", tok).json().get("widgets", [])]
+    R.true("with it: only tenant-safe widgets are listed", CARD in names and INTERNAL not in names, ", ".join(names))
+    issued = ctl("tenant-token", A, "--embed", EMBED, "--days", "1", "--note", "check", "--quiet").strip()
     R.true("an issued token works", api("/widgets", issued).status_code == 200)
-    claims = __import__("json").loads(__import__("base64").urlsafe_b64decode(
-        issued.split(".")[0] + "=" * (-len(issued.split(".")[0]) % 4)))
+    claims = json.loads(base64.urlsafe_b64decode(issued.split(".")[0] + "=" * (-len(issued.split(".")[0]) % 4)))
     ctl("revoke-token", claims["jti"])
-    deadline, refused = time.time() + 30, False
-    while time.time() < deadline and not refused:
-        refused = api("/widgets", issued).status_code == 401
-        time.sleep(2)
-    R.true("revoked, it is refused within 30 s", refused)
-    return tok
+    R.true("revoked, it is refused within 30 s", wait_for(lambda: api("/widgets", issued).status_code == 401, 30, 2))
 
 
-def step3_matrix(brewing: str, tenants: list[dict]) -> None:
+def step3_matrix() -> None:
     R.section("3. Cross-tenant: each tenant sees only its own")
-    r = api("/widgets/outlet-profile/render", brewing, location_id=RUSTY)
-    needs("warehouse", "Demo Brewing: a Gauteng bar renders", r.status_code == 200, r.text[:150])
-    mine = r.json() if r.ok else {}
-    outside = api("/widgets/outlet-profile/render", brewing, location_id=LAGOS)
-    made_up = api("/widgets/outlet-profile/render", brewing, location_id=str(uuid.uuid4()))
-    R.true("an outlet in Nigeria: 404, worded like a made-up id",
+    a, b = token(A), token(B)
+    r = api(f"/widgets/{CARD}/render", a, station_id=NORTH)
+    R.true("A: a station in the north renders", r.status_code == 200, r.text[:150])
+    body = r.json() if r.ok else {}
+    kpi = [i["value"] for blk in body.get("blocks", []) if blk["type"] == "kpi" for i in blk.get("items", [])]
+    R.expect("... as A", [A, "North One"], kpi)
+    table = next((blk for blk in body.get("blocks", []) if blk["type"] == "table"), None)
+    row = dict(zip([c["key"] for c in table["columns"]], table["rows"][0])) if table and table.get("rows") else {}
+    R.expect("governed columns: contact granted, phone empty", ("Ms Contact", None), (row.get("contact"), row.get("phone")))
+    outside = api(f"/widgets/{CARD}/render", a, station_id=SOUTH)
+    made_up = api(f"/widgets/{CARD}/render", a, station_id=f"x{RUN}")
+    R.true("A: a station in the south is 404, worded like a made-up id",
            outside.status_code == made_up.status_code == 404
            and outside.json()["message"] == made_up.json()["message"], f"{outside.text[:120]} | {made_up.text[:120]}")
-    groups = {b.get("title") for b in mine.get("blocks", []) if b["type"] == "list"}
-    needs("warehouse", "survey fields it may not view are absent (no Commercial details)",
-           bool(groups) and "Commercial" not in groups, str(groups))
-    r = api("/widgets/outlet-profile/lookup/location_id", brewing, q="", limit=10)
-    labels = [x["label"] for x in r.json()] if r.ok else []
-    needs("warehouse", "its name search lists Gauteng outlets only", labels and all("Gauteng" in l for l in labels), str(labels[:3]))
-    r = api("/widgets/account-outlets/render", brewing)
-    rows = [b for b in r.json().get("blocks", []) if b["type"] == "table"] if r.ok else []
-    R.true("its own accounts (its own schema) render", rows and len(rows[0]["rows"]) > 0, r.text[:150])
-    jhb = "019e91a4-3e32-701e-992f-4c8fbc5c25c4"   # City of Johannesburg (district)
-    r = api("/widgets/product-breakdown/render", brewing, boundary_id=jhb)
-    kpis = items(r.json(), "kpi") if r.ok else []
-    needs("warehouse", "Areas: Johannesburg counts only Demo Brewing's outlets", r.ok and kpis and kpis[0]["value"] < 10000,
-           str([i["value"] for i in kpis])[:120] or r.text[:150])
-    r = api("/widgets/product-breakdown/lookup/boundary_id", brewing, q="Cape Town", limit=5)
-    needs("warehouse", "Areas: its boundary search hides boundaries outside Gauteng", r.ok and not r.json(), r.text[:150])
-    r = api("/widgets/bread-outlets/render", brewing, country="ZA")
-    R.true("an internal widget: 403", r.status_code == 403, r.text[:120])
-    other = next((t for t in tenants if t["tenant"] != BREWING and "ZA" not in t["countries"]), None)
-    if other:
-        tok = token(other["tenant"])
-        r = api("/widgets/outlet-profile/render", tok, location_id=RUSTY)
-        R.true(f"{other['name']} ({', '.join(other['countries'])}): the Gauteng bar is not found", r.status_code == 404,
-               r.text[:120])
-        r = api("/widgets/account-outlets/render", tok)
-        R.true(f"{other['name']}: no accounts of its own", r.ok and not [b for b in r.json()["blocks"] if b["type"] == "table"],
-               r.text[:150])
-    za = next((t for t in tenants if t["tenant"] != BREWING and "ZA" in t["countries"]), None)
-    if za:
-        a = api("/widgets/outlet-indices/render", brewing, location_id=RUSTY)
-        b = api("/widgets/outlet-indices/render", token(za["tenant"]), location_id=RUSTY)
-        cap = lambda r: [i.get("caption") for i in items(r.json(), "kpi")] if r.ok else r.text[:80]
-        needs("warehouse", "two tenants, same outlet: each gets its own render (peers in its own area)",
-              lambda: a.ok and (not b.ok or cap(a) != cap(b)), lambda: f"{cap(a)} | {cap(b)}")
+    r = api(f"/widgets/{CARD}/lookup/station_id", a, q="", limit=10)
+    R.expect("A's name search lists the north only", ["n1", "n2"], sorted(x["value"] for x in r.json()) if r.ok else r.text[:120])
+    r = api(f"/widgets/{CARD}/render", b, station_id=SOUTH)
+    R.true("B: the south renders, as B", r.ok and B in json.dumps(r.json()), r.text[:150])
+    R.expect("B: the north is not found", 404, api(f"/widgets/{CARD}/render", b, station_id=NORTH).status_code)
+    r = api(f"/widgets/{LISTER}/render", a)
+    R.expect("a render that would pass on another region's id is dropped", (500, "scope_violation"),
+             (r.status_code, r.json().get("code")))
+    r = api(f"/widgets/{ACCOUNTS}/render", a)
+    R.expect("A's own data (its schema, as its role)", 3,
+             ([i["value"] for blk in r.json().get("blocks", []) for i in blk.get("items", [])] or [None])[0]
+             if r.ok else r.text[:120])
+    r = api(f"/widgets/{ACCOUNTS}/render", b)
+    R.expect("B has no such dataset: 403", (403, "widget_not_granted"), (r.status_code, r.json().get("code")))
+    r = api(f"/widgets/{INTERNAL}/render", a)
+    R.expect("an internal widget: 403", 403, r.status_code)
 
 
-def _sql_as(role: str, sql: str) -> tuple[bool, str]:
-    """Run sql in the sandbox as `role` (via the superuser socket): (worked, output or error)."""
-    pod = kube.kubectl("-n", "vetinari", "get", "pods", "-l", "cnpg.io/cluster=sandbox,cnpg.io/instanceRole=primary",
-                       "-o", "jsonpath={.items[0].metadata.name}").stdout.strip()
-    p = subprocess.run(["kubectl", "-n", "vetinari", "exec", pod, "-c", "postgres", "--", "psql", "-U", "postgres", "-d",
-                        "sandbox", "-qAtX", "-v", "ON_ERROR_STOP=1", "-c", f"SET ROLE {role}", "-c", sql],
-                       capture_output=True, text=True, env=kube.ENV, timeout=60)
+def _sql_as(role: str, statement: str) -> tuple[bool, str]:
+    """Run a statement in the sandbox as `role` (via the superuser socket): (worked, output or error)."""
+    p = sql(f"SET ROLE {role};\n{statement}\n")
     return p.returncode == 0, (p.stdout or p.stderr).strip()
 
 
 def step3b_isolation() -> None:
     R.section("3b. Tenant data: kept apart by Postgres")
-    schema = "tenant_playground_demo_brewing"
-    ok, out = _sql_as("widgets_reader", f"SELECT count(*) FROM {schema}.accounts")
+    schema = schema_of(A)
+    ok, out = _sql_as("widgets_reader", f"SELECT count(*) FROM {schema}.accounts;")
     R.true("the widget server's login alone can't read a tenant's schema", not ok and "permission denied" in out, out[:120])
-    ok, out = _sql_as("widgets_reader", f"SET ROLE {schema}; SELECT count(*) FROM {schema}.accounts")
+    ok, out = _sql_as("widgets_reader", f"SET ROLE {schema}; SELECT count(*) FROM {schema}.accounts;")
     R.true("as the tenant's role it can", ok and out.splitlines()[-1].isdigit(), out[:120])
-    ok, out = _sql_as("apps_reader", f"SELECT count(*) FROM {schema}.accounts")
+    ok, out = _sql_as("apps_reader", f"SELECT count(*) FROM {schema}.accounts;")
     R.true("apps can't read it", not ok and "permission denied" in out, out[:120])
-    ok, out = _sql_as("apps_reader", "SELECT count(*) FROM entitlements.tenants")
+    ok, out = _sql_as("apps_reader", "SELECT count(*) FROM entitlements.tenants;")
     R.true("apps can't read the entitlements", not ok and "permission denied" in out, out[:120])
+    ok, out = _sql_as("team_writer", f"INSERT INTO entitlements.grants VALUES ('{A}', 'region', 'south');")
+    R.true("people can't grant themselves or a tenant anything (pipelines own the contract)",
+           not ok and "permission denied" in out, out[:120])
 
 
-def step4_tiles(brewing: str) -> None:
+def step4_tiles() -> None:
     R.section("4. The tile gateway")
-    r = api("/tiles/martin/locations_heatmap_tile/8/147/146", brewing, verification_status="Verified")
-    if r.status_code in (502, 503) and "source_unavailable" in r.text:
-        READY["martin"] = False
-        R.bad("Martin can't be reached from the cluster (it is on the office network: connect, then run this again)")
-    needs("martin", "Gauteng tiles come through", r.status_code == 200 and len(r.content) > 0,
-          f"{r.status_code} {len(r.content)} B")
-    r = api("/tiles/martin/locations_heatmap_tile/5/19/15", brewing, admin_0="Kenya", verification_status="Verified")
-    needs("martin", "a tile over Kenya asking admin_0=Kenya is empty (country forced)", r.status_code == 204 or not r.content,
-          f"{r.status_code} {len(r.content)} B")
-    r = api("/tiles/martin/customer_locations/0/0/0", brewing)
-    R.true("Martin's raw table customer_locations: 404", r.status_code == 404, r.text[:120])
-    r = api("/tiles/martin/locations_tile/8/147/146", brewing, evil="1")
-    R.true("an unknown parameter: 400", r.status_code == 400, r.text[:120])
-    r = api("/tiles/martin/locations_tile/14/9405/9372", brewing, outlet_type="Spaza or Tuck Shop")
-    R.true("another location type: 403", r.status_code == 403, r.text[:120])
+    r = api(f"/tiles/check-none-{RUN}/sites/0/0/0", token(A))
+    R.expect("a tile source without a tile_scope: 404", 404, r.status_code)
 
 
 def run_all() -> None:
-    step0_preconditions()
-    tenants = step1_entitlements()
-    brewing = step2_tokens()
-    step3_matrix(brewing, tenants)
-    step3b_isolation()
-    step4_tiles(brewing)
+    bot = gitea.bot()
+    try:
+        if R.run("fixtures", lambda: setup(bot)):
+            R.run("contract", step1_contract)
+            R.run("tokens", step2_tokens)
+            R.run("matrix", step3_matrix)
+            R.run("isolation", step3b_isolation)
+            R.run("tiles", step4_tiles)
+    finally:
+        teardown(bot)
 
 
 def main() -> int:
-    R.run("tenants", run_all)
+    run_all()
     print()
     print("TENANTS: all checks passed" if R.failed == 0 else f"TENANTS: {R.failed} checks FAILED")
     return 1 if R.failed else 0

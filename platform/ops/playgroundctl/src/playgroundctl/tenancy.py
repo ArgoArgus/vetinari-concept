@@ -1,14 +1,15 @@
 """Tenants: who we show data to, and the tokens their pages prove it with.
 
-    playgroundctl tenants [TENANT]            the synced tenants (M360 subscriptions, tenant files) and grants
+    playgroundctl tenants [TENANT]            the tenants (entitlements.tenants) and their grants
     playgroundctl tenant-token TENANT --embed NAME [--days 30] [--note TEXT]
                                               a long-lived token for a page without a backend (a report)
     playgroundctl tenant-tokens               the issued tokens
     playgroundctl revoke-token JTI            stop one working (within 15 s)
     playgroundctl sync-tenancy                make the signing key; restore OpenBao from the mirror
 
-Tenants and their grants come from the `entitlements` pipeline asset (sandbox
-schema `entitlements`). Tokens are signed with the platform's key; a web app's
+Tenants and their grants are the sandbox schema `entitlements` (tenants,
+grants, governed_columns: the contract the bootstrap makes and the team's
+pipelines fill; see projects/widgets/README.md). Tokens are signed with the platform's key; a web app's
 backend gets 10-minute tokens from the widget server (POST
 /api/v1/tenant-token, with its embed's server secret, see add-embed --tenant),
 and `tenant-token` issues long-lived ones that are recorded and revocable.
@@ -98,30 +99,27 @@ def cmd_tenants(a: argparse.Namespace) -> None:
     if a.tenant:
         row = _tenant_row(a.tenant)
         if not row:
-            raise b.CommandError(f"no tenant {a.tenant} (the `entitlements` asset writes them; has it run?)")
+            raise b.CommandError(f"no tenant {a.tenant} (entitlements.tenants has no such row)")
         say(f"{row[0]}: {row[1]} ({row[2]}), active {row[3]}, {row[4] or '…'} to {row[5] or '…'}")
         grants = b.psql(f"""SELECT dimension, count(*), string_agg(value, ', ' ORDER BY value)
                             FROM entitlements.grants WHERE tenant_id = '{a.tenant.replace("'", "''")}'
                             GROUP BY 1 ORDER BY 1""")
         for line in grants.splitlines():
             dim, n, values = line.split("|", 2)
-            if dim == "location_type":
-                values = b.psql(f"""SELECT string_agg(t.name, ', ' ORDER BY t.name) FROM entitlements.grants g
-                                    JOIN entitlements.location_types t ON t.location_type_id = g.value
-                                    WHERE g.tenant_id = '{a.tenant.replace("'", "''")}' AND g.dimension = 'location_type'""") \
-                    or values
             say(f"  {dim:14} {n:>4}  {values[:160]}{'…' if len(values) > 160 else ''}")
+        if not grants:
+            say("  no grants (it sees nothing that is scoped)")
         return
-    rows = b.psql("""SELECT t.tenant_id, t.name, t.provider, t.active::text, t.demo::text,
-                            coalesce(string_agg(g.value, ',' ORDER BY g.value) FILTER (WHERE g.dimension = 'country'), '')
+    rows = b.psql("""SELECT t.tenant_id, t.name, t.provider, t.active::text,
+                            coalesce(string_agg(DISTINCT g.dimension, ',' ORDER BY g.dimension), '')
                      FROM entitlements.tenants t LEFT JOIN entitlements.grants g USING (tenant_id)
-                     GROUP BY 1, 2, 3, 4, 5 ORDER BY 3 DESC, 2""")
+                     GROUP BY 1, 2, 3, 4 ORDER BY 3, 2""")
     if not rows:
-        say("no tenants yet: materialise the `entitlements` asset in Dagster (group entitlements)")
+        say("no tenants yet: entitlements.tenants is empty (a pipeline asset fills it; see projects/widgets/README.md)")
     for line in rows.splitlines():
-        tid, name, provider, active, demo, countries = line.split("|")
-        flags = ("" if active == "true" else "  inactive") + ("  demo" if demo == "true" else "")
-        say(f"{tid:46} {name[:40]:40} {countries or '-':10}{flags}")
+        tid, name, provider, active, dims = line.split("|")
+        flags = "" if active == "true" else "  inactive"
+        say(f"{tid:40} {name[:36]:36} {provider[:12]:12} {dims or '-'}{flags}")
 
 
 def cmd_tenant_token(a: argparse.Namespace) -> None:

@@ -23,11 +23,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-import json
 import logging
 import os
 import secrets
-import time
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -54,10 +52,8 @@ STATIC = HERE / "static"
 VENDOR = Path(os.environ.get("WIDGETS_VENDOR", "/opt/widgets-vendor"))
 DOMAIN = os.environ.get("PLAYGROUND_DOMAIN", "playground.localhost")
 PUBLIC_URL = os.environ.get("WIDGETS_PUBLIC_URL", f"https://widgets.{DOMAIN}").rstrip("/")
-EMBED_DEMO_URL = os.environ.get("EMBED_DEMO_URL", f"https://embed-demo.{DOMAIN}").rstrip("/")
 RESERVED = {"key", "_ref", "_theme", "_", "_nocache", "_tenant"}
 GITEA_PUBLIC = os.environ.get("GITEA_PUBLIC_URL", f"https://git.{DOMAIN}").rstrip("/")
-TENANT_FILES = "pipelines/pipelines/tenants"      # in playground/projects (our own tenants, one YAML file each)
 LOOKUP_TIMEOUT = 8.0
 ERROR_TTL = 10.0
 # Rate limits, per minute: each viewer of an embedding page (its tenant token, else its address) gets
@@ -390,12 +386,12 @@ async def api_tenant_token(request: Request):
 
 @_api(gallery=False)
 async def api_tenants(request: Request):
-    """App backends: the active tenants this embed may get tokens for (?demo=1: the demo ones)."""
+    """App backends: the active tenants this embed may get tokens for."""
     from playground_helpers.widgets import list_tenants
 
     embed = await _backend(request)
     try:
-        rows = await asyncio.to_thread(list_tenants, demo_only=request.query_params.get("demo") == "1")
+        rows = await asyncio.to_thread(list_tenants)
     except Exception as e:
         log.warning("listing tenants: %s", e)
         raise ApiError("entitlements_unavailable", 503, "the entitlements can't be read right now") from None
@@ -420,7 +416,7 @@ async def api_tiles(request: Request):
     if scope is None:
         raise ApiError("not_found", 404, "the tile gateway serves tenant embeds; other maps load tiles directly")
     params = {k: v for k, v in request.query_params.items() if k != "key"}
-    return await _tile_response(request.path_params, params, scope, origin)
+    return await _tile_response(request.path_params, params, scope, origin, await _revision(None))
 
 
 def _dataset_query(request: Request, ds, scope) -> tuple[dict, list, str | None]:
@@ -444,14 +440,12 @@ def _dataset_query(request: Request, ds, scope) -> tuple[dict, list, str | None]
         if not dims:
             raise ApiError("dataset_not_for_tenants", 403, f"dataset {ds.name} declares no tenant scope "
                            "(dataset(..., tenant_scope={...})), so tenant embeds can't show it")
-        allowed = {"countries": list(scope.countries), "admin_1": list(scope.admin_1),
-                   "location_types": list(scope.location_type_names)}
         for dim, col in dims.items():
-            values = allowed[dim]
-            if not values or "*" in values or (dim == "admin_1" and not scope.admin_1):
-                if dim == "countries" and not values:
-                    raise ApiError("out_of_scope", 403, "the tenant has no countries")
+            values = list(scope.values(dim))
+            if "*" in values:
                 continue
+            if not values:
+                raise ApiError("out_of_scope", 403, f"the tenant has no grant of {dim}")
             asked = filters.get(col)
             filters[col] = [v for v in asked if v in values] if asked else values
             if not filters[col]:
@@ -512,8 +506,9 @@ async def _dataset_response(request: Request, rev, scope, origin: str | None, *,
     return resp
 
 
-async def _tile_response(p: dict, params: dict, scope, origin: str | None) -> Response:
-    """One tile for a tenant's scope (tilegate.py decides what is asked of the tile server)."""
+async def _tile_response(p: dict, params: dict, scope, origin: str | None, rev) -> Response:
+    """One tile for a tenant's scope (tilegate.py decides what is asked of the tile server, by the revision's
+    tile_scope for the source)."""
     from playground_helpers import tile_servers
 
     servers = await asyncio.to_thread(tile_servers)
@@ -521,7 +516,7 @@ async def _tile_response(p: dict, params: dict, scope, origin: str | None) -> Re
     if server is None:
         raise ApiError("not_found", 404, f"no tile server {p['server']!r}")
     try:
-        query = tilegate.scoped_query(p["source"], params, scope)
+        query = tilegate.scoped_query(rev.tile_scopes.get(f"{p['server']}/{p['source']}"), params, scope)
         z, x, y = int(p["z"]), int(p["x"]), int(p["y"])
     except tilegate.Refused as e:
         raise ApiError(e.code, e.status, e.message) from None
@@ -615,8 +610,9 @@ async def g_tiles(request: Request):
                                        gallery=True)
     if scope is None:
         raise ApiError("not_found", 404, "gallery tiles are for previews as a tenant (?_tenant=...)")
-    params = {k: v for k, v in request.query_params.items() if k != "_tenant"}
-    return await _tile_response(request.path_params, params, scope, None)
+    params = {k: v for k, v in request.query_params.items() if k not in ("_tenant", "_ref")}
+    return await _tile_response(request.path_params, params, scope, None,
+                                await _revision(request.query_params.get("_ref")))
 
 
 @_api(gallery=True)
@@ -637,12 +633,7 @@ async def g_tenants(request: Request):
         rows = await asyncio.to_thread(list_tenants, everyone=True)
     except Exception as e:
         raise ApiError("entitlements_unavailable", 503, f"the entitlements can't be read: {e}") from None
-    for r in rows:
-        if r["provider"] == "playground":
-            r["edit_url"] = f"{GITEA_PUBLIC}/playground/projects/_edit/main/{TENANT_FILES}/{r['external_id']}.yaml"
-    return _json({"tenants": rows, "new_url": f"{GITEA_PUBLIC}/playground/projects/_new/main/{TENANT_FILES}/",
-                  "files_url": f"{GITEA_PUBLIC}/playground/projects/src/branch/main/{TENANT_FILES}",
-                  "sync_url": f"https://dagster.{DOMAIN}/assets/entitlements"})
+    return _json({"tenants": rows})
 
 
 @_api(gallery=True)
@@ -686,7 +677,7 @@ def _page(template: str, request: Request, **ctx) -> HTMLResponse:
     user = request.headers.get("x-auth-request-preferred-username") or request.headers.get("x-auth-request-user")
     if not user:
         return HTMLResponse(f"Sign in at https://widgets.{DOMAIN}", status_code=401)
-    html = templates.get_template(template).render(user=user, public_url=PUBLIC_URL, embed_demo=EMBED_DEMO_URL, gitea=GITEA_PUBLIC,
+    html = templates.get_template(template).render(user=user, public_url=PUBLIC_URL, gitea=GITEA_PUBLIC,
                                                ref=request.query_params.get("_ref") or "main", **ctx)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 

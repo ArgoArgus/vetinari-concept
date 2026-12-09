@@ -1,13 +1,13 @@
 """Milestone 6 proof: pipelines.
 
 1. The Dagster UI answers through oauth2-proxy and the `pipelines` code
-   location is loaded.
-2. all_assets_job materialises every daily asset (through Dagster's GraphQL
-   API, signed in as jaco), on run pods in the namespace as dagster-run. They read
-   the warehouse, so steps 2 and 3 run only when it is registered.
-3. The results, checked independently (as jaco, through Traefik): the curated
-   table, owned by the pipelines role, readable but not writable by people;
-   MLflow's artifacts in SeaweedFS.
+   location is loaded (with the team's assets: none in a clean install).
+2. Curated, checked from outside Dagster (as jaco): people can't write it;
+   MLflow's artifacts live in SeaweedFS.
+
+That an asset materialises on a run pod as dagster-run and writes curated is
+proven by the projects workflow (check.workflow), with an asset it deploys
+from the template and removes again.
 
 Run: uv run --project platform/check python -m check.m6
 """
@@ -20,7 +20,7 @@ import time
 
 import psycopg
 
-from . import fixture, identity, kube, web
+from . import identity, kube, web
 from .report import Report
 
 USER, PASSWORD = "jaco", "demo"   # demo-only password
@@ -52,14 +52,30 @@ class Dagster:
                 return e["loadStatus"]
         return "missing"
 
-    def launch(self, job: str) -> str:
+    def launch(self, job: str, assets: list[str] | None = None) -> str:
+        """Launch a job; with `assets`, materialise those asset keys (job "__ASSET_JOB")."""
+        selector = {**LOCATION, "jobName": job}
+        if assets:
+            selector["assetSelection"] = [{"path": a.split("/")} for a in assets]
         data = self.gql("""mutation L($p: ExecutionParams!) { launchRun(executionParams: $p) {
             __typename ... on LaunchRunSuccess { run { runId } } ... on PythonError { message }
             ... on InvalidSubsetError { message } ... on RunConfigValidationInvalid { errors { message } } } }""",
-                        p={"selector": {**LOCATION, "jobName": job}, "runConfigData": {}})["launchRun"]
+                        p={"selector": selector, "runConfigData": {}})["launchRun"]
         if data["__typename"] != "LaunchRunSuccess":
             raise RuntimeError(f"launch {job}: {json.dumps(data)[:300]}")
         return data["run"]["runId"]
+
+    def materialise(self, *assets: str) -> str:
+        return self.launch("__ASSET_JOB", list(assets))
+
+    def run_pods(self, run_id: str) -> list[str]:
+        """The service accounts of the run's pods (still there right after it ends)."""
+        out = kube.kubectl("-n", "vetinari", "get", "pods", "-l", f"dagster/run-id={run_id}", "-o",
+                           "jsonpath={range .items[*]}{.spec.serviceAccountName}{\" \"}{end}", check=False).stdout
+        return sorted(set(out.split()))
+
+    def assets(self) -> set[str]:
+        return {"/".join(a["assetKey"]["path"]) for a in self.gql("{ assetNodes { assetKey { path } } }")["assetNodes"]}
 
     def run(self, run_id: str) -> dict:
         return self.gql("""query R($id: ID!) { runOrError(runId: $id) { ... on Run {
@@ -93,39 +109,8 @@ def step1_ui(d: Dagster) -> None:
     R.section(f"1. Dagster UI (dagster.{web.DOMAIN}), behind oauth2-proxy")
     R.ok("signed in through Keycloak")
     R.expect("code location `pipelines`", "LOADED", d.location_status())
-
-
-def step2_all_assets(d: Dagster) -> float:
-    R.section("2. all_assets_job: every daily asset")
-    started = time.time()
-    run_id = d.launch("all_assets_job")
-    run = d.wait(run_id)
-    if not R.expect(f"run {run_id[:8]} finished", "SUCCESS", run["status"]):
-        print(d.failure(run_id))
-    pods = kube.kubectl("-n", "vetinari", "get", "pods", "-l", f"dagster/run-id={run_id}",
-                        "-o", "jsonpath={range .items[*]}{.spec.serviceAccountName}{\" \"}{end}", check=False).stdout.split()
-    R.expect("run pod in data, as service account dagster-run", ["dagster-run"], sorted(set(pods)) or pods)
-    return started
-
-
-def step3_results(started: float) -> None:
-    R.section("3. Results, checked from outside Dagster (as jaco)")
-    conn, _ = sandbox_conn()
-    with conn:
-        def one(sql):
-            return conn.execute(sql).fetchone()
-        n, countries = one("SELECT count(*), count(DISTINCT country) FROM curated.bread_outlets")
-        R.true("curated.bread_outlets (from the warehouse)", n > 0, f"{n} rows, {countries} countries")
-        owners = one("SELECT string_agg(DISTINCT tableowner, ',') FROM pg_tables WHERE schemaname = 'curated' "
-                     "AND tablename IN ('bread_outlets')")[0]
-        R.expect("curated tables owned by the pipelines role", "pipelines", owners)
-        try:
-            conn.execute("INSERT INTO curated.bread_outlets (country) VALUES ('XX')")
-            R.bad("jaco writing to curated should be denied")
-        except psycopg.errors.InsufficientPrivilege:
-            R.ok("jaco can read curated but not write it")
-            conn.rollback()
-    mlflow_artifacts()
+    assets = sorted(d.assets())
+    R.ok(f"the team's assets: {', '.join(assets) or 'none yet'}")
 
 
 def mlflow_artifacts() -> None:
@@ -135,8 +120,8 @@ def mlflow_artifacts() -> None:
            ", ".join(ls.split())[:80])
 
 
-def step3_no_writes() -> None:
-    R.section("3. Curated, checked from outside Dagster (as jaco)")
+def step2_no_writes() -> None:
+    R.section("2. Curated, checked from outside Dagster (as jaco)")
     conn, _ = sandbox_conn()
     with conn:
         try:
@@ -153,13 +138,7 @@ def main() -> int:
     if d is None:
         return 1
     step1_ui(d)
-    if "warehouse" in fixture.registered():
-        started = step2_all_assets(d)
-        R.run("results", lambda: step3_results(started))
-    else:
-        R.section("2. all_assets_job")
-        R.ok("skipped: every daily asset reads the warehouse source, which isn't registered")
-        R.run("results", step3_no_writes)
+    R.run("curated", step2_no_writes)
     print()
     print("MILESTONE 6: all checks passed" if R.failed == 0 else f"MILESTONE 6: {R.failed} checks FAILED")
     return 1 if R.failed else 0

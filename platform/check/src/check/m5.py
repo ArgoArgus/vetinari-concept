@@ -2,9 +2,8 @@
 
 1. jaco signs in to JupyterHub through Keycloak; a fresh server starts and its
    postStart hook exchanges the Keycloak token for an OpenBao token; the
-   example marimo notebook runs in that server (warehouse read, MLflow run, LLM
-   chat, sandbox and team tables, GeoParquet in user-jaco; only
-   when the warehouse source is registered). Each
+   example marimo notebook runs in that server (generated data, MLflow run,
+   LLM chat, sandbox and team tables, GeoParquet in user-jaco). Each
    result is then checked from outside the notebook, and the things jaco must
    not be able to do are tried.
 2. jaco and second sign in to CloudBeaver through oauth2-proxy and query the
@@ -24,7 +23,7 @@ import time
 
 import psycopg
 
-from . import fixture, identity, kube, parquet, web
+from . import identity, kube, parquet, web
 from .report import Report
 
 USER, OTHER, PASSWORD = "jaco", "second", "demo"   # demo-only password
@@ -135,12 +134,12 @@ def walkthrough(pod: str) -> None:
             return c.execute(
                 "SELECT schemaname || '.' || tablename, tableowner, "
                 "(xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM ' || schemaname || '.' || tablename, false, true, '')))[1]::text::int "
-                "FROM pg_tables WHERE (schemaname, tablename) IN (('jaco', 'outlets_by_province'), ('team', 'outlets_by_country')) "
+                "FROM pg_tables WHERE (schemaname, tablename) IN (('jaco', 'walkthrough_stations'), ('team', 'walkthrough_by_region')) "
                 "ORDER BY 1").fetchall()
     rows = R.run("sandbox tables", tables) or []
-    R.expect("table in jaco's schema, owned by jaco", ("jaco.outlets_by_province", "jaco"),
+    R.expect("table in jaco's schema, owned by jaco", ("jaco.walkthrough_stations", "jaco"),
              next(((t, o) for t, o, n in rows if t.startswith("jaco.") and n > 0), None))
-    R.expect("table in the team schema, owned by team_writer", ("team.outlets_by_country", "team_writer"),
+    R.expect("table in the team schema, owned by team_writer", ("team.walkthrough_by_region", "team_writer"),
              next(((t, o) for t, o, n in rows if t.startswith("team.") and n > 0), None))
 
     def geoparquet():
@@ -149,13 +148,13 @@ def walkthrough(pod: str) -> None:
             subprocess.run(["curl", "-sSf", "--cacert", str(web.CA), *web.curl_resolve(f"s3.{web.DOMAIN}"),
                             "--aws-sigv4", "aws:amz:us-east-1:s3",
                             "--user", f"{keys['access_key_id']}:{keys['secret_access_key']}",
-                            "-o", f.name, web.url("s3", f"/user-{USER}/outlets.parquet")], check=True)
+                            "-o", f.name, web.url("s3", f"/user-{USER}/walkthrough_stations.parquet")], check=True)
             geo = parquet.geo_metadata(open(f.name, "rb").read())
             column = geo["columns"][geo["primary_column"]]
             return geo["primary_column"], column["encoding"], column.get("geometry_types"), column.get("bbox")
     gp = R.run("GeoParquet in user-jaco", geoparquet)
     if gp:
-        R.true("s3://user-jaco/outlets.parquet is GeoParquet", gp[0] == "geometry" and gp[1] == "WKB",
+        R.true("s3://user-jaco/walkthrough_stations.parquet is GeoParquet", gp[0] == "geometry" and gp[1] == "WKB",
                f"primary column {gp[0]!r}, {gp[1]}, {gp[2]}, bbox {gp[3]}")
 
     def mlflow_run():
@@ -171,8 +170,8 @@ def walkthrough(pod: str) -> None:
         return latest["start_time"] / 1000 >= started - 5, metrics
     mr = R.run("MLflow run (through oauth2-proxy)", mlflow_run)
     if mr:
-        R.true("MLflow has the walkthrough run, logged just now", mr[0] and mr[1].get("outlets", 0) > 0,
-               f"outlets={mr[1].get('outlets', 0):.0f}, provinces={mr[1].get('provinces', 0):.0f}")
+        R.true("MLflow has the walkthrough run, logged just now", mr[0] and mr[1].get("passengers", 0) > 0,
+               f"passengers={mr[1].get('passengers', 0):.0f}, regions={mr[1].get('regions', 0):.0f}")
 
 
 def step1_notebook() -> None:
@@ -204,10 +203,7 @@ def step1_notebook() -> None:
     R.true("marimo opens inside the server (marimo-jupyter-extension)",
            marimo.status_code == 200 and "marimo" in marimo.text.lower(), f"HTTP {marimo.status_code}")
 
-    if "warehouse" in fixture.registered():
-        walkthrough(pod)
-    else:
-        R.ok("walkthrough.py: skipped (it reads the warehouse source, which isn't registered)")
+    walkthrough(pod)
 
     R.section("   ...and what jaco's notebook must not do")
     res = kube.exec_python("vetinari", pod, IN_POD_CHECKS, timeout=180)
@@ -291,7 +287,7 @@ def step2_cloudbeaver() -> None:
                    f"current_user={rows[0][0]}, team usage={rows[0][1]}")
         if user == OTHER:
             try:
-                cb_sql(q, f"SELECT * FROM {USER}.outlets_by_province")
+                cb_sql(q, f"SELECT * FROM {USER}.walkthrough_stations")
                 R.bad(f"{user}: reading jaco's schema should be denied")
             except RuntimeError as e:
                 R.true(f"{user}: reading jaco's schema is denied", "permission denied" in str(e),

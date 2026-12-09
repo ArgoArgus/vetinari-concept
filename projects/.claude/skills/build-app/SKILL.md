@@ -6,7 +6,7 @@ description: Build a marimo app for the Data Playground (an interactive page in 
 # Building an app
 
 An app is one marimo notebook in `apps/<name>.py`. Once merged it is in the
-gallery at https://apps.playground.localhost within ~15 seconds, run by the
+gallery at https://apps.<domain> within ~15 seconds, run by the
 app server as its own identity, which reads the registered sources and
 stores, `curated` and `team`, and writes nothing. It never sees the person's
 own schema or bucket: what works in their notebook can fail in the gallery,
@@ -24,25 +24,24 @@ open in marimo.)
 0. **Start from an up-to-date clone**: `from playground_helpers import update_projects; update_projects()`.
 
 1. **Pin down the ask** in one or two questions at most (skip what they said):
-   who uses it and what they decide with it, the controls (country, date
+   who uses it and what they decide with it, the controls (a region, a date
    range, a search...), and the views (figures, charts, a map, a table).
 
 2. **Find the data** with `execute_code`:
    ```python
    from playground_helpers import describe
    describe()                         # every source, store and sandbox schema
-   describe("warehouse.<table>")      # columns, keys, sample rows, and the team's notes
+   describe("<source>.<table>")       # columns, keys, sample rows, and the team's notes
    describe("curated")                # tables pipelines already prepared
    ```
    Read the notes (`catalog/<name>.md`) printed with them. Time the queries
    the app will run with real filter values: each interaction should answer in
-   a second or two. Slower (country-wide aggregates, many days of motion data)
+   a second or two. Slower (aggregates over everything, many days of a store's files)
    belongs in a pipeline asset first: build it with the build-pipeline skill,
    then read its table from `curated`.
 
-3. **Write the app.** Scaffold it, or copy the closest app in `apps/`
-   (`bread_outlets.py`: a chart and filters; `rugby_bars.py`: a map;
-   `widgets_in_an_app.py`: the team's widgets inside an app):
+3. **Write the app.** Scaffold it (or start from the closest app in `apps/`,
+   once there are some):
    ```python
    import pathlib, subprocess
    subprocess.run(["copier", "copy", "--defaults", "-d", "app_name=<name>", "-d", "title=<Title>",
@@ -54,7 +53,7 @@ open in marimo.)
    (`mo.ui.dropdown`, `mo.ui.date_range`, `mo.ui.text`) and the cells that
    use `.value` re-run when they change. Reading data:
    - `curated` and `team`: `psycopg.connect(sandbox_url())`;
-   - a source: `psycopg.connect(source_creds("warehouse").dsn)`;
+   - a source: `psycopg.connect(source_creds("<source>").dsn)`;
    - a store: `s3_setup(con, store="<store>")` in DuckDB.
    Charts: Altair; cast int64 counts to float (they reach the browser as
    BigInt, which Vega can't plot), convert dates with `pd.to_datetime`, and
@@ -80,7 +79,7 @@ open in marimo.)
    deliver(["apps/<name>.py"], "<title>", "<who it is for, what it shows, from which data; check() ok>")
    ```
    Give the person the link. Merge only when they say so; the app then shows
-   in the gallery at https://apps.playground.localhost.
+   in the gallery at https://apps.<domain>.
 
 ## Don'ts
 

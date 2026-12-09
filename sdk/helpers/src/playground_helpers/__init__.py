@@ -5,7 +5,7 @@ detected from the environment (see `mode()`):
 
     from playground_helpers import source_creds, sandbox_url, s3_setup, llm_chat
 
-    outlets = pd.read_sql("SELECT * FROM warehouse.locations LIMIT 10", source_creds("warehouse").url)
+    stations = pd.read_sql("SELECT * FROM public.stations LIMIT 10", source_creds("transit").url)
     con = s3_setup(duckdb.connect())
     s3_setup(con, store="partner")          # a registered outside bucket
     llm_chat("Classify this comment: ...", max_tokens=16)

@@ -15,11 +15,9 @@ Demo users (passwords are **demo-only**): `jaco` / `demo` (admin, in
 - Sign in once as jaco at <https://hub.playground.localhost> and start the
   server, so it is warm (the first start takes a minute or two).
 - Have a second browser profile (or a private window) for second.
-- The playground ships no sample data: register the real sources once
-  (office network): `task ctl -- add-source warehouse ...`,
-  `task ctl -- add-store motion ...`, `task ctl -- add-tiles martin ...`
-  (README, "Outside databases and buckets"), then materialise
-  `all_assets_job` in Dagster so `curated` has data.
+- The playground starts clean: no sources, data, pipelines, apps or
+  widgets. Steps 1 to 6 need none; step 7 registers a real source (README,
+  "Outside databases and buckets"), which steps 7 and 8 build on.
 
 ## Walkthrough (about 18 minutes)
 
@@ -39,15 +37,15 @@ credential comes from OpenBao on demand and is scoped to the person.
    with `examples/` and `projects/`.
 2. Right-click `examples/walkthrough.py` → **Edit with marimo**, and run
    it. Walk through the cells:
-   - `source_creds("warehouse")` reads the warehouse (outlets per country,
-     province and type) with its read-only login, which OpenBao hands to the
-     notebook: nobody types or stores the password, and writes are refused.
+   - it lists the registered sources and stores (none yet: step 7 adds
+     one) and makes up its own data, stations with daily passenger counts,
+     so it runs on a clean install;
    - an MLflow run is logged (experiment `walkthrough-jaco`);
    - `llm_chat(...)` asks Claude (or the stub) through MLflow's gateway. The
      notebook never sees the Anthropic key; `llm_endpoints()` lists what the
      gateway offers;
    - a table goes to jaco's own schema and one to the shared `team` schema;
-   - a GeoParquet file of outlet locations goes to jaco's bucket `user-jaco`.
+   - a GeoParquet file of the stations goes to jaco's bucket `user-jaco`.
 
    marimo's own AI works too, with no key: the chat panel, and "Generate with
    AI" or "Edit with AI" on a cell, go to Claude through the same gateway.
@@ -93,45 +91,38 @@ it, with the identity they already signed in with.
    step 2 (once per CloudBeaver session; see "Differences from production").
 4. Run, for example:
    ```sql
-   SELECT current_user, * FROM team.outlets_by_country;
-   SELECT * FROM jaco.outlets_by_province LIMIT 10;
+   SELECT current_user, * FROM team.walkthrough_by_region;
+   SELECT * FROM jaco.walkthrough_stations LIMIT 10;
    ```
    As second, the second query fails with `permission denied for schema
    jaco`: personal schemas are private, `team` is shared.
 
-### 4. Pipelines and MLflow (2 min)
+### 4. Pipelines and MLflow (1 min)
 
-What to show: the team's curated data is produced by scheduled, observable
-pipelines, including one that uses the LLM, and every run is recorded.
+What to show: the team's curated data will come from observable pipelines,
+and every run is recorded.
 
 1. Open <https://dagster.playground.localhost> (Keycloak sign-in, no second
-   password). Show the asset graph: warehouse → `bread_outlets`, the
-   entitlements and tenant data, and the rugby group (warehouse and the
-   motion store → bar activity per match → uplift, and the LLM's
-   `rugby_sentiment`).
-2. Launch `all_assets_job` (Jobs → all_assets_job → Launch run). It runs in
-   its own pod as the `pipelines` identity, the only one allowed to write
-   `curated`. The rugby assets are partitioned per match and run on demand
-   (Assets → group rugby → Materialize).
-3. Open <https://mlflow.playground.localhost>: `rugby_sentiment` logs its
-   prompt, model and token counts per run; `walkthrough-jaco` has the
+   password). The `pipelines` code location is loaded and has no assets yet:
+   the platform starts clean, and the team adds assets through pull requests
+   (step 6). Each run gets its own pod as the `pipelines` identity, the only
+   one allowed to write `curated`.
+2. Open <https://mlflow.playground.localhost>: `walkthrough-jaco` has the
    notebook's run.
 
-### 5. Open an app (1 min, `https://apps.playground.localhost`)
+### 5. The app server (1 min, `https://apps.playground.localhost`)
 
 What to show: an app built in a notebook becomes a page anyone in the
 playground can open, without giving them database or bucket access.
 
 1. Open `https://apps.playground.localhost` (as second, for example). The
-   gallery lists every app in `apps/` of the projects repository; open
-   **Bread outlets** (from `curated.bread_outlets`): pick a country and the
-   charts follow it. **Rugby and bars** shows the uplift around matches and
-   the LLM's sentiment, with a map on a Mapbox basemap.
-3. The app reads as the app server's own read-only identity, not the
+   gallery lists every app in `apps/` of the projects repository: none yet
+   (step 6 adds one).
+2. The app reads as the app server's own read-only identity, not the
    viewer's: the registered sources and stores (live data, read-only), and
    `curated` and `team`. So an app can be shared internally on live data
    without a pipeline first.
-4. Apps can't see personal data: an app that reads `jaco.outlets_by_province` or
+3. Apps can't see personal data: an app that reads `jaco.walkthrough_stations` or
    lists `s3://user-jaco` fails. Viewers see only "An internal error
    occurred" with an id; the cause (`permission denied for schema jaco`) is
    in the app server's log (`kubectl -n vetinari logs deploy/marimo-apps`). An
@@ -148,7 +139,8 @@ reviewed. Nobody deploys by hand and nobody needs cluster access.
    cd ~/projects && git switch -c second/region-app
    copier copy /opt/playground/templates/marimo-app .
    ```
-   Answer `region_app` and accept the defaults. Right-click
+   Answer `region_app` and `team.walkthrough_by_region` for the table (jaco
+   wrote it in step 1). Right-click
    `apps/region_app.py` → **Edit with marimo** to show it works against
    `curated`. Then, in any notebook cell,
    `from playground_helpers import run_as_app; run_as_app("~/projects/apps/region_app.py")`
@@ -185,7 +177,7 @@ open the marimo editor in JupyterLab as jaco.
 
 1. In a terminal, add your real database and bucket:
    ```bash
-   task ctl -- add-source warehouse --host <host> --database <db> --user <read-only user>
+   task ctl -- add-source <name> --host <host> --database <db> --user <read-only user>
    task ctl -- add-store partner --bucket <bucket> --region <region> --access-key-id <key id>
    ```
    Type the password or secret key at the prompt. Point out what the command
@@ -194,11 +186,11 @@ open the marimo editor in JupyterLab as jaco.
    rule now lets notebooks, pipelines, apps and widgets reach that address, and
    the bucket's hosts were added to the egress proxy's allow-list.
 2. In `../playground-projects`, start `claude` and ask, for example:
-   "Explore the warehouse source and the partner bucket, then build a
+   "Explore the <name> source and the partner bucket, then build a
    pipeline asset that joins them into curated, and a marimo app on top of
    it. Test both, then open a pull request."
 3. Narrate what it does: it uses the Jupyter MCP server to run code in
-   jaco's kernel (`list_sources()`, `source_creds("warehouse")`,
+   jaco's kernel (`list_sources()`, `source_creds("<name>")`,
    `s3_setup(con, store="partner")`), so it works with jaco's access and no
    passwords; it writes the asset and app into jaco's clone, tests them, and
    pushes a branch.
@@ -215,50 +207,29 @@ What to show: anyone can turn data into a small, styled view that other
 products embed with one tag, and the data team stays in control of what is
 shown and where.
 
-1. Open the gallery (signed in). Point out the cards: each is a Python
-   function in `widgets/`, reading a source (the warehouse, the motion
-   store, Martin's tiles) or curated data. Open **outlet-profile**, search an
-   outlet by name, flip the theme and the host style, and show the snippets
-   for ../frontend (Razor) and ../mapping-demo (React).
-2. Open https://embed-demo.playground.localhost in another tab: another
-   team's app, nobody signed in; start on **How it fits together**, then the
-   demos in the sidebar. The widgets render in its look (switch the style and
-   Dark in the top bar); it works because the page's origin has an embed key,
-   and the same key from any other site is refused. On **Areas**, click
-   Gauteng, then Johannesburg (the map drills down to wards), or draw an area:
-   the product breakdown follows, and clicking a category bar drives the
-   second one. Open "How this page is wired": three elements and two `follow`
-   attributes, no script. Then open its **React** page: the
-   outlets map draws Martin's vector tiles (`locations_heatmap_tile`, then one
-   dot per outlet from `locations_tile` when you zoom in) straight from
-   the tile server in the browser; click an outlet and its
-   profile (warehouse) and foot traffic (motion) appear beside it.
-3. In `../playground-projects`, ask Claude Code: "Build a widget for a rugby
-   bar by location id: how much busier it is on Springbok match days, with
-   the LLM's take." The `build-widget` skill explores the curated rugby
-   tables in jaco's kernel, writes and tests the widget with `run()`, and
-   opens a pull request with a preview link.
-4. Open the preview link (the gallery renders the branch), merge, and the
-   widget is in the gallery and embeddable within ~20 seconds.
-5. Why it matters: the same governed path as apps and pipelines (pull
+1. In `../playground-projects`, ask Claude Code for a widget on the source
+   from step 7, e.g. "Build a widget that shows one <thing> by its id: its
+   key figures and a chart." The `build-widget` skill explores the source
+   in jaco's kernel, writes and tests the widget with `check()`, and opens a
+   pull request with a preview link.
+2. Open the preview link (the gallery renders the branch), merge, and the
+   widget is in the gallery and embeddable within ~20 seconds. In the
+   gallery, try its parameters, flip the theme and the host style, and show
+   the snippets for HTML, React and Razor.
+3. Open the integration docs (`/static/integration.html`, public): what a
+   developer of another app reads. An embed key per origin
+   (`task ctl -- add-embed <app> --origin <https://app> --widget <name> --unscoped`),
+   one script tag, one element; the same key from any other site is refused.
+4. Why it matters: the same governed path as apps and pipelines (pull
    requests, read-only identities), but the result lands inside other
    products instead of in the playground.
-6. Tenants (1 min): the embed demo is signed in as a tenant (top bar,
-   remembered across pages): Outlets, Areas and React show only that
-   tenant's outlets, fields and areas; React's bread section is the one
-   internal tool, on an unscoped key per element (every embed key is `--tenant` or `--unscoped`, never by
-   default). Open **Tenants**. The page's backend
-   signs in as a tenant (an M360 SIT subscription, or Demo Brewing, which we
-   define in `pipelines/pipelines/tenants/demo-brewing.yaml`) and hands the
-   page a 10-minute token; switch tenant and the map's country, the outlet's
-   survey fields and photos, and the accounts change. Press the three "Try to
-   leak" buttons: another country's outlet answers "not found", a tile asked
-   for Kenya comes back empty, Martin's raw table is refused. Then **Report**:
-   Demo Brewing's accounts in a page with no backend and an issued token
-   (`task ctl -- tenant-tokens`, `revoke-token` stops it). Internally, the
-   gallery's **Tenants** page lists every tenant (M360 SIT and ours) with its
-   grants and state, previews a widget as any of them, and edits our own
-   tenants through a Gitea pull request.
+5. Tenants (customers seeing their own data), to explain rather than show on
+   a clean install: the contract is three tables in `entitlements`, empty
+   until a pipeline asset fills them from wherever subscriptions are kept;
+   the team declares what its grants mean in `widgets/scopes.py`
+   (`widgets/README.md` in the projects repository); a tenant embed needs a
+   token from the app's backend on every call. `task check` proves it on two
+   fixture tenants.
 
 ### 9. Close: `task check`
 
@@ -427,8 +398,8 @@ opened and merged by second.
   every caller, and nobody authenticates to it inside the cluster. So:
   - *Attribution:* Anthropic's usage console sees one key. The gateway
     tracks usage per endpoint in its own database; who spent what is only
-    knowable from the callers' own MLflow runs (`rugby_sentiment` logs
-    prompt, model and token counts) or from gateway access logs by pod IP.
+    knowable from the callers' own MLflow runs (if they log prompt, model
+    and token counts) or from gateway access logs by pod IP.
   - *In production:* turn on the gateway's authentication so callers are
     identified, set per-user and per-endpoint budget policies (it supports
     both), and send per-caller usage to the cost dashboards.
@@ -527,15 +498,13 @@ opened and merged by second.
   script outside a browser can send any Origin header, so whatever a widget
   shows is effectively public to anyone who can reach the widget host. In
   production a consuming app would exchange its user's token server-side
-  (as ../frontend already does for map tiles with `/map/tile-token`), the
+  (as tenant embeds already do, with tenant tokens from the app's backend), the
   widget server would authorise per user and tenant (row-level), and pages
   would pin `embed.js` with Subresource Integrity under a CSP.
-- **Outlet photos are public links.** `outlet-photos` shows the survey's
-  photo URLs, and the viewer's browser loads them straight from blob
-  storage, which serves them to anyone with the URL (no token). The widget
-  adds no exposure the URLs don't already have, but it does hand them to
-  every page with an embed key. Production would serve them through
-  short-lived signed URLs (SAS) minted per viewer.
+- **Photos are public links.** A widget that shows images (`Carousel`) hands
+  their URLs to every page with an embed key, and the viewer's browser loads
+  them from wherever they are. Production would serve private images through
+  short-lived signed URLs minted per viewer.
 - **Previews run unmerged code** as the widget identity, for signed-in
   playground users only. That is no more than those users can read in a
   notebook, but production would run previews in a separate deployment.
@@ -543,31 +512,35 @@ opened and merged by second.
   of worker processes that are killed and replaced on a timeout; all widgets
   share one pod's memory (limit 1.5 GiB).
 - **Results are cached in memory** per widget and parameters for the widget's
-  `cache` seconds (motion for six hours), so a page can show data that old;
+  `cache` seconds, so a page can show data that old;
   one replica, so a restart empties the cache.
 - **Dev OpenBao forgets**: embed keys are mirrored in the ConfigMap
   `vetinari/widget-embeds` and restored by `playgroundctl sync-embeds` at
-  bring-up. The embed demo's key is fixed (demo-only).
-- **Vector tiles come straight from Martin to the browser** on plain embeds,
-  without authentication, so they show wherever a browser can reach the tile
-  server (here: the office network). Tenant embeds go through the widget
-  server's tile gateway instead, which forces the tenant's country and
-  provinces; but Martin itself (raw table sources such as
-  `customer_locations` included) stays reachable to anyone on the network,
-  so the gateway only protects once direct access to Martin is closed.
+  bring-up.
+- **Vector tiles come straight from the tile server to the browser** on plain
+  embeds, without authentication, so they show wherever a browser can reach
+  the tile server. Tenant embeds go through the widget server's tile gateway
+  instead, which applies the source's `tile_scope` (sources without one
+  aren't served to tenants); but the tile server itself stays reachable to
+  anyone on its network, so the gateway only protects once direct access to
+  it is closed.
 
 ### Tenants and entitlements (proof of concept)
 
-- **Entitlements are a daily snapshot** of M360 SIT (subscriptions, location
-  types, detail fields) and the tenant files, made by the `entitlements`
-  pipeline; a subscription that ends or changes takes effect after the next
-  run (and within a minute after it in the widget server). Tokens bound the
-  rest: app tokens live 10 minutes; issued ones until revoked or expired.
-- **M360's defaults are a guess**: a subscription without its own detail-field
-  list gets the fields M360 marks default and viewable (2 today: outlet name
-  and type). If M360 shows all viewable fields instead, that rule changes in
-  one place (`entitlements.py`). 9 M360 fields have no warehouse column
-  (photo thumbnails, top suppliers, street view) and aren't governed.
+- **The contract is the team's data.** The platform makes
+  `entitlements.tenants`, `grants` and `governed_columns` (owned by the
+  `pipelines` role) and enforces them; what fills them, and how often, is
+  the team's pipeline asset. A change takes effect after the asset's next run
+  (and within a minute after it in the widget server, longer for a tenant
+  whose `version` doesn't change). Tokens bound the rest: app tokens live 10
+  minutes; issued ones until revoked or expired.
+- **Dimensions mean what the team declares.** `widgets/scopes.py` says how a
+  widget input maps to grants (`scope_kind`, directly or through a resolver
+  query) and what a tenant's map may ask of a tile source (`tile_scope`). A
+  wrong resolver shows a tenant the wrong things; review it like the
+  widgets. An input named `id`, `*_id` or of type uuid must be scoped for
+  `tenant=True`; other inputs (filters, dates) are the widget's own
+  responsibility.
 - **Tenant data is isolated by Postgres.** Data curated for a tenant lives in
   its own schema (`tenant_<id>`), readable only by that tenant's role and by
   people; the widget server's login holds every tenant role without
@@ -583,17 +556,16 @@ opened and merged by second.
   outside its declared inputs, or renamed a masked column in SQL, could still
   show more than the tenant's scope. Pull-request review and the checks catch
   mistakes, not malice; production would run tenant renders in an isolated
-  runner with per-tenant credentials, and give the widget server its own
-  warehouse role without the M360 schemas.
-- **Location types can't be forced on tiles**: Martin takes one
-  `outlet_type` per request, so a tenant limited to some types still sees
-  the others on its map (and the heatmap's cells below zoom 13 count every
-  type in its area). Country and provinces are forced.
-- **The demo backend** (`host.py` in the embed-demo pod) signs in as any
-  demo tenant you pick; a real backend takes the tenant from its user's
-  session. The tenant embed's server secret is in the Secret
-  `vetinari/embed-demo-host`; signing key, secret hashes and issued tokens are in
-  OpenBao and mirrored in the Secret `vetinari/widget-tenancy`.
+  runner with per-tenant credentials, and give the widget server source
+  logins scoped to what tenants may see.
+- **Tile scopes force one value per parameter.** A tenant granted several
+  values of a forced dimension must have the page pick one per request; a
+  tile server that takes lists would need its own rule.
+- **App backends** take the tenant from their user's session and call
+  `POST /api/v1/tenant-token` with their embed's server secret (in the
+  Kubernetes Secret named with `add-embed --secret-to`); signing key, secret
+  hashes and issued tokens are in OpenBao and mirrored in the Secret
+  `vetinari/widget-tenancy`.
 - **Maps** take tiles from Mapbox with the team's public token, now also from
   pages on other origins; production would use a token restricted to the
   consuming apps' URLs.
@@ -753,8 +725,7 @@ opened and merged by second.
 
 - **MLflow** uses SQLite on a PVC; artifacts go to the SeaweedFS bucket
   `mlflow-artifacts` (served through the tracking server, so clients need no
-  S3 keys). It is seeded with one example experiment
-  (`examples/churn-baseline`, three runs). Its UI is behind oauth2-proxy (so
+  S3 keys). It starts empty. Its UI is behind oauth2-proxy (so
   it needs `vetinari-workspace` up). Its
   GenAI job workers are disabled (`MLFLOW_SERVER_ENABLE_JOB_EXECUTION=false`)
   to keep its memory small.

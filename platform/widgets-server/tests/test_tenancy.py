@@ -24,16 +24,16 @@ def run(coro):
 
 
 def test_a_minted_token_verifies_for_its_embed_only(tn):
-    token, exp = run(tn.mint("demo", "playground:demo-brewing"))
+    token, exp = run(tn.mint("demo", "acme"))
     claims = run(tn.verify(token, "demo"))
-    assert claims["t"] == "playground:demo-brewing" and claims["exp"] == exp
+    assert claims["t"] == "acme" and claims["exp"] == exp
     with pytest.raises(t.TokenError) as e:
         run(tn.verify(token, "another-embed"))
     assert e.value.code == "bad_token"
 
 
 def test_forged_and_expired_tokens_are_refused(tn):
-    token, _ = run(tn.mint("demo", "playground:demo-brewing"))
+    token, _ = run(tn.mint("demo", "acme"))
     payload, sig = token.split(".")
     with pytest.raises(t.TokenError, match="isn't valid"):
         run(tn.verify(payload + "." + sig[::-1], "demo"))

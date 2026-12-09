@@ -77,7 +77,7 @@ models.pop("autocomplete_model", None)
 models["custom_models"] = [chat]
 models["displayed_models"] = [chat, model]
 # Column names in the data sources panel and the AI's get_database_tables tool. marimo loads only table
-# names for Postgres by default, so the AI guessed columns; the warehouse loads with columns in under a second.
+# names for Postgres by default, so the AI guessed columns; with columns it still loads in about a second.
 doc.setdefault("datasources", tomlkit.table())["auto_discover_columns"] = True
 p.write_text(tomlkit.dumps(doc))
 print(f"marimo AI settings: chat {chat}, cells {model}, through the gateway")
@@ -226,11 +226,11 @@ browser loads map tiles, so maps work (see Maps).
 - Maps: plotly px.scatter_map(df, lat=..., lon=..., map_style="white-bg"), then
   fig.update_layout(map_layers=[basemap().plotly_layer()]) (basemap() from playground_helpers: Mapbox, or CARTO), shown
   with mo.ui.plotly(fig). Vector tiles go on top: vector_tiles(server, source, **filters).plotly_layer(type="circle",
-  color="#007BC2") in map_layers after the basemap; tile_servers() gives each source's layers and fields (filters use
-  the fields, e.g. admin_1="Gauteng"). Tile servers: {tiles() or "none registered"}.
+  color="#0a6fae") in map_layers after the basemap; tile_servers() gives each source's layers and fields (filters use
+  the fields, e.g. region="north"). Tile servers: {tiles() or "none registered"}.
 - Apps: notebooks are interactive with mo.ui elements (dropdown, slider, table, plotly); cells rerun when an element
   changes. To publish one as an app, it goes in apps/ in ~/projects (the projects repository; served at
-  https://apps.{domain} after a merge); ~/projects/apps/rugby_bars.py is a map example.
+  https://apps.{domain} after a merge).
 - Publishing rules (apps run as the app server, not as {user}): an app reads the registered sources and stores
   (read-only, live) and the curated and team schemas and buckets, and writes nothing; never {user}'s own schema or
   bucket (it fails for viewers). Data that needs shaping first goes through a pipeline asset
@@ -248,7 +248,7 @@ browser loads map tiles, so maps work (see Maps).
 - If the notebook defines the "Playground: my data" connections (sandbox, buckets, one per source and store),
   use them, e.g. mo.sql(..., engine=sandbox).
 - Before writing SQL against a table, look up its columns with the get_database_tables tool. Search with a bare
-  table or schema name (query "locations" or "curated"), never connection.table ("warehouse.locations" matches
+  table or schema name (query "stations" or "curated"), never connection.table ("transit.stations" matches
   nothing). Never guess column names."""
 ai = doc.setdefault("ai", tomlkit.table())
 ai["rules"] = tomlkit.string(rules, multiline=True)

@@ -4,12 +4,12 @@ A dataset is registered once, in widgets/datasets.py of the projects repository 
 
     from playground_helpers.widgets import dataset
 
-    dataset("tz_poi_master", "tz_poi_master/tz_poi_master.parquet",       # under s3://curated/
-            id="poi_id", lat="lat", lon="lon",
-            properties=["outlet_type", "channel", "location_confidence", "location_spread_m"],
-            filters=["outlet_type", "channel"])
+    dataset("stations", "stations/stations.parquet",                      # under s3://curated/
+            id="station_id", lat="lat", lon="lon",
+            properties=["name", "kind", "region"],
+            filters=["kind", "region"])
 
-and a widget draws it with Map(overlays=[Tiles("curated", "tz_poi_master", ...)]). Tiles never take a path,
+and a widget draws it with Map(overlays=[Tiles("curated", "stations", ...)]). Tiles never take a path,
 a column or SQL from the request: only the registered dataset's name, its declared filters (values bound as
 parameters) and its declared properties.
 
@@ -42,9 +42,8 @@ MAX_ZOOM = 22
 MAX_VALUES = 50                   # values per filter in one tile request
 CHECK_SECONDS = 30.0              # how often to look for a new version of the parquet
 MERCATOR = 20037508.342789244
-# Tenant scope dimensions a dataset may declare: {dimension: column}. The column must hold the same values the
-# tenant's entitlements use: ISO country codes, province names (admin_1), location type names.
-TENANT_DIMENSIONS = ("countries", "admin_1", "location_types")
+# The platform's own grant dimensions, which a dataset's tenant_scope can't use (they aren't about rows).
+RESERVED_DIMENSIONS = ("widget", "dataset", "column")
 
 
 @dataclass(frozen=True)
@@ -84,6 +83,7 @@ class Dataset:
 
 
 REGISTRY: dict[str, Dataset] = {}             # what this process has registered (a notebook; tests)
+DECLARED: list = []                            # declared while discover() imports one module
 _current: ContextVar[dict | None] = ContextVar("playground_datasets", default=None)
 
 
@@ -96,13 +96,14 @@ def dataset(name: str, path: str, *, id: str, lat: str, lon: str, properties=(),
     - properties: the other columns a map may colour by, label, show in a popup or emit.
     - filters: the columns a map may filter on (a subset of id and properties).
     - low_zoom: from this zoom on, tiles carry the id and the asked-for properties; below it only the colour.
-    - tenant_scope: {"countries": column, "admin_1": column, "location_types": column} to let tenant embeds
-      show it, limited to their entitlements; without it, tenant embeds are refused."""
+    - tenant_scope: {dimension: column} to let tenant embeds show it: each tenant gets only the rows whose
+      column holds one of its granted values of that dimension (all rows for "*"; none, refused, without a
+      grant). The column must hold the values as they are granted. Without it, tenant embeds are refused."""
     if not NAME.match(name or ""):
         raise WidgetError(f"dataset name {name!r}: lowercase letters, digits and underscores")
     if not PATH.match(path or "") or ".." in path or path.startswith("/"):
         raise WidgetError(f"dataset {name}: path {path!r} must be a .parquet file under s3://curated/, "
-                          "relative (e.g. 'tz_poi_master/tz_poi_master.parquet')")
+                          "relative (e.g. 'stations/stations.parquet')")
     cols = [id, lat, lon, *properties, *filters, *(tenant_scope or {}).values()]
     bad = [c for c in cols if not COLUMN.match(str(c))]
     if bad:
@@ -112,20 +113,24 @@ def dataset(name: str, path: str, *, id: str, lat: str, lon: str, properties=(),
     loose = sorted(set(filters) - {id, *properties})
     if loose:
         raise WidgetError(f"dataset {name}: filters must be the id or properties: {', '.join(loose)}")
-    dims = sorted(set(tenant_scope or {}) - set(TENANT_DIMENSIONS))
+    dims = sorted(set(tenant_scope or {}) & set(RESERVED_DIMENSIONS))
     if dims:
-        raise WidgetError(f"dataset {name}: tenant_scope dimensions are {', '.join(TENANT_DIMENSIONS)}, not {', '.join(dims)}")
+        raise WidgetError(f"dataset {name}: tenant_scope can't use {', '.join(dims)} (the platform's own dimensions)")
+    bad_dims = [d for d in (tenant_scope or {}) if not COLUMN.match(str(d))]
+    if bad_dims:
+        raise WidgetError(f"dataset {name}: not dimension names: {', '.join(map(str, bad_dims))}")
     if not 0 <= int(low_zoom) <= MAX_ZOOM:
         raise WidgetError(f"dataset {name}: low_zoom must be 0..{MAX_ZOOM}")
     ds = Dataset(name, path, id, lat, lon, tuple(properties), tuple(filters), int(low_zoom),
                  tuple(sorted((tenant_scope or {}).items())), description)
     REGISTRY[name] = ds
+    DECLARED.append(ds)
     return ds
 
 
-def datasets_in(mod, file: str = "") -> list[Dataset]:
+def datasets_in(mod, file: str = "", declared=()) -> list[Dataset]:
     found = []
-    for obj in vars(mod).values():
+    for obj in [*vars(mod).values(), *declared]:
         if isinstance(obj, Dataset) and obj not in found:
             found.append(Dataset(**{**asdict(obj), "module": file}) if file else obj)
     return found

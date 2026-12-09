@@ -6,7 +6,7 @@ import playground_helpers as ph
 
 from .conftest import BAO
 
-WAREHOUSE = {"kind": "postgres", "host": "db.example.com", "port": "5432", "database": "dw",
+TRANSIT = {"kind": "postgres", "host": "db.example.com", "port": "5432", "database": "dw",
              "username": "reader", "password": "p@ss", "sslmode": "require"}
 PARTNER = {"kind": "s3", "endpoint": "https://s3.eu-west-1.amazonaws.com", "region": "eu-west-1",
            "bucket": "partner-data", "prefix": "exports/", "url_style": "vhost",
@@ -30,25 +30,25 @@ class Con:
 
 
 def test_registered_source(notebook, requests_mock):
-    m = kv(requests_mock, "playground/sources/warehouse", WAREHOUSE)
-    c = ph.source_creds("warehouse")
+    m = kv(requests_mock, "playground/sources/transit", TRANSIT)
+    c = ph.source_creds("transit")
     assert m.last_request.headers["X-Vault-Token"] == "user-token"
     assert (c.host, c.port, c.database, c.username) == ("db.example.com", 5432, "dw", "reader")
     assert c.url == "postgresql+psycopg://reader:p%40ss@db.example.com:5432/dw?sslmode=require"
     assert c.dsn == "postgresql://reader:p%40ss@db.example.com:5432/dw?sslmode=require"
     assert c.expires_at == 0.0
-    ph.source_creds("warehouse")
+    ph.source_creds("transit")
     assert m.call_count == 1          # cached
 
 
 def test_verify_full_uses_the_system_cas(notebook, requests_mock):
-    kv(requests_mock, "playground/sources/warehouse", {**WAREHOUSE, "sslmode": "verify-full"})
-    assert ph.source_creds("warehouse").dsn.endswith("?sslmode=verify-full&sslrootcert=system")
+    kv(requests_mock, "playground/sources/transit", {**TRANSIT, "sslmode": "verify-full"})
+    assert ph.source_creds("transit").dsn.endswith("?sslmode=verify-full&sslrootcert=system")
 
 
 def test_list_sources_lists_the_registered(notebook, requests_mock):
-    kv_list(requests_mock, "playground/sources", ["warehouse"])
-    assert ph.list_sources() == ["warehouse"]
+    kv_list(requests_mock, "playground/sources", ["transit"])
+    assert ph.list_sources() == ["transit"]
 
 
 def test_apps_cannot_list_sources(app, requests_mock):

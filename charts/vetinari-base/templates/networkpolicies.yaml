@@ -233,25 +233,7 @@ spec:
             matchLabels: {k8s-app: kube-dns}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
 ---
-# App backends call the widget server's API directly (tenant tokens, server to
-# server): the embed demo's stand-in backend (embed-demo pod, container host).
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  labels:
-    {{- include "vetinari.labels" $ | nindent 4 }}
-  name: widgets-from-app-backends
-spec:
-  podSelector:
-    matchLabels: {app.kubernetes.io/name: widgets}
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - podSelector:
-            matchLabels: {app.kubernetes.io/name: embed-demo}
-      ports: [{port: 8080, protocol: TCP}]
----
-# The widget server: in from Traefik (and the app backends above) only; out to what widgets read, which is
+# The widget server: in from Traefik only (app backends call its API through it); out to what widgets read, which is
 # wider than apps: the sandbox (curated), SeaweedFS, OpenBao, the LLM gateway,
 # Gitea (git-sync and branch previews) and the
 # egress proxy (outside stores). Outside databases come from the per-source

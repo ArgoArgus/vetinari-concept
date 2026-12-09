@@ -13,9 +13,10 @@ def test_blob_sha_is_gits():
 
 
 def test_the_platform_owns_its_guidance_and_people_own_the_rest():
-    assert all(platform_owned(p) for p in ("CLAUDE.md", "README.md", ".gitignore", ".claude/skills/build-widget/SKILL.md"))
-    assert not any(platform_owned(p) for p in ("widgets/outlet_map.py", "apps/x.py", "pipelines/pipelines/tenants/a.yaml",
-                                               "docs/CLAUDE.md"))
+    assert all(platform_owned(p) for p in ("CLAUDE.md", "README.md", ".gitignore", ".claude/skills/build-widget/SKILL.md",
+                                           "widgets/README.md"))
+    assert not any(platform_owned(p) for p in ("widgets/station_map.py", "widgets/scopes.py", "apps/x.py",
+                                               "catalog/transit.md", "docs/CLAUDE.md"))
 
 
 def test_differences_go_the_owners_way():

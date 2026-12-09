@@ -16,15 +16,14 @@ origins and only for its widgets. Keys live in OpenBao KV
 ConfigMap vetinari/widget-embeds, from which sync-embeds restores them.
 
 Every embed says what it is: --tenant (customers' pages) or --unscoped
-(internal tools only: every widget it may show answers for any id, in any
-country). There is no default, so tenant data is never shown unscoped by
+(internal tools only: every widget it may show answers for any id). There is no default, so tenant data is never shown unscoped by
 omission.
 
 --tenant makes it a tenant embed: every call then needs a tenant token and is
 scoped to that tenant (see tenancy.py). The app's backend gets tokens with the
 embed's server secret, made here: --secret-to writes it (with the key) into a
 Kubernetes Secret for that backend; it is never printed. --tenants limits which
-tenants the app may get tokens for (an id, or a provider: "m360:*").
+tenants the app may get tokens for (an id, or every id with a prefix: "billing:*").
 """
 
 from __future__ import annotations
@@ -77,7 +76,7 @@ def save_mirror(embeds: dict) -> None:
 
 
 def snippet(entry: dict) -> str:
-    widget = entry["widgets"][0] if entry["widgets"] != ["*"] else "outlet-profile"
+    widget = entry["widgets"][0] if entry["widgets"] != ["*"] else "<widget-name>"
     return (f'<script type="module" src="https://widgets.{b.DOMAIN}/embed.js?key={entry["key"]}"></script>\n'
             f'<pg-widget name="{widget}" ...params as attributes...></pg-widget>')
 
@@ -230,7 +229,7 @@ def cmd_embeds(_: argparse.Namespace) -> None:
     for name, e in sorted(reg.items()):
         missing = "" if b.kv_get(f"{KV}/{name}") else "   (missing in OpenBao: run sync-embeds)"
         tenant = (f"  tenant embed ({', '.join(e.get('tenants') or ['*'])})" if e.get("tenant")
-                  else "  UNSCOPED (internal: any id, any country)")
+                  else "  UNSCOPED (internal: any id)")
         say(f"{name}: {e['key']}  origins {', '.join(e['origins'])}  widgets {', '.join(e['widgets'])}{tenant}{missing}")
 
 

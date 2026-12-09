@@ -17,10 +17,10 @@ from typing import Any, Callable
 
 from ._blocks import blocks_json, frame, plain
 from . import _datasets
-from ._errors import ParamError, WidgetDataTooLarge, WidgetError
+from ._errors import ParamError, WidgetDataTooLarge
 from ._params import Param, coerce_params
-from ._scope import (NotForTenants, Scope, admin_1_in_scope, boundaries_in_scope, check_output, check_params,
-                     locations_in_scope)
+from . import _scope
+from ._scope import NotForTenants, Scope, check_output, check_params, in_scope
 from ._scope import _reset as _reset_scope
 from ._scope import _set as _set_scope
 from ._scope import describe as describe_scope
@@ -29,16 +29,14 @@ NAME = re.compile(r"^[a-z][a-z0-9-]{1,62}$")
 
 # How widgets are classified (the gallery groups and filters by these; the API
 # returns them so a consuming app can build its own catalogue).
-# Category: what business subject a widget is about. A curated list, in gallery
-# order; a widget may name another, which the gallery shows last and flags.
-CATEGORIES = {
-    "Outlets": "One outlet or many: where they are, what the field survey found, how busy they get.",
-    "Areas & markets": "Areas you pick or draw, and what the outlets in them sell.",
-}
+# Category: what subject a widget is about. The team's own list, in gallery
+# order (empty here: add yours as the widgets grow); a widget may name any
+# category, and the gallery shows those not in the list last.
+CATEGORIES: dict[str, str] = {}
 # Kind: the widget's role when widgets are composed on a page.
 KINDS = {
-    "picker": "You select something in it (a place, an outlet, an area); other widgets can follow it.",
-    "detail": "About one thing, given its id (an outlet, an area).",
+    "picker": "You select something in it (a place, an item, an area); other widgets can follow it.",
+    "detail": "About one thing, given its id.",
     "summary": "Figures and charts for a set of things or an area.",
 }
 TAG = re.compile(r"^[a-z0-9][a-z0-9-]{0,30}$")
@@ -76,6 +74,7 @@ class WidgetSpec:
     emits: tuple[str, ...] = ()
     tenant: bool = False
     datasets: dict = field(default_factory=dict, repr=False, compare=False)   # the revision's dataset(...)s
+    scope_kinds: dict = field(default_factory=dict, repr=False, compare=False)   # the revision's scope_kind(...)s
 
     def describe(self) -> dict:
         return {"name": self.name, "title": self.title, "description": self.description,
@@ -107,7 +106,10 @@ def widget(title: str, params: dict[str, Param] | None = None, *, description: s
 
     `tenant=True`: the widget may be shown to tenants (customers), scoped to
     what each is entitled to. Every id it takes must then be a scoped Param
-    (Param("uuid", scope="location")); see _scope.py for what is checked.
+    (Param(str, scope="station"), with the kind declared by scope_kind());
+    an id is a "uuid" param, or one named id or *_id (other inputs, such as a
+    filter value, stay unscoped: their lookups need tenant_lookup=True).
+    See _scope.py for what is checked.
     """
     params = dict(params or {})
 
@@ -145,10 +147,11 @@ def widget(title: str, params: dict[str, Param] | None = None, *, description: s
         if bad_emits:
             raise ValueError(f"widget {wname}: emits names parameters, not {bad_emits}")
         if tenant:
-            unscoped = [n for n, p in params.items() if p.type == "uuid" and not p.scope]
+            unscoped = [n for n, p in params.items() if _picks_data(n, p) and not p.scope]
             if unscoped:
                 raise ValueError(f"widget {wname}: tenant=True needs every id to be scoped; add scope= to "
-                                 f"{', '.join(unscoped)} (e.g. Param('uuid', scope='location'))")
+                                 f"{', '.join(unscoped)} (e.g. Param(str, scope='station'), declared with scope_kind() "
+                                 "in widgets/scopes.py)")
         doc = inspect.getdoc(fn) or ""
         fn.__widget__ = WidgetSpec(wname, fn, title, description if description is not None else doc,
                                    params, int(cache), int(timeout), int(columns), tuple(requires),
@@ -275,16 +278,8 @@ def lookup(spec: WidgetSpec, param: str, q: str = "", limit: int = 20, scope: Sc
         value = plain(r[0])
         out.append({"value": value, "label": plain(r[1]) if len(r) > 1 else value})
     if scope is not None and p.scope:
-        values = [o["value"] for o in out]
-        if p.scope == "location":
-            ok = locations_in_scope(scope, values)
-        elif p.scope == "boundary":
-            ok = boundaries_in_scope(scope, values)
-        elif p.scope == "admin_1":
-            ok = {v for v in values if admin_1_in_scope(scope, str(v))}
-        else:
-            ok = {v for v in values if scope.allows_country(str(v))}
-        out = [o for o in out if str(o["value"]) in {str(v) for v in ok}]
+        ok = in_scope(scope, p.scope, [o["value"] for o in out], spec.scope_kinds)
+        out = [o for o in out if str(o["value"]) in ok]
     elif scope is not None and not p.tenant_lookup:
         out = []          # an unscoped lookup could list anything: tenants get none (unless it says it keeps to scope())
     return out[:limit]
@@ -297,6 +292,8 @@ class Discovery:
     widgets: dict[str, WidgetSpec]
     problems: list[dict]
     datasets: dict = field(default_factory=dict)      # name -> Dataset (widgets/datasets.py)
+    scope_kinds: dict = field(default_factory=dict)   # name -> ScopeKind (widgets/scopes.py)
+    tile_scopes: dict = field(default_factory=dict)   # "server/source" -> TileScope (widgets/scopes.py)
 
 
 def load_module(path: Path, module_name: str | None = None):
@@ -325,6 +322,11 @@ def widgets_in(mod, file: str = "") -> list[WidgetSpec]:
     return found
 
 
+def _picks_data(name: str, p) -> bool:
+    """Params that select whose data is shown: what tenant=True requires to be scoped."""
+    return p.type == "uuid" or name == "id" or name.endswith("_id")
+
+
 def discover(folder: Path, prefix: str = "pgw") -> Discovery:
     """Every widget in folder/*.py (files starting with _ are skipped). A file
     that fails to import, or a duplicate name, is a problem, not a crash."""
@@ -332,9 +334,13 @@ def discover(folder: Path, prefix: str = "pgw") -> Discovery:
     widgets: dict[str, WidgetSpec] = {}
     problems: list[dict] = []
     datasets: dict = {}
+    kinds: dict = {}
+    tiles: dict = {}
     for path in sorted(folder.glob("*.py")) if folder.is_dir() else []:
         if path.name.startswith("_"):
             continue
+        _scope.DECLARED.clear()
+        _datasets.DECLARED.clear()
         try:
             mod = load_module(path, f"{prefix}_{re.sub(r'[^0-9a-zA-Z_]', '_', path.stem)}")
         except BaseException as e:   # SyntaxError, ImportError, anything at import time
@@ -347,12 +353,30 @@ def discover(folder: Path, prefix: str = "pgw") -> Discovery:
                                  f"(also in {widgets[s.name].module})"})
                 continue
             widgets[s.name] = s
-        for d in _datasets.datasets_in(mod, path.name):
+        declared = list(_scope.DECLARED)
+        for d in _datasets.datasets_in(mod, path.name, list(_datasets.DECLARED)):
             if d.name in datasets and datasets[d.name].module != d.module:
                 problems.append({"file": path.name, "error": f"duplicate dataset name {d.name!r} "
                                  f"(also in {datasets[d.name].module})"})
                 continue
             datasets[d.name] = d
+        for k in _scope.kinds_in(mod, path.name, declared):
+            if k.name in kinds and kinds[k.name].module != k.module:
+                problems.append({"file": path.name, "error": f"duplicate scope kind {k.name!r} "
+                                 f"(also in {kinds[k.name].module})"})
+                continue
+            kinds[k.name] = k
+        for t in _scope.tile_scopes_in(mod, path.name, declared):
+            if t.key in tiles and tiles[t.key].module != t.module:
+                problems.append({"file": path.name, "error": f"duplicate tile_scope {t.key!r} "
+                                 f"(also in {tiles[t.key].module})"})
+                continue
+            tiles[t.key] = t
     for s in widgets.values():
         s.datasets = datasets
-    return Discovery(widgets, problems, datasets)
+        s.scope_kinds = kinds
+        unknown = sorted({p.scope for p in s.params.values() if p.scope and p.scope not in kinds})
+        if unknown:
+            problems.append({"file": s.module, "error": f"{s.name}: scope kind {', '.join(map(repr, unknown))} isn't "
+                             "declared: add scope_kind(...) to widgets/scopes.py"})
+    return Discovery(widgets, problems, datasets, kinds, tiles)

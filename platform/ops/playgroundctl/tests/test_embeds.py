@@ -9,8 +9,8 @@ from playgroundctl import backends as b
 from playgroundctl.widgets import merged_entry
 
 KEY, NOW = "pgw_" + "a" * 24, "2026-11-23 10:00"
-OLD = {"key": KEY, "origins": ["https://app.example"], "widgets": ["outlet-map", "outlet-profile"],
-       "description": "the outlet console", "created": "2026-11-01 09:00", "tenant": True, "tenants": ["*"]}
+OLD = {"key": KEY, "origins": ["https://app.example"], "widgets": ["station-card", "station-map"],
+       "description": "the station console", "created": "2026-11-01 09:00", "tenant": True, "tenants": ["*"]}
 
 
 def args(**kw):
@@ -33,14 +33,14 @@ def test_adding_an_origin_keeps_the_others():
     e, changes = merged_entry(OLD, args(origin=["http://localhost:5173"]), KEY, NOW)
     assert e["origins"] == ["http://localhost:5173", "https://app.example"]
     assert e["widgets"] == OLD["widgets"] and e["tenant"] and e["tenants"] == ["*"]
-    assert e["description"] == "the outlet console" and e["created"] == OLD["created"]
+    assert e["description"] == "the station console" and e["created"] == OLD["created"]
     assert changes == ["+ origin http://localhost:5173"]
 
 
 def test_remove_and_add_widgets():
-    e, changes = merged_entry(OLD, args(widget=["area-select"], remove_widget=["outlet-map"]), KEY, NOW)
-    assert e["widgets"] == ["area-select", "outlet-profile"]
-    assert changes == ["+ widget area-select", "- widget outlet-map"]
+    e, changes = merged_entry(OLD, args(widget=["region-select"], remove_widget=["station-map"]), KEY, NOW)
+    assert e["widgets"] == ["region-select", "station-card"]
+    assert changes == ["+ widget region-select", "- widget station-map"]
     with pytest.raises(b.CommandError, match="leaves no origins"):
         merged_entry(OLD, args(remove_origin=["https://app.example"]), KEY, NOW)
 
@@ -56,10 +56,10 @@ def test_replace_sets_exactly_and_allows_a_kind_change():
 
 def test_every_widget_stays_every_widget_unless_replaced():
     every = {**OLD, "widgets": ["*"]}
-    e, _ = merged_entry(every, args(widget=["outlet-map"]), KEY, NOW)
+    e, _ = merged_entry(every, args(widget=["station-map"]), KEY, NOW)
     assert e["widgets"] == ["*"]
     with pytest.raises(b.CommandError, match="shows every widget"):
-        merged_entry(every, args(remove_widget=["outlet-map"]), KEY, NOW)
+        merged_entry(every, args(remove_widget=["station-map"]), KEY, NOW)
 
 
 def test_an_origin_is_only_scheme_host_and_port():

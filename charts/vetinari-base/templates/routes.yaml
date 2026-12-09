@@ -48,9 +48,6 @@ data:
         files:        {rule: "Host(`files.{{ $d }}`)", service: sftpgo}
         s3:           {rule: "Host(`s3.{{ $d }}`)", service: seaweedfs-s3}
         jupyterhub:   {rule: "Host(`hub.{{ $d }}`)", service: jupyterhub}
-        # A static site standing in for another team's app: its visitors aren't
-        # playground users.
-        embed-demo:   {rule: "Host(`embed-demo.{{ $d }}`)", service: embed-demo}
         # The widget server's public part: the web component, its assets and the
         # key-checked API. Everything else on the host is signed in (widgets).
         widgets-public:
@@ -79,7 +76,6 @@ data:
         sftpgo:         {loadBalancer: {servers: [{url: "http://sftpgo.{{ .Release.Namespace }}.svc:8080"}]}}
         seaweedfs-s3:   {loadBalancer: {servers: [{url: "http://seaweedfs-s3.{{ .Release.Namespace }}.svc:8333"}]}}
         jupyterhub:     {loadBalancer: {servers: [{url: "http://proxy-public.{{ .Release.Namespace }}.svc:80"}]}}
-        embed-demo:     {loadBalancer: {servers: [{url: "http://embed-demo.{{ .Release.Namespace }}.svc:80"}]}}
         widgets:        {loadBalancer: {servers: [{url: "http://widgets.{{ .Release.Namespace }}.svc:80"}]}}
         home:           {loadBalancer: {servers: [{url: "http://home.{{ .Release.Namespace }}.svc:80"}]}}
         cloudbeaver:    {loadBalancer: {servers: [{url: "http://cloudbeaver.{{ .Release.Namespace }}.svc:8978"}]}}

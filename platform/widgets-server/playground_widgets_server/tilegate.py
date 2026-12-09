@@ -1,21 +1,22 @@
 """The tile gateway: a tenant's map asks this server for tiles, never the tile
-server, and the tenant's entitlements decide the tile server's query
-parameters, whatever the page asks for.
+server, and the tenant's grants decide the tile server's query parameters,
+whatever the page asks for.
 
-Only Martin's function sources below are served (raw table sources such as
-`locations` or `customer_locations` never are), and only with the parameters
-Martin documents for them. Then, from the tenant's scope:
+What a tenant may ask of a tile server is declared in the projects repository,
+per source, with tile_scope(server, source, params=..., force=..., check=...)
+(playground_helpers.widgets._scope). A source without one is not served to
+tenant embeds. For one that has one:
 
-- locations (dots and heatmap): admin_0 is the tenant's country (forced when
-  it has one; with several, the page must name one of them); admin_1 likewise
-  when the tenant is limited to provinces; outlet_type, when the page sends
-  one, must be one of the tenant's location types.
-- boundaries: country forced the same way.
+- only its `params`, `force` and `check` parameters are sent; any other is refused;
+- each `force` parameter is set from the tenant's grants of its dimension: the
+  tenant's value when it has one; when it has several, the page's choice if it
+  is one of them (else refused); the page's own value when it is granted "*";
+  refused when the tenant has no grant of that dimension;
+- each `check` parameter, when the page sends it, must be a granted value.
 
-What it can't force: Martin takes one outlet_type per request, so a tenant
-limited to some location types still sees the others in a map that doesn't
-filter by type (and below z13 the heatmap's cells are counts over every type
-in the tenant's area). That is a policy decision, recorded in DEMO.md.
+What it can't force is up to the tile source: a source that takes one value per
+parameter can't be limited to several at once, and aggregate tiles (heatmaps)
+count whatever the source counts. That is for the tile_scope's author to weigh.
 """
 
 from __future__ import annotations
@@ -27,13 +28,6 @@ import httpx
 
 log = logging.getLogger("widgets.tiles")
 
-LOCATIONS = ("admin_0", "admin_1", "admin_2", "admin_3", "outlet_category", "outlet_type",
-             "outlet_consumption_type", "verification_status", "product_category", "product_sub_category", "product")
-SOURCES = {
-    "locations_tile": LOCATIONS,
-    "locations_heatmap_tile": LOCATIONS,
-    "boundaries_africa_tile": ("country", "parent_id", "admin_level", "matched_place_name"),
-}
 TILE_TTL = 300.0
 _client: httpx.AsyncClient | None = None
 
@@ -44,35 +38,29 @@ class Refused(Exception):
         self.status, self.code, self.message = status, code, message
 
 
-def _one_of(name: str, given: str | None, allowed: list[str], what: str) -> str:
-    """The value to send for a scoped parameter: the tenant's only value, or the page's if it is one of them."""
-    if len(allowed) == 1:
-        return allowed[0]
-    if given in allowed:
-        return given
-    raise Refused(403, "out_of_scope", f"{name}: choose one of the tenant's {what}")
-
-
-def scoped_query(source: str, params: dict, scope) -> dict:
-    """The query to send to the tile server for this tenant, or Refused."""
-    allowed = SOURCES.get(source)
-    if allowed is None:
-        raise Refused(404, "not_found", f"no tile source {source!r}")
-    unknown = sorted(set(params) - set(allowed))
+def scoped_query(rule, params: dict, scope) -> dict:
+    """The query to send to the tile server for this tenant under `rule` (a TileScope, or None when the
+    source has none), or Refused."""
+    if rule is None:
+        raise Refused(404, "not_found", "this tile source isn't open to tenant embeds (no tile_scope for it)")
+    force, check = dict(rule.force), dict(rule.check)
+    unknown = sorted(set(params) - set(rule.params) - set(force) - set(check))
     if unknown:
-        raise Refused(400, "param_invalid", f"{source} doesn't take {', '.join(unknown)}")
+        raise Refused(400, "param_invalid", f"{rule.source} doesn't take {', '.join(unknown)}")
     q = {k: v for k, v in params.items() if v not in (None, "")}
-    names = [scope.country_names[c] for c in scope.countries if c in scope.country_names]
-    if "*" not in scope.countries:
-        if not names:
-            raise Refused(403, "out_of_scope", "the tenant has no countries")
-        key = "country" if source == "boundaries_africa_tile" else "admin_0"
-        q[key] = _one_of(key, q.get(key), names, "countries")
-    if source != "boundaries_africa_tile":
-        if scope.admin_1:
-            q["admin_1"] = _one_of("admin_1", q.get("admin_1"), list(scope.admin_1), "provinces")
-        if q.get("outlet_type") and "*" not in scope.location_types and q["outlet_type"] not in scope.location_type_names:
-            raise Refused(403, "out_of_scope", "outlet_type: not one of the tenant's location types")
+    for param, dim in force.items():
+        values = list(scope.values(dim))
+        if "*" in values:
+            continue
+        if not values:
+            raise Refused(403, "out_of_scope", f"the tenant has no grant of {dim}")
+        if len(values) == 1:
+            q[param] = values[0]
+        elif q.get(param) not in values:
+            raise Refused(403, "out_of_scope", f"{param}: choose one of the tenant's {dim} values")
+    for param, dim in check.items():
+        if param in q and not scope.allows(dim, q[param]):
+            raise Refused(403, "out_of_scope", f"{param}: not one of the tenant's {dim} values")
     return dict(sorted(q.items()))
 
 
@@ -115,7 +103,7 @@ def for_preview(layout: dict, public_url: str, tenant: str, ref: str | None = No
         for overlay in block.get("overlays") or ():
             overlay["tiles"] = [
                 base + PREVIEW_PATH + t[len(base + GATEWAY_PATH):] + ("&" if "?" in t else "?") + "_tenant=" + quote(tenant, safe="")
-                + ("&_ref=" + quote(ref, safe="") if ref and t.startswith(base + GATEWAY_PATH + "curated/") else "")
+                + ("&_ref=" + quote(ref, safe="") if ref else "")
                 if t.startswith(base + GATEWAY_PATH) else t
                 for t in overlay.get("tiles", [])]
     return out

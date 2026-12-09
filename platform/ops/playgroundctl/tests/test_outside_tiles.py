@@ -5,7 +5,7 @@ from playgroundctl import outside
 
 def test_tile_hosts_are_the_servers_host_names():
     servers = {"internal": {"url": "https://tiles.int.example.com"},
-               "other": {"url": "https://maps.example.org:8443/martin"},
+               "other": {"url": "https://maps.example.org:8443/tiles"},
                "broken": {"url": ""}}
     assert outside.tile_hosts(servers) == {"tiles.int.example.com", "maps.example.org"}
 

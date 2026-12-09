@@ -3,6 +3,3 @@
 {{ include "vetinari.files" . }}
 ---
 {{ include "vetinari.setupJob" (dict "ctx" . "name" "gateway-config" "script" "gateway-config.sh" "args" (list .Values.llm.mode) "weight" 10 "files" true) }}
----
-# One example experiment with a few runs, so MLflow isn't empty.
-{{ include "vetinari.setupJob" (dict "ctx" . "name" "mlflow-seed" "script" "mlflow-seed.sh" "weight" 10) }}

@@ -2,13 +2,13 @@
 
     from playground_helpers import describe
     describe()                                   # every source, store and sandbox schema, at a glance
-    describe("warehouse")                        # a source: its schemas and tables, with row counts
-    describe("warehouse.warehouse")              # one schema: every table with its columns
-    describe("warehouse.locations")              # one table (schema optional when the name is unique):
+    describe("transit")                          # a source: its schemas and tables, with row counts
+    describe("transit.public")                   # one schema: every table with its columns
+    describe("transit.stations")                 # one table (schema optional when the name is unique):
                                                  #   columns, keys, indexes, a few sample rows
-    describe("curated"), describe("curated.bread_outlets")      # the sandbox schemas: curated, team, yours
-    describe("motion"), describe("motion/h3_motion_day_parts")  # a store: folders, partition keys,
-                                                                #   file columns, sample rows
+    describe("curated"), describe("curated.station_counts")    # the sandbox schemas: curated, team, yours
+    describe("lake"), describe("lake/trips")                   # a store: folders, partition keys,
+                                                               #   file columns, sample rows
 
 Structure comes from the systems themselves (catalogs, listings, file
 footers); meaning comes from the team's notes in ~/projects/catalog/<name>.md,

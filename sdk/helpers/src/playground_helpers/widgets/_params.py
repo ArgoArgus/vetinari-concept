@@ -12,7 +12,7 @@ from typing import Any, Callable
 from ._errors import ParamError
 
 UUID = "uuid"
-SCOPE_KINDS = ("location", "boundary", "admin_1", "country")
+SCOPE_KIND = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 TYPES = {int: "integer", float: "number", str: "string", bool: "boolean", dt.date: "date", UUID: "uuid"}
 _TRUE = {"1", "true", "yes", "on"}
 _FALSE = {"0", "false", "no", "off"}
@@ -22,17 +22,18 @@ _FALSE = {"0", "false", "no", "off"}
 class Param:
     """One input of a widget.
 
-    - `type`: int, float, str, bool, datetime.date or "uuid" (ids such as
-      ../frontend's location ids, checked and passed on as strings)
+    - `type`: int, float, str, bool, datetime.date or "uuid" (ids, checked
+      and passed on as strings)
     - `example`: a value that renders something; the gallery's preview and
       the checks use it. Required unless there is a default.
     - `lookup(q, limit)`: returns (value, label) rows for a searchable picker,
       as a DataFrame (first two columns) or a list of tuples.
-    - `scope`: "location", "boundary", "admin_1" or "country" when the value picks data a
-      tenant may or may not see; tenant renders check it (see _scope.py).
+    - `scope`: the scope kind of a value that picks data a tenant may or may
+      not see (a kind declared with scope_kind() in the projects repository,
+      or a dimension name); tenant renders check it (see _scope.py).
     - `tenant_lookup=True`: for an unscoped param whose lookup keeps to scope()
-      itself (e.g. the categories of a tenant's location types), so tenants get
-      its values; without it, tenants get none from an unscoped lookup.
+      itself (it reads only what the tenant's grants allow), so tenants get its
+      values; without it, tenants get none from an unscoped lookup.
     """
 
     type: Any = str
@@ -45,16 +46,15 @@ class Param:
     lookup: Callable[[str, int], Any] | None = field(default=None, repr=False)
     pattern: str | None = None
     max_length: int = 200
-    scope: str | None = None      # "location", "boundary", "admin_1" or "country": checked against the tenant (_scope.py)
-    tenant_lookup: bool = False   # the lookup keeps to scope() itself (e.g. categories of the tenant's types)
+    scope: str | None = None      # a scope kind (scope_kind()) or dimension: checked against the tenant (_scope.py)
+    tenant_lookup: bool = False   # the lookup keeps to scope() itself
 
     def __post_init__(self):
         if self.type not in TYPES:
             raise TypeError(f"Param type must be one of int, float, str, bool, date or 'uuid', not {self.type!r}")
-        if self.scope is not None and self.scope not in SCOPE_KINDS:
-            raise TypeError(f"Param scope must be one of {', '.join(SCOPE_KINDS)}, not {self.scope!r}")
-        if self.scope in ("location", "boundary") and self.type != UUID:
-            raise TypeError(f'Param(scope="{self.scope}") takes an id: Param("uuid", scope="{self.scope}")')
+        if self.scope is not None and (not SCOPE_KIND.match(str(self.scope)) or self.scope in ("widget", "dataset", "column")):
+            raise TypeError(f"Param scope names a scope kind or dimension (lowercase letters, digits, underscores; "
+                            f"not widget, dataset or column), not {self.scope!r}")
         if self.required is None:
             self.required = self.default is None
         if self.default is not None:
@@ -117,7 +117,7 @@ def _plain(value):
 def coerce_params(params: dict[str, Param], raw: dict[str, Any]) -> dict[str, Any]:
     """Check raw parameters against a widget's declaration: unknown and missing
     ones are errors, the rest are converted. Attribute spelling (location-id) is
-    accepted as well as the Python name (location_id)."""
+    accepted as well as the Python name (station_id)."""
     given = {k.replace("-", "_"): v for k, v in raw.items()}
     unknown = sorted(set(given) - set(params))
     if unknown:

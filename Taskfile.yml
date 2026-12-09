@@ -142,7 +142,7 @@ tasks:
   hosts:
     desc: Print (or with INSTALL=1, append) /etc/hosts lines for *.playground.localhost
     vars:
-      HOSTS: home auth hub sql dagster mlflow apps widgets embed-demo git files s3 bao gateway
+      HOSTS: home auth hub sql dagster mlflow apps widgets git files s3 bao gateway
     cmds:
       - |
         lines=""
@@ -179,7 +179,7 @@ tasks:
       - GIT_LOGIN_USER="{{.FOR}}" GIT_LOGIN_DIR="{{.DIR}}" uv run --quiet --project platform/check python -m check.git_setup
 
   ctl:
-    desc: "Run playgroundctl (task ctl -- add-source warehouse --host ... ; task ctl -- sources)"
+    desc: "Run playgroundctl (task ctl -- add-source <name> --host ... ; task ctl -- sources)"
     cmds:
       - uv run --quiet --project platform/ops/playgroundctl playgroundctl {{.CLI_ARGS}}
 

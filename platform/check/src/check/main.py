@@ -44,7 +44,7 @@ URLS = [   # (layer, host, path, expected status)
     (4, "apps", "/", 302),
     (5, "widgets", "/", 302),                 # gallery behind oauth2-proxy
     (5, "widgets", "/embed.js", 200),          # public
-    (5, "embed-demo", "/", 200),               # public
+    (5, "widgets", "/static/integration.html", 200),   # public: the developers' docs
 ]
 
 
@@ -192,8 +192,8 @@ with psycopg.connect(c.dsn) as conn:
         conn.execute("INSERT INTO TABLE (id, name) VALUES (0, 'x')"); out["insert"] = "allowed"
     except psycopg.errors.InsufficientPrivilege:
         out["insert"] = "denied"
-reply = llm_chat([{"role": "user", "content": "Label this outlet with one word (tavern, spaza, supermarket "
-                   "or other): 'Mama Thandi's Spaza & Tuck Shop'"}], raw=True, max_tokens=16)
+reply = llm_chat([{"role": "user", "content": "Label this place with one word (station, depot, shop "
+                   "or other): 'Riverside Bus Depot'"}], raw=True, max_tokens=16)
 out["chat_model"] = reply.get("model")
 out["chat_text"] = (reply["choices"][0]["message"]["content"] or "").strip()[:60]
 p = subprocess.run(["bao", "kv", "get", "-mount=kv", "playground/anthropic"], capture_output=True, text=True,
@@ -262,36 +262,26 @@ def check_pipeline_token() -> None:
 
 def check_dagster(bao: str) -> None:
     from .m6 import Dagster
-    R.section("6. Dagster: all_assets_job through the GraphQL API")
-    if "warehouse" not in fixture.registered():
-        # Every daily asset reads the warehouse (the platform ships no sample sources).
-        R.ok("skipped: the warehouse source isn't registered (playgroundctl add-source warehouse ...)")
-        return
+    R.section("6. Dagster: the projects code location (an asset is materialised by the workflow, 11)")
     d = Dagster()
-    run_id = d.launch("all_assets_job")
-    started = time.time()
-    run = d.wait(run_id)
-    if not R.expect(f"run {run_id[:8]}", "SUCCESS", run["status"]):
-        print(d.failure(run_id))
-        return
-    R.ok(f"finished in {time.time() - started:.0f}s")
+    R.expect("code location `pipelines`", "LOADED", d.location_status())
+    R.ok(f"the team's assets: {', '.join(sorted(d.assets())) or 'none yet'}")
     pw = identity.bao_read(bao, f"db-sandbox/static-creds/{USER}").json()["data"]["password"]
     with psycopg.connect(web.sandbox_dsn(USER), password=pw) as c:
-        n = c.execute("SELECT count(*) FROM curated.bread_outlets").fetchone()[0]
-        R.true("curated.bread_outlets has rows", n > 0, f"{n} rows")
+        try:
+            c.execute("CREATE TABLE curated.check_should_fail (i int)")
+            R.bad(f"{USER} creating a table in curated should be denied")
+        except psycopg.errors.InsufficientPrivilege:
+            R.ok(f"{USER} can't write curated (only pipelines can)")
 
 
 # --- 9. Apps ----------------------------------------------------------------------
 
 def check_apps() -> None:
-    from .m7 import Apps
-    R.section("9. The marimo app server serves bread_outlets")
-    a = Apps()
-    R.true("bread_outlets is in the gallery", "bread_outlets.py" in a.files())
-    res = a.run("bread_outlets.py")
-    errors = [e for c in res["cells"].values() for e in c["errors"]]
-    R.true("it runs without errors", bool(res["cells"]) and not errors,
-           f"{len(res['cells'])} cells" if not errors else "; ".join(errors)[:200])
+    from . import m7
+    m7.R = R
+    a = m7.Apps()
+    m7.step2_app(a)
 
 
 # --- 9b. Widgets --------------------------------------------------------------------
@@ -299,12 +289,7 @@ def check_apps() -> None:
 def check_widgets(quick: bool) -> None:
     from . import m10
     m10.R = R
-    m10.step1_gate()
-    m10.step2_renders()
-    m10.step4_pod()
-    m10.step8_gallery()
-    if not quick:
-        m10.step9_browser()
+    m10.run_all(quick, full=False)
     from . import m11
     m11.R = R
     m11.run_all()

@@ -1,12 +1,12 @@
 /*
  * <pg-widget>: Data Playground widgets in any web page.
  *
- *   <script type="module" src="https://widgets.playground.localhost/embed.js?key=pgw_..."></script>
- *   <pg-widget name="outlet-profile" location-id="019e725e-..." theme="auto"></pg-widget>
+ *   <script type="module" src="https://widgets.<domain>/embed.js?key=pgw_..."></script>
+ *   <pg-widget name="station-card" station-id="42" theme="auto"></pg-widget>
  *
  * Every attribute except the reserved ones below is a widget parameter
- * (location-id -> location_id); change one and the widget re-renders. Or pass them
- * all at once: params='{"location_id": "019e725e-..."}'.
+ * (station-id -> station_id); change one and the widget re-renders. Or pass them
+ * all at once: params='{"station_id": "42"}'.
  *
  * Reserved: name, theme (auto | light | dark | class), embed-key, api, ref,
  * params, loading (lazy), header (none), follow, data-layout. A widget with the
@@ -27,8 +27,8 @@
  *     fires a pg-widget:token event on document.
  *
  * Styling: CSS custom properties on the element or any ancestor, e.g.
- *   pg-widget { --pg-font: Manrope; --pg-primary: #007BC2; --pg-radius: 8px; }
- * See the docs at https://embed-demo.playground.localhost/docs.html.
+ *   pg-widget { --pg-font: Inter; --pg-primary: #0a6fae; --pg-radius: 8px; }
+ * See the integration docs at https://widgets.<domain>/static/integration.html.
  *
  * Events (bubbling): pg-widget:loaded, pg-widget:error, pg-widget:select, and
  * pg-widget:follow (on a follower, just before it applies a selection).
@@ -152,7 +152,7 @@ const RESERVED = new Set(["name", "theme", "embed-key", "api", "ref", "params", 
 const CSS = `
 *, *::before, *::after { box-sizing: border-box; }
 :host { display: block; position: relative; min-width: 0;
-  --_font: var(--pg-font, var(--font-family-base, Manrope, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif));
+  --_font: var(--pg-font, var(--font-family-base, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif));
   --_primary: var(--pg-primary, var(--color-cprimary-500, #007BC2));
   --_accent: var(--pg-accent, var(--color-cprimary, #1EAFFB));
   --_secondary: var(--pg-secondary, var(--color-csecondary, #03DAC5));
@@ -270,7 +270,7 @@ button:disabled { opacity: .4; cursor: default; }
 .carousel .thumbs img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .carousel .thumbs img.gone { visibility: hidden; }
 .carousel .thumbs button { background: color-mix(in srgb, var(--_ink) 7%, var(--_surface)); }
-/* map actions toolbar, styled like ../frontend's (_MapToolbar.cshtml) */
+/* map actions toolbar */
 .pg-toolbar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; align-items: center;
   gap: 8px; padding: 6px 10px; border-radius: 12px; border: 1px solid rgba(212, 212, 212, .7); background: rgba(163, 163, 163, .85);
   color: #404040; box-shadow: 0 12px 32px rgba(0, 0, 0, .20); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
@@ -323,8 +323,9 @@ export function fmt(value, format) {
       maximumFractionDigits: +arg || 0}).format(value);
     if (kind === "percent") return new Intl.NumberFormat(undefined, {style: "percent",
       maximumFractionDigits: +arg || 0}).format(value);
-    if (kind === "currency") return new Intl.NumberFormat(undefined, {style: "currency", currency: arg || "ZAR",
-      maximumFractionDigits: 0}).format(value);
+    // currency:<ISO code>; without a code there is no currency to assume: a plain whole number.
+    if (kind === "currency") return new Intl.NumberFormat(undefined, arg ? {style: "currency", currency: arg,
+      maximumFractionDigits: 0} : {maximumFractionDigits: 0}).format(value);
     return new Intl.NumberFormat(undefined, {maximumFractionDigits: Math.abs(value) < 10 ? 2 : 1}).format(value);
   } catch (e) {
     return String(value);

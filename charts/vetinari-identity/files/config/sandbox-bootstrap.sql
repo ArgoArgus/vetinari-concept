@@ -53,13 +53,41 @@ CREATE SCHEMA IF NOT EXISTS team AUTHORIZATION team_writer;
 GRANT USAGE ON SCHEMA team TO team_reader;
 ALTER DEFAULT PRIVILEGES FOR ROLE team_writer IN SCHEMA team GRANT SELECT ON TABLES TO team_reader;
 
--- entitlements: who (a tenant) may see what (grants), written by the
--- `entitlements` and `scope_index` pipeline assets from their providers (M360
--- subscriptions, tenant files in the projects repo). Not PUBLIC like curated:
+-- entitlements: the tenancy contract. Who (a tenant) may see what (grants):
+-- the platform makes the tables and enforces them, and assumes nothing about
+-- their content. The team fills them, usually with a pipeline asset from
+-- wherever customers' subscriptions are kept: pipelines owns the schema, so a
+-- change of grants is reviewed like any asset. A dimension is any name the team chooses; `widget`,
+-- `dataset` and `column` are reserved (see the SDK's playground_helpers.widgets
+-- _scope module and projects/widgets/README.md). Not PUBLIC like curated:
 -- tenants are customers. The widget server reads it to scope tenant renders;
--- people (team_writer, which every person's login holds) read it to test widgets
--- as a tenant. Not team_reader: apps hold that one, and apps don't see tenants.
+-- people (team_writer, which every person's login holds) read it to test
+-- widgets as a tenant. Not team_reader: apps hold that one, and apps don't
+-- see tenants.
 CREATE SCHEMA IF NOT EXISTS entitlements AUTHORIZATION pipelines;
+CREATE TABLE IF NOT EXISTS entitlements.tenants (
+  tenant_id   text PRIMARY KEY,                   -- what tokens carry, e.g. "acme" or "<provider>:<their id>"
+  name        text NOT NULL,
+  provider    text NOT NULL DEFAULT 'manual',     -- where it comes from (shown, not interpreted)
+  external_id text,                               -- its id there
+  active      boolean NOT NULL DEFAULT true,
+  starts      date,                               -- valid from (NULL: always)
+  ends        date,                               -- valid to, inclusive (NULL: open-ended)
+  version     text NOT NULL DEFAULT '',           -- change it when the grants change (it keys caches)
+  synced_at   timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS entitlements.grants (
+  tenant_id   text NOT NULL REFERENCES entitlements.tenants ON DELETE CASCADE,
+  dimension   text NOT NULL,                      -- the team's name ("region"), or widget / dataset / column
+  value       text NOT NULL,                      -- a value of it; '*' grants every value
+  PRIMARY KEY (tenant_id, dimension, value)
+);
+CREATE TABLE IF NOT EXISTS entitlements.governed_columns (
+  column_name text PRIMARY KEY                    -- tenants see it only with a `column` grant for it
+);
+ALTER TABLE entitlements.tenants OWNER TO pipelines;
+ALTER TABLE entitlements.grants OWNER TO pipelines;
+ALTER TABLE entitlements.governed_columns OWNER TO pipelines;
 REVOKE ALL ON SCHEMA entitlements FROM PUBLIC, team_reader;
 GRANT USAGE ON SCHEMA entitlements TO widgets_reader, team_writer;
 ALTER DEFAULT PRIVILEGES FOR ROLE pipelines IN SCHEMA entitlements REVOKE SELECT ON TABLES FROM team_reader;
@@ -68,7 +96,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA entitlements FROM team_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA entitlements TO widgets_reader, team_writer;
 
 -- Data curated for one tenant lives in that tenant's own schema
--- (tenant_<id>, e.g. tenant_playground_demo_brewing), readable only by that
+-- (tenant_<id>, e.g. tenant_acme), readable only by that
 -- tenant's group role of the same name and by people (team_writer); Postgres,
 -- not widget code, keeps tenants apart. entitlements.ensure_tenant(id) makes
 -- the role and schema; pipelines call it, then write the tenant's tables there.
@@ -82,7 +110,6 @@ DO $$ BEGIN
 END $$;
 GRANT pipelines TO tenant_admin;                 -- to make schemas pipelines owns, and set their defaults
 GRANT CREATE ON DATABASE sandbox TO tenant_admin;
-DROP SCHEMA IF EXISTS tenant_data CASCADE;       -- the shared schema this replaces (made-up demo data only)
 
 CREATE OR REPLACE FUNCTION entitlements.tenant_name(tenant_id text) RETURNS text
   LANGUAGE sql IMMUTABLE STRICT

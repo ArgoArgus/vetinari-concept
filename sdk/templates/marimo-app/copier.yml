@@ -1,4 +1,4 @@
-# A marimo app for the app server (apps.playground.localhost).
+# A marimo app for the app server (https://apps.<domain>).
 _subdirectory: template
 _templates_suffix: .jinja
 
@@ -18,7 +18,7 @@ title:
 table:
   type: str
   help: "The table to start from, in curated or team (apps also read sources and stores: see the build-app skill)"
-  default: curated.bread_outlets
+  default: curated.example
   validator: >-
     {% if table.split('.')[0] not in ('curated', 'team') %}
     the template starts from a curated or team table; read a source with source_creds() in the app

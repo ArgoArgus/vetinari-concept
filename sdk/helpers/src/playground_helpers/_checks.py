@@ -2,8 +2,8 @@
 
     from playground_helpers import check
     check("~/projects/apps/my_app.py")                  # as the app server runs it
-    check("~/projects/widgets/outlet_profile.py")       # as the widget server renders it (its example params)
-    check("~/projects/widgets/outlet_profile.py", location_id="019e...")
+    check("~/projects/widgets/station_card.py")         # as the widget server renders it (its example params)
+    check("~/projects/widgets/station_card.py", station_id="42")
     check("~/projects/pipelines/pipelines/assets/x.py") # as Dagster runs it, into your own schema
 
 The folder decides which test runs: apps/ -> run_as_app, widgets/ -> widgets.run,

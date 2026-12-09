@@ -1,4 +1,4 @@
-"""Tile servers: vector tiles (Martin, or any TileJSON server) that maps in
+"""Tile servers: vector tiles (any TileJSON server, such as Martin) that maps in
 notebooks, apps and widgets may draw.
 
     playgroundctl add-tiles <name> --url https://tiles.example.com [--ip 10.0.0.12] [--description TEXT]
@@ -168,7 +168,7 @@ def cmd_sync_tiles(_: argparse.Namespace) -> None:
 
 
 def add_parsers(sub) -> None:
-    sp = sub.add_parser("add-tiles", help="register a vector tile server (Martin, TileJSON) for maps")
+    sp = sub.add_parser("add-tiles", help="register a vector tile server (TileJSON) for maps")
     sp.add_argument("name")
     sp.add_argument("--url", required=True, help="https base URL; <url>/catalog lists its sources")
     sp.add_argument("--ip", help="the server's address, when this workstation can't resolve its name")

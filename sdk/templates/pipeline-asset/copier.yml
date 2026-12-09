@@ -18,11 +18,12 @@ description:
 
 source:
   type: str
-  help: Where the data comes from
-  choices:
-    "Another curated table (DuckDB over the sandbox)": curated
-    "The warehouse source (its read-only login, from OpenBao)": warehouse
+  help: "Where the data comes from: curated (other assets' tables), or a registered source's name (list_sources())"
   default: curated
+  validator: >-
+    {% if not source.isidentifier() %}
+    curated, or a source name (letters, digits, underscores)
+    {% endif %}
 
 group_name:
   type: str

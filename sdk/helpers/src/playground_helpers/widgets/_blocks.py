@@ -2,9 +2,9 @@
 embed.js draws them in the host page, styled like the host (no author code
 runs in the page).
 
-    return [Kpi(outlet, value="name", caption="admin_1"),
-            Chart(products, kind="bar", x="product", y="n"),
-            Map(outlet, lat="lat", lon="lon")]
+    return [Kpi(station, value="name", caption="region"),
+            Chart(trips, kind="bar", x="hour", y="n"),
+            Map(station, lat="lat", lon="lon")]
 
 Column arguments name columns of the block's data. Every block takes
 `title=` and `span=` (1, 2 or "full": how many layout columns it covers).
@@ -13,11 +13,11 @@ Composition: Table, List, Chart, Map and Carousel take `emit={param: column}`. W
 someone clicks a row, item, bar, map feature or image, the widget's
 pg-widget:select event carries those as `params`, and any other widget on
 the page with `follow="<css selector of this one>"` takes the ones it
-accepts as its own parameters. E.g. List(outlets, label="name",
-emit={"location_id": "id"}) lets an outlet-profile widget follow the list.
+accepts as its own parameters. E.g. List(stations, label="name",
+emit={"station_id": "id"}) lets a station-card widget follow the list.
 
 Number formats (`format=`): "int", "number", "decimal:1", "percent"
-(0.25 -> 25%), "percent:1", "currency:ZAR", "date", "datetime".
+(0.25 -> 25%), "percent:1", "currency:EUR", "date", "datetime".
 """
 
 from __future__ import annotations
@@ -283,23 +283,23 @@ class Tiles:
     "curated", every row of a registered curated parquet (dataset(...) in
     widgets/datasets.py) as dots, cut into tiles by the widget server:
 
-        Tiles("curated", "tz_poi_master", filters={"outlet_type": "Bar"}, color="outlet_type",
-              colors={...}, label="outlet_type", popup=["channel"], emit={"poi_id": "poi_id"})
+        Tiles("curated", "stations", filters={"kind": "rail"}, color="kind",
+              colors={...}, label="name", popup=["kind"], emit={"station_id": "id"})
 
-        Map(overlays=[Tiles("martin", "locations_heatmap_tile", kind="heatmap", filters={"admin_1": "Gauteng"}),
-                      Tiles("martin", "locations_tile", minzoom=14, label="name", popup=["outlet_type"])])
+        Map(overlays=[Tiles("tiles", "density", kind="heatmap", filters={"region": "north"}),
+                      Tiles("tiles", "points", minzoom=14, label="name", popup=["kind"])])
 
-    - kind: points (circles), heatmap, hexagons, line or fill. hexagons draws a heatmap
-      source's H3 cells (points with h3_index, like Martin's locations_heatmap_tile) as
-      their outlines, coloured by `weight` (e.g. "count") from light to dark relative to
-      the busiest cell in view; where the source sends single points instead (Martin from
-      zoom 13) they are grouped into finer cells in the browser. A click shows the count.
-    - filters: the tile server's query parameters (Martin: admin_1, outlet_category, ...)
+    - kind: points (circles), heatmap, hexagons, line or fill. hexagons draws a source's
+      H3 cells (points with an h3_index property) as their outlines, coloured by `weight`
+      (e.g. "count") from light to dark relative to the busiest cell in view; where the
+      source sends single points instead they are grouped into finer cells in the
+      browser. A click shows the count.
+    - filters: the tile server's query parameters (whatever the source takes)
     - color: one colour, or a feature property with `colors={value: colour}`
     - weight: for heatmaps, a numeric property (e.g. "count"); log-scaled
     - label / popup: properties shown when a feature is clicked (which also
       fires pg-widget:select with the feature's properties, e.g. its id)
-    - drill: a tile query parameter (Martin boundaries: "parent_id"); clicking a
+    - drill: a tile query parameter (e.g. "parent_id" of a boundaries source); clicking a
       feature that has children reloads every overlay with drill= set to its
       id and zooms to it, with a breadcrumb back up
     - paint / filter: raw MapLibre paint properties and filter expression
@@ -320,7 +320,7 @@ class Tiles:
     opacity: float | None = None
     paint: dict | None = None
     filter: list | None = None
-    emit: dict | None = None      # {param: feature property}, e.g. {"location_id": "id"}
+    emit: dict | None = None      # {param: feature property}, e.g. {"station_id": "id"}
     drill: str | None = None      # tile query parameter that takes a clicked feature's id
 
     def to_json(self) -> dict:
@@ -340,8 +340,8 @@ class Tiles:
             raise WidgetError(str(e)) from None
         url = vt.url
         if current_scope() is not None:
-            # A tenant's map never talks to the tile server: the widget server's tile gateway forces the
-            # tenant's country (and provinces) onto every request; see the server's tiles route.
+            # A tenant's map never talks to the tile server: the widget server's tile gateway applies the
+            # source's tile_scope(...) rules to every request; see the server's tiles route.
             from urllib.parse import quote, urlencode
 
             q = urlencode({k: v for k, v in (self.filters or {}).items() if v not in (None, "")}, quote_via=quote)
@@ -490,7 +490,7 @@ def _bounds(b):
 
 @dataclass
 class Empty(Block):
-    """Nothing to show, and why: `Empty("No outlets in this area")`. A render whose blocks are all Empty (or
+    """Nothing to show, and why: `Empty("No stations in this area")`. A render whose blocks are all Empty (or
     whose data blocks all came back without rows) is marked empty, so a host page can hide the widget
     (`empty="hide"`, `data-state="empty"`, or `empty` in the loaded event) or show the message."""
 

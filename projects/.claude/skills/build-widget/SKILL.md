@@ -1,6 +1,6 @@
 ---
 name: build-widget
-description: Build an embeddable widget for the Data Playground (a Python function in widgets/ that shows data for an id such as an outlet (location id), a boundary or a country, embeddable in any web app with <pg-widget>). Use when someone asks for a widget, an embeddable view, a card or panel for another app, or "something the frontend can show for a location".
+description: Build an embeddable widget for the Data Playground (a Python function in widgets/ that shows data for an id or a selection, embeddable in any web app with <pg-widget>). Use when someone asks for a widget, an embeddable view, a card or panel for another app, or "something our app can show for a customer, a place or an order".
 ---
 
 # Building a widget
@@ -8,16 +8,16 @@ description: Build an embeddable widget for the Data Playground (a Python functi
 A widget is a Python function in `widgets/<file>.py` of this repository. It
 takes parameters (usually an id), reads data, and returns built-in blocks
 (`Kpi`, `Chart`, `Table`, `Map`, `List`, `Carousel`, `Text`). On `main` it is live at
-https://widgets.playground.localhost within ~20 seconds of the merge, and any
+https://widgets.<domain> within ~20 seconds of the merge, and any
 web app shows it with:
 
 ```html
-<script type="module" src="https://widgets.playground.localhost/embed.js?key=<embed key>"></script>
-<pg-widget name="<widget-name>" location-id="<id>" theme="auto"></pg-widget>
+<script type="module" src="https://widgets.<domain>/embed.js?key=<embed key>"></script>
+<pg-widget name="<widget-name>" station-id="<id>" theme="auto"></pg-widget>
 ```
 
-Read `reference.md` (next to this file) for the full API, and `examples/` for a
-complete widget. The existing widgets in `widgets/` are good models too.
+Read `reference.md` (next to this file) for the full API. The existing
+widgets in `widgets/` are good models, once there are some.
 
 ## Where you work
 
@@ -30,21 +30,21 @@ at `~/projects` on the server. Files in this local folder don't run.
 0. **Start from an up-to-date clone**: `from playground_helpers import update_projects; update_projects()`.
 
 1. **Pin down the ask** in one or two questions at most: which id the widget is
-   about (warehouse location id, a boundary, a country...), what the viewer should
+   about (a customer id, a place, a region...), what the viewer should
    learn from it, and roughly which blocks (figures, a chart, a table, a map).
    If the person already said, don't ask. Decide its place in the catalogue:
-   `category` (Outlets, Areas & markets), `kind`
+   `category` (the team's own: reuse an existing one when it fits), `kind`
    (`picker`: people select something in it; `detail`: about one thing, by
    id; `summary`: figures for a set or an area), a few `tags`, and `emits` if
    clicks in it should drive other widgets. Look at the existing widgets in
-   that category first: reuse their parameter names (`location_id`,
-   `boundary_id`, `country`) so the new widget composes with them.
+   that category first: reuse their parameter names (the same `<thing>_id`
+   for the same thing) so the new widget composes with them.
 
 2. **Find the data** with `execute_code`:
    ```python
    from playground_helpers import describe
    describe()                         # every source, store and sandbox schema
-   describe("warehouse")              # a source's tables; describe("warehouse.<table>"): columns, keys, samples
+   describe("<source>")               # a source's tables; describe("<source>.<table>"): columns, keys, samples
    describe("curated")                # tables pipelines already prepared
    ```
    Read the team's notes printed with them (`catalog/<name>.md`): joins,
@@ -60,12 +60,13 @@ at `~/projects` on the server. Files in this local folder don't run.
    import pathlib, subprocess
    subprocess.run(["copier", "copy", "--defaults", "-d", "widget_name=<name>", "-d", "param_name=<id_name>",
                    "-d", "param_type=<int|str|uuid>", "-d", "example=<id>", "-d", "source=<source>",
-                   "-d", "tenant_safe=<true|false>", "/opt/playground/templates/widget",
+                   "-d", "scope=<scope kind, or leave out>", "/opt/playground/templates/widget",
                    str(pathlib.Path("~/projects").expanduser())], check=True)
    ```
-   `tenant_safe=true` when customers' pages should show it (the id must be
-   `location_id` or `boundary_id`; it is then checked against each tenant's
-   area). Then write the widget into `~/projects/widgets/<name>.py` (replace
+   `scope=<kind>` when customers' (tenants') pages should show it: the id is
+   then checked against each tenant's grants by that scope kind, declared in
+   `widgets/scopes.py` (declare it there first if it is new; see
+   `widgets/README.md`, "Tenants"). Then write the widget into `~/projects/widgets/<name>.py` (replace
    the template's placeholder query and lookup). When there is nothing to
    show, return `Empty("why")`: host pages can hide an empty widget. Keep heavy lifting in SQL;
    aggregate before returning (10,000 rows per query at most).
@@ -94,7 +95,7 @@ at `~/projects` on the server. Files in this local folder don't run.
    load, a script error), fix them before delivering: "ready" alone isn't
    enough for a map.
 
-   A map with more than 5,000 points (every outlet of a country) draws a
+   A map with more than 5,000 points draws a
    registered curated parquet with `Tiles("curated", <dataset>)`: see
    reference.md, "More points than a map's 5,000". The dataset's pipeline
    asset has to be merged and materialised first.
@@ -103,7 +104,7 @@ at `~/projects` on the server. Files in this local folder don't run.
    ```python
    from playground_helpers import deliver
    d = deliver(["widgets/<name>.py"], "<Widget title> widget",
-               "<what it shows, for which id; check() ok>\n\nPreview: https://widgets.playground.localhost/w/"
+               "<what it shows, for which id; check() ok>\n\nPreview: https://widgets.<domain>/w/"
                "<widget-name>?_ref=<user>/<slug of the title>&<id_name>=<example>")
    ```
    The branch is `<user>/<the title in lowercase with dashes>` (`d.branch`);
@@ -111,12 +112,11 @@ at `~/projects` on the server. Files in this local folder don't run.
    sign-in). Give the person both links.
 
 6. **Merge only when the person says so**, then point them at
-   `https://widgets.playground.localhost/w/<widget-name>` (live within ~20 s),
-   where the "Embed it" panel has snippets for plain HTML, React (mapping-demo)
-   and Razor (frontend). A web app needs an embed key for its origin:
+   `https://widgets.<domain>/w/<widget-name>` (live within ~20 s),
+   where the "Embed it" panel has snippets for plain HTML, React and Razor. A
+   web app needs an embed key for its origin:
    `task ctl -- add-embed <app> --origin <https://app> --widget <widget-name> --tenant` (customers' pages; `--unscoped` only for internal tools)
-   (an admin runs it on their computer). The embed demo page
-   https://embed-demo.playground.localhost already has a key for all widgets.
+   (a platform admin runs it).
 
 ## Don'ts
 

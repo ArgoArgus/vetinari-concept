@@ -3,8 +3,8 @@
     from playground_helpers import update_projects, deliver
     update_projects()                                   # before starting: main, up to date
     ...                                                 # write and check() the files
-    deliver(["widgets/outlet_hours.py", "catalog/warehouse.md"],
-            "Outlet hours widget", "Shows ... for a location id. Checked with check(...).")
+    deliver(["widgets/station_card.py", "catalog/transit.md"],
+            "Station card widget", "Shows ... for a station id. Checked with check(...).")
 
 deliver() makes a branch <you>/<topic> from where the clone is, commits only
 the paths given (relative to ~/projects), pushes, and opens the pull request in

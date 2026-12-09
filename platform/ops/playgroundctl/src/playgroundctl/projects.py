@@ -4,11 +4,11 @@ projects/ in this repository seeds playground/projects in Gitea once; after
 that, Gitea is where pipelines, apps and widgets change, and this copy drifts.
 Each file has one owner:
 
-- the platform owns the guidance it ships (PLATFORM_OWNED: CLAUDE.md,
-  README.md, .gitignore, the Claude Code skills in .claude/): the copy here is
+- the platform owns the guidance it ships (PLATFORM_OWNED: CLAUDE.md, the
+  READMEs, .gitignore, the Claude Code skills in .claude/): the copy here is
   the source, and differences go to Gitea as a pull request from the bot
   (never straight to main), for a person to merge;
-- people own everything else (pipelines, apps, widgets, tenant files): Gitea's
+- people own everything else (pipelines, apps, widgets, scopes.py, catalog notes): Gitea's
   main is the source, and differences come back into the copy here.
 
     playgroundctl projects-sync            # what differs, which way it would go
@@ -30,7 +30,8 @@ from pathlib import Path
 from . import backends as b
 from .widgets import REPO, bot_api, tracked_files
 
-PLATFORM_OWNED = ("CLAUDE.md", "README.md", ".gitignore", ".claude/")
+PLATFORM_OWNED = ("CLAUDE.md", "README.md", "apps/README.md", "widgets/README.md", "catalog/README.md", ".gitignore",
+                  ".claude/")
 SEED = Path("projects")
 # The bot calls Gitea from inside its pod, so Gitea's own links point at localhost: print the address people use.
 GITEA_PUBLIC = os.environ.get("GITEA_PUBLIC_URL", f"https://git.{b.DOMAIN}").rstrip("/")

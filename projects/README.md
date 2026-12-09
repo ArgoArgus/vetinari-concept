@@ -1,11 +1,17 @@
 # playground/projects
 
-The team's pipelines and apps. What is on `main` runs:
+The team's pipelines, apps and widgets. It starts empty (no sources are
+assumed): what the team builds here is what runs. What is on `main` runs:
 
-- `apps/`: marimo apps, served at <https://apps.playground.localhost>. The
+- `apps/`: marimo apps, served at `https://apps.<domain>`. The
   app server pulls `main` every 10 seconds.
-- `pipelines/`: the Dagster project, at <https://dagster.playground.localhost>.
+- `pipelines/`: the Dagster project, at `https://dagster.<domain>`.
   Every merge to `main` rebuilds the pipelines image and Dagster reloads it.
+- `widgets/`: embeddable widgets, at `https://widgets.<domain>`, live
+  within about 20 seconds of a merge; `widgets/README.md` covers them, the
+  datasets maps draw and showing customers (tenants) their own data.
+- `catalog/`: the team's notes on each source, store and table (`describe()`
+  prints them).
 - `Dockerfile`: the pipelines image (`FROM` the platform's pipeline base).
 - `.gitea/workflows/pipelines-image.yaml`: when the pipelines image is built (every merge to main that changes the pipelines; the build itself is the platform's).
 
@@ -39,7 +45,7 @@ no passwords to type.
 4. Commit and push your branch, with the git panel on the left or in the
    terminal (`git add -A && git commit -m "..." && git push -u origin my-change`).
 5. Open a pull request at
-   <https://git.playground.localhost/playground/projects/pulls> and merge it.
+   <https://git.<domain>/playground/projects/pulls> and merge it.
 6. Once it's merged, the app shows up in the gallery within
    about 15 seconds; a pipeline change shows up in Dagster once its image
    has been rebuilt (a minute or two).

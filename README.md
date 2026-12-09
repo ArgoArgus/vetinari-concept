@@ -7,6 +7,11 @@ storage, pipelines, apps and an LLM gateway, wired together with one sign-in
 by Tilt, and on the shared dev cluster by Helmsman (below). `DEMO.md` has the
 10-minute walkthrough and every difference from production.
 
+It starts clean: no sources, data, pipelines, apps or widgets. The team adds
+them through the projects repository (`projects/` seeds it) and
+`task ctl -- add-source`; a demo set to seed example data and widgets is
+for later.
+
 ## Prerequisites
 
 - Docker (Docker Desktop, OrbStack or Colima) and [devbox](https://www.jetify.com/devbox).
@@ -83,8 +88,7 @@ Some systems don't resolve `*.localhost` subdomains for command-line tools
 | Dagster     | https://dagster.playground.localhost    | pipelines                                   |
 | MLflow      | https://mlflow.playground.localhost     | experiments and runs                        |
 | Apps        | https://apps.playground.localhost       | marimo apps                                 |
-| Widgets     | https://widgets.playground.localhost    | embeddable widgets: gallery, previews, docs |
-| Embed demo  | https://embed-demo.playground.localhost | another team's page showing widgets (no login) |
+| Widgets     | https://widgets.playground.localhost    | embeddable widgets: gallery, previews, docs; developers: `/static/integration.html` (public) |
 | Gitea       | https://git.playground.localhost        | the projects repository, `playground/projects` |
 | Keycloak    | https://auth.playground.localhost       | sign-in                                     |
 | OpenBao     | https://bao.playground.localhost        | secrets; root token (demo-only): `kubectl -n vetinari get secret openbao-root` |
@@ -112,7 +116,7 @@ terminal, already signed in).
 | `task ctl -- add-source …`    | register an outside database or bucket (below); `task ctl -- sources` lists them |
 | `task ctl -- add-embed …`     | let a web app show widgets (below); `task ctl -- embeds` lists the keys       |
 | `task ctl -- projects-sync`   | compare `projects/` here with Gitea's `main`: `--push` opens a pull request with the platform's guidance, `--pull` brings the rest here |
-| `task ctl -- tenants [ID]`    | the tenants (M360 subscriptions, tenant files) and their grants (below)       |
+| `task ctl -- tenants [ID]`    | the tenants (`entitlements.tenants`) and their grants (below)                 |
 | `task mcp [FOR=second]`       | connect your local Claude Code to your notebook server over MCP (below)       |
 | `task hosts [INSTALL=1]`      | `/etc/hosts` lines for `*.playground.localhost`                               |
 | `task sandbox`                | forward the sandbox Postgres to `localhost:5432`                              |
@@ -138,7 +142,7 @@ task check -- --only 2-workspace       # checks only what is up
 | `vetinari-workspace` | JupyterHub, oauth2-proxy, the home page, CloudBeaver, Gitea, the files page, the egress proxy | `2-workspace` |
 | `vetinari-pipelines` | Dagster, and CI for the pipelines image (Gitea Actions and rootless BuildKit)           | `3-pipelines` |
 | `vetinari-apps`      | the marimo app server                                                                   | `4-apps` |
-| `vetinari-widgets`   | the widget server, its embed keys and example widgets, the embed demo                  | `5-widgets` |
+| `vetinari-widgets`   | the widget server and its embed keys                                                    | `5-widgets` |
 
 On k3d, Tilt also installs what a real cluster provides: an ingress
 controller (Traefik in `kube-system`, standing in for the cluster's) and the
@@ -195,12 +199,12 @@ buckets). The password or secret key is asked for at a prompt (or read from
 stdin with `--secret-stdin`) and goes only to OpenBao:
 
 ```bash
-task ctl -- add-source warehouse --host db.example.com --database dw --user reader
+task ctl -- add-source billing --host db.example.com --database dw --user reader
 task ctl -- add-source crm --kind mysql --host mysql.example.com --database crm --user reader   # port 3306
 task ctl -- add-store partner --bucket partner-exports --region eu-west-1 --access-key-id AKIA...
-task ctl -- add-store motion --bucket lake --endpoint https://data-s3.example.com   # no keys: anonymous reads
+task ctl -- add-store lake --bucket lake --endpoint https://data-s3.example.com   # no keys: anonymous reads
 task ctl -- sources                     # what is registered, and whether OpenBao still has the logins
-task ctl -- remove-source warehouse
+task ctl -- remove-source billing
 ```
 
 The passwords and keys are kept in OpenBao (on its volume); what is
@@ -227,7 +231,7 @@ what it can read. It then sets up access:
   host names. Nothing else on the internet is reachable.
 
 In notebooks, pipelines, apps and widgets (read-only):
-`source_creds("warehouse").dsn` (`.url` for SQLAlchemy and pandas, MySQL
+`source_creds("billing").dsn` (`.url` for SQLAlchemy and pandas, MySQL
 too), `s3_setup(con, store="partner")`,
 `store_path("partner", "*.parquet")`, `list_sources()`, `list_stores()`.
 
@@ -241,16 +245,17 @@ fetches the tiles. The platform keeps its URL and catalog (sources and layer
 names) in OpenBao at `kv/playground/public/tiles`, which every identity reads.
 
 ```bash
-task ctl -- add-tiles martin --url https://tiles.example.com --ip 10.0.0.12
+task ctl -- add-tiles tiles --url https://tiles.example.com --ip 10.0.0.12
 task ctl -- tiles                      # servers and their sources
 ```
 
 `--ip` is for servers on private DNS that WSL can't resolve (the office DNS
 gives `tiles.example.com` 10.0.0.12; browsers on Windows resolve
-it themselves). Use them in widgets with `Map(overlays=[Tiles("martin",
-"locations_heatmap_tile", kind="heatmap", ...)])` (see `widgets/outlet_map.py`)
-and in notebooks and apps with Plotly:
-`fig.update_layout(map_layers=[basemap().plotly_layer(), vector_tiles("martin", "locations_tile", admin_1="Gauteng").plotly_layer()])`.
+it themselves). Use them in widgets with `Map(overlays=[Tiles("tiles",
+"sites_heatmap", kind="heatmap", ...)])` and in notebooks and apps with Plotly:
+`fig.update_layout(map_layers=[basemap().plotly_layer(), vector_tiles("tiles", "sites", region="north").plotly_layer()])`.
+Tenants' maps get a source's tiles only through the widget server's tile
+gateway, by the source's `tile_scope(...)` in the projects repository (below).
 
 ## Claude Code over MCP
 
@@ -302,58 +307,60 @@ within ~20 s of a merge), and any web page shows one with:
 
 ```html
 <script type="module" src="https://widgets.playground.localhost/embed.js?key=pgw_..."></script>
-<pg-widget name="outlet-profile" location-id="019e725e-..." theme="auto"></pg-widget>
+<pg-widget name="station-card" station-id="42" theme="auto"></pg-widget>
 ```
 
+The platform ships no widgets: the team adds them, and with them what they
+need (curated datasets, scope kinds). Who reads what about it:
+
+| Reader | Where |
+| --- | --- |
+| data scientists (writing widgets) | `widgets/README.md` in the projects repository, the `build-widget` skill, the gallery's `/docs`, the SDK's docstrings (`playground_helpers.widgets`) |
+| developers (showing them in an app) | `https://widgets.playground.localhost/static/integration.html` (public): keys, attributes, theming, events, composition, tenant tokens, CSP |
+| platform maintainers | this section, the tenancy contract in `charts/vetinari-identity/files/config/sandbox-bootstrap.sql`, `platform/widgets-server/` |
+
 - **Gallery** (signed in): every widget with a parameter form, a live
-  preview in light or dark and in other apps' styles, snippets for plain
-  HTML, React (../mapping-demo) and Razor + htmx (../frontend), and previews
-  of branches and pull requests. Authoring docs at `/docs`.
+  preview in light or dark and in example host styles, snippets for plain
+  HTML, React and Razor + htmx, and previews of branches and pull requests.
+  Authoring docs at `/docs`.
 - **Embed keys**: a web app gets one per origin(s):
-  `task ctl -- add-embed outlet-console --origin https://console.example --widget outlet-profile --tenant`
+  `task ctl -- add-embed station-console --origin https://console.example --widget station-card --tenant`
   (`--unscoped` instead for an internal tool: no tenant, any id; there is no default)
-  (or `--all-widgets`); `task ctl -- remove-embed outlet-console` revokes it
+  (or `--all-widgets`); `task ctl -- remove-embed station-console` revokes it
   within 15 s. Run `add-embed` again to change a key: `--origin` and `--widget`
   add (`--origin http://localhost:5173` for a dev server), `--remove-origin`
   and `--remove-widget` take away, `--replace` sets the lists exactly; it
   prints what changed. A tenant embed's server secret is kept unless you pass
-  `--rotate-secret`. The embed demo has a fixed demo key for every widget.
-- **Tenants** (customers seeing their own data): the `entitlements` pipeline
-  (Dagster group *entitlements*) merges M360 SIT subscriptions and our own
-  tenant files (`pipelines/pipelines/tenants/*.yaml` in the projects repo)
-  into grants: countries, provinces, location types, survey fields, datasets
-  (each tenant's own schema, `tenant_<id>`), widgets. A tenant embed
+  `--rotate-secret`.
+- **Tenants** (customers seeing their own data): a mechanism, with no
+  assumption about the data. The bootstrap makes the contract in the sandbox
+  schema `entitlements`, owned by the `pipelines` role, empty:
+  `tenants` (id, name, provider, validity, version), `grants` (tenant,
+  dimension, value; `*` for every value) and `governed_columns`. The team
+  fills it with a pipeline asset from wherever subscriptions are kept (so a
+  change is reviewed), and declares in `widgets/scopes.py` what its
+  dimensions mean: `scope_kind(...)` for widget inputs (checked directly
+  against a dimension, or resolved by a function from an id to its dimension
+  values) and `tile_scope(...)` for tile sources tenants may see. `widget`,
+  `dataset` (tables in the tenant's own schema, `tenant_<id>`, made by
+  `entitlements.ensure_tenant`) and `column` (governed columns) are the
+  platform's own dimensions. A tenant embed
   (`task ctl -- add-embed my-app --origin ... --all-widgets --tenant --secret-to ns/secret`)
   needs a tenant token on every call, from the app's backend
   (`POST /api/v1/tenant-token` with the embed's secret) or issued for a page
   without one (`task ctl -- tenant-token <tenant> --embed <name> --days 30`,
   `tenant-tokens`, `revoke-token`). Widgets marked `tenant=True` are then
-  scoped: inputs checked, fields masked, tiles through the tile gateway.
-  The gallery's **Tenants** page (signed in) lists every tenant with its
-  grants, previews any tenant-safe widget as that tenant, and opens Gitea's
-  editor on our own tenants' files (a pull request; M360 tenants are
-  managed in M360). `task ctl -- tenants` lists them too; the embed demo's
-  **Tenants** and **Report** pages show it from a customer's side.
+  scoped: inputs checked, emitted ids checked again, governed columns
+  masked, tiles through the tile gateway. The gallery's **Tenants** page
+  (signed in) lists every tenant with its grants and previews any tenant-safe
+  widget as that tenant; `task ctl -- tenants` lists them too.
 - **Writing one**: in `../playground-projects`, ask Claude Code (the
   `build-widget` skill explores and tests in your notebook and opens a pull
   request with a preview link), or `copier copy /opt/playground/templates/widget ~/projects`
-  and `playground_helpers.widgets.run(...)` in a notebook.
-- **In notebooks and apps**: `~/examples/widgets.ipynb` runs widgets in
-  JupyterLab (a map, one outlet, as a tenant, and one written in the
-  notebook; trust it first: Command palette → Trust Notebook), and the app
-  *Widgets in an app* (`apps/widgets_in_an_app.py`) drives `bread-outlets`
-  (curated data) and the outlets map from marimo controls. Every widget's
-  gallery page has Notebook and marimo snippets.
+  and `check(...)` or `playground_helpers.widgets.run(...)` in a notebook.
+  Every widget's gallery page has Notebook and marimo snippets.
 - **Composition**: widgets emit parameters when you click in them (`emit=`),
-  and `<pg-widget follow="#other">` takes them, with no page code. E.g.
-  `area-select` (click a boundary, drilling down to wards, or draw an area)
-  drives `product-breakdown` (what the outlets there sell, live for districts
-  and areas up to 5,000 km²), which drives a second one by category.
-- **The embed demo** at https://embed-demo.playground.localhost stands for
-  another team's app, with a sidebar of demos: how it fits together, outlets
-  (Martin tiles), areas (composed widgets), React, tenants, a customer report, and
-  the integration docs (attributes, theming, events, composition, CSP). Each
-  page shows how it's wired, live.
+  and `<pg-widget follow="#other">` takes them, with no page code.
 
 ## The end-to-end check
 
@@ -370,17 +377,22 @@ and exits non-zero on any failure:
 5. `source_creds(...)` gives a working read-only login on an outside
    database (a throwaway one the check registers with `add-source` in the
    sandbox Postgres and removes again), and writing with it is denied;
-6. Dagster's `all_assets_job` succeeds and `curated.bread_outlets` has rows
-   (only when the `warehouse` source is registered: every daily asset reads it);
+6. Dagster's code location loads (the team's assets, none in a clean
+   install), and people can't write `curated`;
 7. `chat-default` answers through MLflow's gateway (and which: Claude or the stub);
 8. neither jaco's nor the pipelines' OpenBao token can read the Anthropic key;
-9. the app server serves `bread_outlets`;
+9. the app server runs an app made from the template (the platform bot
+   commits it and removes it again);
 10. MLflow has the runs this check made;
 11. the projects workflow: second renders the templates, opens a pull
-    request and merges it, and the app and asset go live;
-12. widgets: the gallery is behind the sign-in and the API behind embed
+    request and merges it, the app and asset go live, and the asset
+    materialises into `curated` as the pipelines role;
+12. widgets, on fixture widgets and a check embed key (both removed
+    afterwards): the gallery is behind the sign-in and the API behind embed
     keys, every widget renders, the server's identity reads sources and
-    curated but nothing personal, and the embed demo loads in a real browser.
+    curated but nothing personal, and a real browser draws them in a host
+    page; tenants, on two fixture tenants in the contract tables: tokens,
+    and each tenant sees only what it is granted.
 
 The milestone proofs are in `tests/milestones/`, one script per milestone
 (`m2-stand-ins.sh` to `m10-widgets.sh`, and `projects-workflow.sh`). They
@@ -439,7 +451,7 @@ running (jaco's), LLM in stub mode.
   | `2-workspace`            | one notebook server 397, hub 183 + proxy 41, CloudBeaver 176, Gitea 164, oauth2-proxy 22   | 1.0 GiB  |
   | `3-pipelines`            | Dagster code server 211, daemon 161, webserver 153 (a run adds a pod of 300-500 MiB while it runs) | 0.5 GiB |
   | `4-apps`                 | marimo app server 385 (each open app adds a kernel)                                         | 0.4 GiB  |
-  | `5-widgets`              | widget server 709 (supervisor + 2 workers, after rendering every widget), embed demo 5       | 0.7 GiB  |
+  | `5-widgets`              | widget server 709 (supervisor + 2 workers, after rendering the then example widgets)     | 0.7 GiB  |
 
   Each further notebook server adds about 400 MiB (limit 2 GB).
 - **CPU at rest** is low except Dagster's code server, which uses about 0.2

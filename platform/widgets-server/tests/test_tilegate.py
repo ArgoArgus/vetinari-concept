@@ -1,51 +1,64 @@
-"""The tile gateway: only Martin's function sources, only their parameters, the tenant's country (and
-provinces) forced whatever the page asks, and only the tenant's location types."""
+"""The tile gateway: only sources with a tile_scope, only their parameters, the tenant's grants forced
+whatever the page asks, and checked parameters only with granted values."""
 
 import pytest
 
 from playground_helpers import widgets as w
 from playground_widgets_server.tilegate import Refused, scoped_query
 
-ZA = w.Scope(tenant="t", countries=("ZA",), country_names={"ZA": "South Africa"}, admin_1=("Gauteng",),
-             location_types=("bar",), location_type_names=("Bar",), fields=("*",))
-TWO = w.Scope(tenant="t2", countries=("ZA", "KE"), country_names={"ZA": "South Africa", "KE": "Kenya"},
-              location_types=("*",), fields=("*",))
+RULE = w.tile_scope("tiles", "sites", params=["zoom_hint"], force={"region": "region"}, check={"kind": "site_kind"})
+ONE = w.Scope(tenant="t", grants={"region": ("north",), "site_kind": ("depot",)})
+TWO = w.Scope(tenant="t2", grants={"region": ("north", "south"), "site_kind": ("*",)})
+ALL = w.Scope(tenant="t3", grants={"region": ("*",)})
+NONE = w.Scope(tenant="t4", grants={"site_kind": ("depot",)})
 
 
-def test_the_tenants_country_and_province_are_forced():
-    assert scoped_query("locations_tile", {"admin_0": "Kenya", "admin_1": "Nairobi"}, ZA) == {
-        "admin_0": "South Africa", "admin_1": "Gauteng"}
-    assert scoped_query("boundaries_africa_tile", {"country": "Kenya"}, ZA) == {"country": "South Africa"}
-
-
-def test_with_several_countries_the_page_picks_one_of_them():
-    assert scoped_query("locations_tile", {"admin_0": "Kenya"}, TWO)["admin_0"] == "Kenya"
+def status(fn) -> int:
     with pytest.raises(Refused) as e:
-        scoped_query("locations_tile", {"admin_0": "Nigeria"}, TWO)
-    assert (e.value.status, e.value.code) == (403, "out_of_scope")
+        fn()
+    return e.value.status
 
 
-def test_raw_tables_unknown_parameters_and_other_types_are_refused():
-    for source, params, status in [("customer_locations", {}, 404), ("locations", {}, 404),
-                                   ("locations_tile", {"evil": "1"}, 400),
-                                   ("locations_tile", {"outlet_type": "Spaza or Tuck Shop"}, 403)]:
-        with pytest.raises(Refused) as e:
-            scoped_query(source, params, ZA)
-        assert e.value.status == status
-    assert scoped_query("locations_tile", {"outlet_type": "Bar"}, ZA)["outlet_type"] == "Bar"
+def test_a_source_without_a_tile_scope_is_not_served_to_tenants():
+    assert status(lambda: scoped_query(None, {}, ONE)) == 404
+
+
+def test_the_tenants_only_value_is_forced():
+    assert scoped_query(RULE, {"region": "south"}, ONE) == {"region": "north"}
+    assert scoped_query(RULE, {}, ONE) == {"region": "north"}
+
+
+def test_with_several_values_the_page_picks_one_of_them():
+    assert scoped_query(RULE, {"region": "south"}, TWO) == {"region": "south"}
+    assert status(lambda: scoped_query(RULE, {}, TWO)) == 403
+    assert status(lambda: scoped_query(RULE, {"region": "east"}, TWO)) == 403
+
+
+def test_star_leaves_the_page_free_and_no_grant_refuses():
+    assert scoped_query(RULE, {"region": "east"}, ALL) == {"region": "east"}
+    assert scoped_query(RULE, {}, ALL) == {}
+    assert status(lambda: scoped_query(RULE, {"region": "north"}, NONE)) == 403
+
+
+def test_checked_parameters_and_unknown_ones():
+    assert scoped_query(RULE, {"kind": "depot", "zoom_hint": "3"}, ONE) == {"kind": "depot", "region": "north",
+                                                                           "zoom_hint": "3"}
+    assert status(lambda: scoped_query(RULE, {"kind": "shop"}, ONE)) == 403
+    assert scoped_query(RULE, {"kind": "shop", "region": "north"}, TWO)["kind"] == "shop"      # "*"
+    assert status(lambda: scoped_query(RULE, {"sql": "x"}, ONE)) == 400
 
 
 def test_a_gallery_preview_takes_its_tiles_from_the_gallery_route():
     from playground_widgets_server.tilegate import for_preview
 
-    base = "https://widgets.playground.localhost"
+    base = "https://widgets.example.test"
     layout = {"blocks": [{"type": "map", "overlays": [
-        {"tiles": [f"{base}/api/v1/tiles/martin/locations_tile/{{z}}/{{x}}/{{y}}?admin_1=Gauteng"]},
-        {"tiles": [f"{base}/api/v1/tiles/martin/boundaries_africa_tile/{{z}}/{{x}}/{{y}}"]},
-        {"tiles": ["https://tiles.example/locations_tile/{z}/{x}/{y}"]}]}]}
-    out = for_preview(layout, base + "/", "playground:demo-brewing")
+        {"tiles": [f"{base}/api/v1/tiles/tiles/sites/{{z}}/{{x}}/{{y}}?kind=depot"]},
+        {"tiles": [f"{base}/api/v1/tiles/tiles/areas/{{z}}/{{x}}/{{y}}"]},
+        {"tiles": ["https://tiles.example/sites/{z}/{x}/{y}"]}]}]}
+    out = for_preview(layout, base + "/", "acme", "jaco/branch")
     assert [o["tiles"][0] for o in out["blocks"][0]["overlays"]] == [
-        f"{base}/gallery-api/v1/tiles/martin/locations_tile/{{z}}/{{x}}/{{y}}?admin_1=Gauteng&_tenant=playground%3Ademo-brewing",
-        f"{base}/gallery-api/v1/tiles/martin/boundaries_africa_tile/{{z}}/{{x}}/{{y}}?_tenant=playground%3Ademo-brewing",
-        "https://tiles.example/locations_tile/{z}/{x}/{y}"]          # not the gateway: left alone
+        f"{base}/gallery-api/v1/tiles/tiles/sites/{{z}}/{{x}}/{{y}}?kind=depot&_tenant=acme&_ref=jaco%2Fbranch",
+        f"{base}/gallery-api/v1/tiles/tiles/areas/{{z}}/{{x}}/{{y}}?_tenant=acme&_ref=jaco%2Fbranch",
+        "https://tiles.example/sites/{z}/{x}/{y}"]          # not the gateway: left alone
     assert layout["blocks"][0]["overlays"][0]["tiles"][0].startswith(f"{base}/api/v1/tiles/")   # cached copy untouched

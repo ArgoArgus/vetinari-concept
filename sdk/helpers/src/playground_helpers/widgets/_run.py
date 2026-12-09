@@ -118,9 +118,10 @@ def _resolve(target, name: str | None) -> WidgetSpec:
                 raise WidgetError(f"{found.problems[0]['file']}: {found.problems[0]['error']}")
             specs = list(found.widgets.values())
         else:
-            sibling = path.with_name("datasets.py")      # the team's dataset(...)s, for Tiles("curated", ...)
-            if sibling.is_file() and sibling.resolve() != path.resolve():
-                load_module(sibling)
+            for helper in ("datasets.py", "scopes.py"):   # the team's dataset(...)s and scope_kind(...)s
+                sibling = path.with_name(helper)
+                if sibling.is_file() and sibling.resolve() != path.resolve():
+                    load_module(sibling)
             specs = widgets_in(load_module(path), path.name)
         if name:
             specs = [s for s in specs if s.name == name]
@@ -135,18 +136,18 @@ def run(target, params: dict | None = None, *, lookups: bool = False, quiet: boo
         tenant: str | None = None, **kw) -> Result:
     """Render a widget the way the widget server does and print a summary.
 
-        run("~/projects/widgets/outlet_profile.py", location_id="019e725e-...")
-        run("~/projects/widgets/outlets.py::outlet-map")    # a file with several widgets
-        run(outlet_profile, location_id="019e...", lookups=True)   # also try every lookup with q=""
+        run("~/projects/widgets/station_card.py", station_id="42")
+        run("~/projects/widgets/stations.py::station-map")    # a file with several widgets
+        run(station_card, station_id="42", lookups=True)     # also try every lookup with q=""
 
-        run("~/projects/widgets/outlet_profile.py", tenant="playground:demo-brewing", location_id="...")
+        run("~/projects/widgets/station_card.py", tenant="acme", station_id="42")
 
     Without parameters it uses each parameter's `example`. In a notebook,
     sources are read with your logins but curated and buckets only as the
     widget server can (see query()). With `tenant`, it renders as that tenant
-    would see it on a page (its entitlements from the sandbox schema
+    would see it on a page (its grants from the sandbox schema
     `entitlements`; list them with list_tenants()): scoped params checked,
-    fields hidden, ids it emits checked.
+    governed columns hidden, scoped values it emits checked.
     """
     spec = _resolve(target, None)
     raw = {**spec.example(), **(params or {}), **kw}

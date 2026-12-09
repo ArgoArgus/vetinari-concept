@@ -4,14 +4,14 @@
     from playground_helpers import target_schema
 
     @dg.asset
-    def outlets_per_province():
+    def station_counts():
         schema = target_schema()          # curated when Dagster runs it; your own schema in a notebook
-        con.execute(f'CREATE TABLE sb."{schema}".outlets_per_province AS ...')
+        con.execute(f'CREATE TABLE sb."{schema}".station_counts AS ...')
 
 Then, in a notebook:
 
     from playground_helpers import run_asset          # or check(...), which picks the test from the folder
-    run_asset("~/projects/pipelines/pipelines/assets/outlets.py")
+    run_asset("~/projects/pipelines/pipelines/assets/stations.py")
 
 run_asset materialises the asset in your kernel the way Dagster does (the same
 code, an in-memory Dagster instance, the asset's own partition), reading what a
@@ -48,7 +48,7 @@ HINTS = (
                        "(in a notebook, upstream assets are read from curated, where they are live)"),
     ("No module named", "Dagster runs the pipeline image, which has a fixed set of packages "
                         "(sdk/images/pipeline-base/requirements.txt); ask the platform team before relying on another"),
-    ("assets:", "add ::<asset name> to the path, e.g. 'assets/rugby.py::rugby_bars'"),
+    ("assets:", "add ::<asset name> to the path, e.g. 'assets/stations.py::station_counts'"),
 )
 
 
@@ -111,9 +111,9 @@ def run_asset(target, *, partition: str | None = None) -> AssetRun:
     """Materialise a pipeline asset in your kernel as Dagster would, writing to your own schema; returns an
     AssetRun that shows "ok" with its metadata, or the first error, where, and a hint. See the module docstring.
 
-        run_asset("~/projects/pipelines/pipelines/assets/outlets.py")
-        run_asset("~/projects/pipelines/pipelines/assets/rugby.py::rugby_bars")    # a file with several assets
-        run_asset("~/projects/pipelines/pipelines/assets/rugby.py::rugby_bar_activity", partition="...")
+        run_asset("~/projects/pipelines/pipelines/assets/stations.py")
+        run_asset("~/projects/pipelines/pipelines/assets/stations.py::station_counts")   # a file with several assets
+        run_asset("~/projects/pipelines/pipelines/assets/stations.py::daily_trips", partition="...")
     """
     if _bao.mode() != "notebook":
         raise _bao.PlaygroundError("run_asset runs in a notebook (Dagster runs the merged assets itself)")

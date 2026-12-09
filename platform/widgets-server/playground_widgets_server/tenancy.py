@@ -8,7 +8,7 @@ A token is `<payload>.<signature>`: base64url JSON {v, t (tenant), a (embed),
 iat, exp, jti, iss} and an HMAC-SHA256 over it with the platform's signing
 key. Two issuers:
 
-- app: a web app's backend (../frontend, M360) calls POST /api/v1/tenant-token
+- app: a web app's backend (where its users sign in) calls POST /api/v1/tenant-token
   with its embed's server secret and the signed-in user's tenant, and hands
   the 10-minute token to its page. The secret never reaches a browser.
 - issued: `playgroundctl tenant-token` for pages without a backend (a report

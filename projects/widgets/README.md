@@ -1,60 +1,120 @@
 # Widgets
 
-Each `.py` file here holds one or more widgets: Python functions decorated with
-`@widget` that read data and return built-in blocks. What is on `main` is live
-at https://widgets.playground.localhost (gallery, signed in) within ~20 seconds
-of a merge, and any web app with an embed key shows it:
+Each `.py` file here holds widgets: Python functions decorated with `@widget`
+that read data and return built-in blocks (tables, charts, maps, KPIs, lists).
+What is on `main` is live in the widget gallery (`https://widgets.<domain>`,
+signed in) within about 20 seconds of a merge, and any web page with an embed
+key shows it:
 
 ```html
-<script type="module" src="https://widgets.playground.localhost/embed.js?key=<embed key>"></script>
-<pg-widget name="outlet-profile" location-id="019e725e-6607-70c7-b94e-0199184c269b"></pg-widget>
+<script type="module" src="https://widgets.<domain>/embed.js?key=<embed key>"></script>
+<pg-widget name="station-card" station-id="42"></pg-widget>
 ```
 
-Grouped by category; *kind* is the widget's role when widgets are composed
-(picker: you select something and others follow it; detail: one thing by
-id; summary: figures for a set or an area). *Tenants*: ✓ for widgets marked
-`tenant=True`, which customers' pages may show, scoped to each tenant's
-entitlements (see "Tenants" below).
+There are no widgets yet. Start one with Claude Code (the `build-widget`
+skill) or `copier copy /opt/playground/templates/widget ~/projects`, and try
+it in a notebook before opening a pull request:
 
-| Category | Widget | Kind | Takes → emits | Reads | Tenants |
-|---|---|---|---|---|---|
-| Outlets | `outlet-map` | picker | → `location_id` | tile server `martin` (heatmap, then outlets) | ✓ |
-| | `account-outlets` | picker | → `location_id` | `accounts` in the tenant's own schema | ✓ only |
-| | `outlet-profile` | detail | `location_id` | `warehouse` (`location_features`) | ✓ |
-| | `outlet-photos` | detail | `location_id` | `warehouse` (`location_features` photo URLs) | ✓ |
-| | `outlet-foot-traffic` | detail | `location_id` | `warehouse` + store `motion` | ✓ |
-| | `outlet-indices` | detail | `location_id` | `warehouse` (`location_indices`) | ✓ |
-| | `radar` | picker | `country`, `outlet_type`, `warehouse`, `movement`, `day_part` → `poi_id`, `location_id` | curated parquets `<cc>_poi_master`, `warehouse_locations` (datasets.py); tile server `martin` (movement) | internal |
-| Areas & markets | `area-select` | picker | → `boundary_id`, `area` | `martin` boundaries (drill-down) | ✓ |
-| | `product-breakdown` | summary | `boundary_id` or `area` → `category` | `warehouse` (`location_products`) | ✓ |
-| | `bread-outlets` | summary | `country`, `verified` | curated `bread_outlets` (from the warehouse) | internal |
+```python
+from playground_helpers import check
+check("~/projects/widgets/station_card.py")      # renders it as the widget server does
+```
 
-Start a new one with Claude Code (the `build-widget` skill) or
-`copier copy /opt/playground/templates/widget ~/projects`, and try it in a
-notebook with `playground_helpers.widgets.run(...)` before opening a pull
-request. Files starting with `_` are ignored; widgets can't import each other
-(share code through `playground_helpers`). Docs: https://widgets.playground.localhost/docs
+Files starting with `_` are ignored. Widgets can't import each other: share
+code through `playground_helpers`. The full reference (blocks, parameters,
+composition, formats) is in the gallery's docs, `https://widgets.<domain>/docs`.
 
-## Tenants
+## Files with a fixed role
 
-A tenant is a customer we show data to: an M360 subscription, or one we
-define in `pipelines/pipelines/tenants/<id>.yaml`. The `entitlements`
-pipeline turns both into grants (countries, provinces, location types, survey
-fields, datasets, widgets). A page that shows a tenant its data uses a tenant
-embed and a tenant token, and then:
+| File | Holds | Read by |
+|---|---|---|
+| `datasets.py` | `dataset(...)`: curated parquet files that maps draw as vector tiles | the widget server's tile route, `Tiles("curated", name)` |
+| `scopes.py` | `scope_kind(...)` and `tile_scope(...)`: what tenant-safe widgets are scoped by | tenant renders, the tile gateway |
 
-- inputs marked `Param("uuid", scope="location")` (or `scope="boundary"`,
-  `"admin_1"`, `"country"`) must be in the tenant's scope, or the widget answers
-  "not found", as for an id that doesn't exist;
-- `query()` returns survey fields the tenant may not view as empty;
-- `query("tenant", ..., dataset="accounts")` reads data curated for that
-  tenant only (the platform binds `%(tenant_id)s`);
-- map tiles come through the widget server's tile gateway, which forces the
-  tenant's country and provinces onto Martin's query;
-- ids a render emits (clicks) are checked again; a render that would leak
-  is dropped.
+Both start empty. They are code like the widgets, reviewed in pull requests,
+and loaded with them.
 
-Mark a widget `@widget(tenant=True)` once every id it takes is scoped and any
-aggregate it shows (averages, "higher than N% of …") is computed within
-`scope()`. Test it as a tenant: `run(path, tenant="playground:demo-brewing")`
-(`list_tenants()` lists them).
+## Classification
+
+`@widget(category=..., kind=..., tags=[...], emits=[...])`. Categories are
+the team's own (the gallery groups by them); `kind` is `picker` (people
+select something and other widgets follow it), `detail` (one thing, by id)
+or `summary` (figures for a set). `emits` names the parameters its clicks pass
+on (`emit=` on its blocks), so the gallery shows which widgets it can drive.
+Reuse parameter names across widgets (`station_id` everywhere for a station)
+so they compose.
+
+## Tenants: showing customers their own data
+
+A tenant is anyone outside the team we show widgets to. The platform knows
+nothing about what they may see: that is data the team provides, as grants
+in the sandbox schema `entitlements` (written by a pipeline, from whatever
+system holds the customers' subscriptions):
+
+| Table | Columns | |
+|---|---|---|
+| `entitlements.tenants` | `tenant_id`, `name`, `provider`, `external_id`, `active`, `starts`, `ends`, `version` | who; `version` changes when their grants do (it keys the cache) |
+| `entitlements.grants` | `tenant_id`, `dimension`, `value` | what: `value` `*` grants every value |
+| `entitlements.governed_columns` | `column_name` | columns tenants see only when granted |
+
+The tables exist from the start, empty; the platform owns their shape. They
+are written by a pipeline asset (Dagster runs as `pipelines`, which owns the
+schema), so a change of what customers see is reviewed in a pull request like
+any other code. A minimal one, from a table of subscriptions the team keeps:
+
+```python
+import dagster as dg
+import psycopg
+from playground_helpers import sandbox_url
+
+@dg.asset(group_name="tenancy")
+def tenants() -> dg.MaterializeResult:
+    """Tenants and their grants, from curated.subscriptions (one row per customer and region)."""
+    with psycopg.connect(sandbox_url()) as con:
+        con.execute("DELETE FROM entitlements.tenants")          # grants go with them (ON DELETE CASCADE)
+        con.execute("""INSERT INTO entitlements.tenants (tenant_id, name, provider, external_id, starts, ends, version)
+                       SELECT DISTINCT customer_id, customer_name, 'billing', customer_id, starts, ends, md5(now()::text)
+                       FROM curated.subscriptions""")
+        con.execute("""INSERT INTO entitlements.grants (tenant_id, dimension, value)
+                       SELECT DISTINCT customer_id, 'region', region FROM curated.subscriptions""")
+        n = con.execute("SELECT count(*) FROM entitlements.tenants").fetchone()[0]
+    return dg.MaterializeResult(metadata={"tenants": n})
+```
+
+It can't be tested in a notebook (a person reads the contract, not writes
+it): merge it, materialise it, and check the Tenants page of the gallery.
+
+Dimensions are any names the team chooses (`region`, `product_line`, ...).
+A tenant without a grant of a dimension sees nothing scoped by it. Three
+dimensions mean something to the platform:
+
+- `widget`: the tenant-safe widgets the tenant may use (no grants: all of them);
+- `dataset`: tables in the tenant's own schema `tenant_<id>`, which
+  `query("tenant", ..., dataset=...)` reads as the tenant's database role (a
+  pipeline makes the schema with `entitlements.ensure_tenant(id)` and writes
+  there);
+- `column`: governed columns the tenant may see; others come back empty.
+
+A widget may be shown to tenants when:
+
+1. it says `@widget(tenant=True)`;
+2. every input that picks data is scoped, `Param(..., scope="<kind>")` (ids
+   must be: a `UUID` param, or one named `id` or `*_id`), with
+   the kind declared in `scopes.py`. A direct kind checks the value against
+   the grants of a dimension. A resolved kind looks the value up (`resolve=`)
+   and checks each of its dimension values. Out of scope answers "not found",
+   exactly like a value that doesn't exist;
+3. aggregates it shows ("the average of ...") are computed within the tenant's
+   grants: `scope()` returns them inside a tenant render.
+
+The platform then also checks every scoped value a render emits (what a
+click passes on) and drops a render that would leak; hides governed columns;
+and sends a tenant's map tiles through the widget server, which applies the
+source's `tile_scope(...)` (sources without one aren't shown to tenants).
+`dataset(..., tenant_scope={dimension: column})` does the same for dataset
+tiles.
+
+Test as a tenant in a notebook: `run(path, tenant="<tenant id>")`
+(`list_tenants()` lists the active ones). Pages show tenants their widgets
+with a tenant embed and a tenant token: the developers' side is in the
+integration docs (`https://widgets.<domain>/static/integration.html`).

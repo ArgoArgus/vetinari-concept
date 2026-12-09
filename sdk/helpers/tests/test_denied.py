@@ -9,7 +9,7 @@ from playground_helpers import _bao, _config
 @pytest.fixture
 def refused(monkeypatch, requests_mock):
     monkeypatch.setattr(_bao, "token", lambda: "t")
-    requests_mock.get(f"{_config.bao_addr()}/v1/kv/data/playground/sources/warehouse", status_code=403)
+    requests_mock.get(f"{_config.bao_addr()}/v1/kv/data/playground/sources/transit", status_code=403)
 
 
 @pytest.mark.parametrize("mode, says", [
@@ -21,4 +21,4 @@ def refused(monkeypatch, requests_mock):
 def test_the_message_fits_where_the_code_runs(refused, monkeypatch, mode, says):
     monkeypatch.setenv("PLAYGROUND_MODE", mode)
     with pytest.raises(_bao.PlaygroundError, match=says):
-        _bao.read("kv/data/playground/sources/warehouse")
+        _bao.read("kv/data/playground/sources/transit")

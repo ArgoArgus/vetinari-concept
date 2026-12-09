@@ -91,27 +91,27 @@ def parquet(tmp_path_factory):
             con.execute("INSTALL spatial"); con.execute("LOAD spatial")
         except duckdb.Error:
             pytest.skip("DuckDB's spatial extension isn't available here")
-    path = tmp_path_factory.mktemp("ds") / "poi.parquet"
-    # ROWS outlets around Dar es Salaam (39.28, -6.82), a deterministic spread of about 0.4 degrees, two exactly on
+    path = tmp_path_factory.mktemp("ds") / "sites.parquet"
+    # ROWS sites around one point (39.28, -6.82), a deterministic spread of about 0.4 degrees, two exactly on
     # one spot, one at the very edge of a z12 tile; plus one row without a location.
     con.execute(f"""
         COPY (
-          SELECT 'TZ' || lpad(i::VARCHAR, 6, '0') AS poi_id,
-                 ['{"','".join(TYPES)}'][1 + i % 4] AS outlet_type,
+          SELECT 'S' || lpad(i::VARCHAR, 6, '0') AS site_id,
+                 ['{"','".join(TYPES)}'][1 + i % 4] AS kind,
                  ['Retail', 'On-trade'][1 + i % 2] AS channel,
                  -6.82 + ((i * 7919) % 1000) / 2500.0 - 0.2 AS lat,
                  39.28 + ((i * 104729) % 1000) / 2500.0 - 0.2 AS lon,
-                 (i % 50)::DOUBLE AS location_spread_m
+                 (i % 50)::DOUBLE AS spread_m
           FROM range({ROWS - 1}) t(i)
-          UNION ALL SELECT 'TZ999999', 'Bar', 'Retail', NULL, NULL, 0
+          UNION ALL SELECT 'S999999', 'Bar', 'Retail', NULL, NULL, 0
         ) TO '{path}' (FORMAT parquet)""")
     return str(path)
 
 
 @pytest.fixture
 def ds():
-    return dataset("test_poi", "test/poi.parquet", id="poi_id", lat="lat", lon="lon",
-                   properties=["outlet_type", "channel", "location_spread_m"], filters=["outlet_type", "channel"],
+    return dataset("test_sites", "test/sites.parquet", id="site_id", lat="lat", lon="lon",
+                   properties=["kind", "channel", "spread_m"], filters=["kind", "channel"],
                    low_zoom=10)
 
 
@@ -135,7 +135,9 @@ def test_registration_refuses_paths_columns_and_loose_filters():
     with pytest.raises(WidgetError, match="filters must be"):
         dataset("bad_three", "x.parquet", id="id", lat="lat", lon="lon", properties=["a"], filters=["b"])
     with pytest.raises(WidgetError, match="tenant_scope"):
-        dataset("bad_four", "x.parquet", id="id", lat="lat", lon="lon", tenant_scope={"planet": "x"})
+        dataset("bad_four", "x.parquet", id="id", lat="lat", lon="lon", tenant_scope={"widget": "x"})
+    with pytest.raises(WidgetError, match="not dimension names"):
+        dataset("bad_five", "x.parquet", id="id", lat="lat", lon="lon", tenant_scope={"two words": "x"})
 
 
 def test_rows_without_a_location_are_counted_not_drawn(tiler):
@@ -146,13 +148,13 @@ def test_rows_without_a_location_are_counted_not_drawn(tiler):
 def test_every_point_is_in_the_tiles_at_low_and_high_zoom(tiler, z):
     seen_fids, seen_ids = set(), set()
     for zxy in tiles_covering(z):
-        for f in features(tiler.tile(*zxy, fields=["outlet_type"], color="outlet_type")):
+        for f in features(tiler.tile(*zxy, fields=["kind"], color="kind")):
             seen_fids.add(f["id"])
-            assert "outlet_type" in f            # the colour property at every zoom
+            assert "kind" in f            # the colour property at every zoom
             if z >= tiler.ds.low_zoom:
-                seen_ids.add(f["poi_id"])        # the id from low_zoom on
+                seen_ids.add(f["site_id"])        # the id from low_zoom on
             else:
-                assert "poi_id" not in f          # below it: feature id and colour only
+                assert "site_id" not in f          # below it: feature id and colour only
     assert len(seen_fids) == tiler.rows       # nothing dropped, sampled or clustered
     if z >= tiler.ds.low_zoom:
         assert len(seen_ids) == tiler.rows
@@ -166,18 +168,18 @@ def test_tile_edges_are_buffered(tiler):
 
 def test_filters_match_sql_counts(tiler, parquet):
     for value in TYPES[:2]:
-        want = duckdb.sql(f"SELECT count(*) FROM '{parquet}' WHERE outlet_type = ? AND lat IS NOT NULL",
+        want = duckdb.sql(f"SELECT count(*) FROM '{parquet}' WHERE kind = ? AND lat IS NOT NULL",
                           params=[value]).fetchone()[0]
-        got = {f["id"] for zxy in tiles_covering(12) for f in features(tiler.tile(*zxy, {"outlet_type": [value]}))}
-        assert len(got) == want == tiler.count({"outlet_type": [value]})
-    both = tiler.count({"outlet_type": TYPES[:2], "channel": ["Retail"]})
-    assert both == duckdb.sql(f"SELECT count(*) FROM '{parquet}' WHERE outlet_type IN ('Bar', 'Shop') "
+        got = {f["id"] for zxy in tiles_covering(12) for f in features(tiler.tile(*zxy, {"kind": [value]}))}
+        assert len(got) == want == tiler.count({"kind": [value]})
+    both = tiler.count({"kind": TYPES[:2], "channel": ["Retail"]})
+    assert both == duckdb.sql(f"SELECT count(*) FROM '{parquet}' WHERE kind IN ('Bar', 'Shop') "
                               "AND channel = 'Retail' AND lat IS NOT NULL").fetchone()[0]
 
 
 def test_unknown_filters_and_properties_are_refused(tiler):
     with pytest.raises(WidgetError, match="can't be filtered"):
-        tiler.tile(12, 2495, 2124, {"location_spread_m": ["1"]})
+        tiler.tile(12, 2495, 2124, {"spread_m": ["1"]})
     with pytest.raises(WidgetError, match="no property"):
         tiler.tile(12, 2495, 2124, fields=["secret_column"])
     with pytest.raises(WidgetError, match="no tile"):
@@ -187,27 +189,27 @@ def test_unknown_filters_and_properties_are_refused(tiler):
 def test_a_point_by_feature_id_respects_the_filters(tiler):
     fid = next(f["id"] for zxy in tiles_covering(5) for f in features(tiler.tile(*zxy)))
     row = tiler.feature(fid)
-    assert set(row) == {"poi_id", "outlet_type", "channel", "location_spread_m"}
-    other = next(t for t in TYPES if t != row["outlet_type"])
-    assert tiler.feature(fid, {"outlet_type": [other]}) is None       # outside the map's filter: not fetched
+    assert set(row) == {"site_id", "kind", "channel", "spread_m"}
+    other = next(t for t in TYPES if t != row["kind"])
+    assert tiler.feature(fid, {"kind": [other]}) is None       # outside the map's filter: not fetched
 
 
 def test_tiles_validate_against_the_dataset_and_name_the_widget(ds):
-    @widget(title="POI", name="poi-map", category="Outlets", params={}, emits=["poi_id"])
-    def poi_map():
-        return Map(overlays=[Tiles("curated", "test_poi", filters={"outlet_type": ["Bar", "Shop"]}, color="outlet_type",
-                                   colors={"Bar": "#c00"}, label="outlet_type", popup=["channel"],
-                                   emit={"poi_id": "poi_id"})])
+    @widget(title="Sites", name="site-map", category="Sites", params={}, emits=["site_id"])
+    def site_map():
+        return Map(overlays=[Tiles("curated", "test_sites", filters={"kind": ["Bar", "Shop"]}, color="kind",
+                                   colors={"Bar": "#c00"}, label="kind", popup=["channel"],
+                                   emit={"site_id": "site_id"})])
 
-    o = render(poi_map.__widget__, {})["blocks"][0]["overlays"][0]
+    o = render(site_map.__widget__, {})["blocks"][0]["overlays"][0]
     url = o["tiles"][0]
-    assert url.split("?")[0].endswith("/api/v1/tiles/curated/test_poi/{z}/{x}/{y}")
-    assert "outlet_type=Bar&outlet_type=Shop" in url and "c=outlet_type" in url and url.endswith("&w=poi-map")
-    assert "f=outlet_type%2Cchannel%2Cpoi_id" in url
-    assert o["server"] == "curated" and o["id_field"] == "poi_id" and o["low_zoom"] == 10
-    for bad, match in ((dict(popup=["secret"]), "no property"), (dict(filters={"location_spread_m": 1}), "can't be filtered"),
+    assert url.split("?")[0].endswith("/api/v1/tiles/curated/test_sites/{z}/{x}/{y}")
+    assert "kind=Bar&kind=Shop" in url and "c=kind" in url and url.endswith("&w=site-map")
+    assert "f=kind%2Cchannel%2Csite_id" in url
+    assert o["server"] == "curated" and o["id_field"] == "site_id" and o["low_zoom"] == 10
+    for bad, match in ((dict(popup=["secret"]), "no property"), (dict(filters={"spread_m": 1}), "can't be filtered"),
                        (dict(kind="heatmap"), "draws points")):
         with pytest.raises(WidgetError, match=match):
-            Tiles("curated", "test_poi", **bad).to_json()
+            Tiles("curated", "test_sites", **bad).to_json()
     with pytest.raises(WidgetError, match="no dataset 'nope'"):
         Tiles("curated", "nope").to_json()

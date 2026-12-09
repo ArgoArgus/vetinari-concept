@@ -1,5 +1,6 @@
-"""Tenant scope: params checked and forced, output checked, fields masked, tenant data bound.
-The entitlement lookups are stubbed (the real ones read the sandbox's entitlements schema)."""
+"""Tenant scope: the generic contract. Scope kinds (direct and resolved) check params and what a render
+emits; governed columns are masked; tenant data and tiles are bound to the tenant. No database: the grants
+are a Scope built here, and resolvers are plain functions."""
 
 import pandas as pd
 import pytest
@@ -7,84 +8,123 @@ import pytest
 from playground_helpers import widgets as w
 from playground_helpers.widgets import _scope
 
-from .test_widgets import martin, no_basemap  # noqa: F401  (fixtures: a registered tile server, a stub basemap)
+from .test_widgets import no_basemap, tile_server  # noqa: F401  (fixtures: a stub basemap, a registered tile server)
 
-IN, OUT = "019e725e-6607-70c7-b94e-0199184c269b", "019e725e-8067-70db-aae7-c78288d447d4"
-GAUTENG, WESTERN_CAPE = "019e91a4-3e2e-70c1-af28-5650ce960ef4", "019e91a4-3e2e-70c1-af28-5650ce960ef5"
-ZA = w.Scope(tenant="playground:t", name="T", version="1", countries=("ZA",), country_names={"ZA": "South Africa"},
-             admin_1=("Gauteng",), location_types=("*",), fields=("outlet_name",),
-             governed=("outlet_name", "outlet_trading_days"), datasets=("accounts",))
+# Stations 1 and 2 are in the north, 3 in the south; 9 doesn't exist.
+REGION = {"1": "north", "2": "north", "3": "south"}
+IN, OUT, MISSING = "1", "3", "9"
+
+NORTH = w.Scope(tenant="acme", name="Acme", version="1",
+                grants={"region": ("north",), "dataset": ("accounts",), "column": ("contact",)},
+                governed=("contact", "phone"))
+EVERYWHERE = w.Scope(tenant="all", grants={"region": ("*",)})
 
 
 @pytest.fixture(autouse=True)
-def entitlements(monkeypatch):
-    monkeypatch.setattr(_scope, "locations_in_scope", lambda s, ids: {str(i) for i in ids if str(i) == IN})
-    monkeypatch.setattr(_scope, "admin_1_in_scope", lambda s, n: n == "Gauteng")
-    import playground_helpers.widgets._widget as wid
-    monkeypatch.setattr(wid, "locations_in_scope", _scope.locations_in_scope)
-    monkeypatch.setattr(wid, "admin_1_in_scope", _scope.admin_1_in_scope)
-    monkeypatch.setattr(_scope, "boundaries_in_scope", lambda s, ids: {str(i) for i in ids if str(i) == GAUTENG})
-    monkeypatch.setattr(wid, "boundaries_in_scope", _scope.boundaries_in_scope)
+def kinds():
+    """The kinds a projects repository would declare in widgets/scopes.py."""
+    saved = dict(_scope.KINDS_REGISTRY)
+    w.scope_kind("region")                                              # direct: the value is a region
+    w.scope_kind("station", params=["station_id"], resolve=lambda ids: pd.DataFrame(
+        [(i, REGION[i]) for i in ids if i in REGION], columns=["station_id", "region"]))
+    yield
+    _scope.KINDS_REGISTRY.clear()
+    _scope.KINDS_REGISTRY.update(saved)
 
 
-@w.widget(title="p", tenant=True, params={"location_id": w.Param("uuid", example=IN, scope="location"),
-                                         "province": w.Param(str, required=False, scope="admin_1")})
-def profile(location_id, province=None):
+@w.widget(title="card", tenant=True, params={"station_id": w.Param(str, example=IN, scope="station"),
+                                            "region": w.Param(str, required=False, scope="region")})
+def card(station_id, region=None):
     s = w.scope()
-    return w.Kpi({"who": s.tenant if s else "internal", "province": province}, value=["who", "province"])
+    return w.Kpi({"who": s.tenant if s else "internal", "region": region}, value=["who", "region"])
 
 
-@w.widget(title="l", tenant=True, emits=["location_id"], params={})
+@w.widget(title="lister", tenant=True, emits=["station_id"], params={})
 def lister():
-    return w.List(pd.DataFrame({"n": ["a", "b"], "id": [IN, OUT]}), label="n", emit={"location_id": "id"})
+    return w.List(pd.DataFrame({"n": ["a", "b"], "id": [IN, OUT]}), label="n", emit={"station_id": "id"})
 
 
-@w.widget(title="internal", params={"location_id": w.Param("uuid", example=IN)})
-def internal(location_id):
+@w.widget(title="internal", params={"station_id": w.Param(str, example=IN)})
+def internal(station_id):
     return w.Text("x")
 
 
-def test_scoped_params_are_checked_and_forced():
-    out = w.render(profile.__widget__, {"location_id": IN}, scope=ZA)
-    assert [i["value"] for i in out["blocks"][0]["items"]] == ["playground:t", "Gauteng"]   # province forced
-    assert out["tenant"]["tenant"] == "playground:t"
-    with pytest.raises(w.NotInScope) as e:
-        w.render(profile.__widget__, {"location_id": OUT}, scope=ZA)
-    assert e.value.status == 404 and e.value.code == "not_found"
-    with pytest.raises(w.NotInScope):
-        w.render(profile.__widget__, {"location_id": IN, "province": "Western Cape"}, scope=ZA)
-    assert w.render(profile.__widget__, {"location_id": OUT})["blocks"]   # internal renders aren't scoped
-    assert w.scope() is None                                               # and the scope never leaks out
+def test_direct_and_resolved_kinds():
+    assert _scope.in_scope(NORTH, "region", ["north", "south"]) == {"north"}
+    assert _scope.in_scope(NORTH, "station", [IN, "2", OUT, MISSING]) == {IN, "2"}     # unknown ids: not in scope
+    assert _scope.in_scope(EVERYWHERE, "station", [IN, OUT, MISSING]) == {IN, OUT}
+    no_grant = w.Scope(tenant="x", grants={"product": ("*",)})
+    assert _scope.in_scope(no_grant, "station", [IN]) == set()                          # no region grant: nothing
+
+
+def test_a_resolver_may_return_a_mapping_and_several_dimensions():
+    w.scope_kind("route", resolve=lambda ids: {i: {"region": "north", "operator": ["a", "b"]} for i in ids})
+    both = w.Scope(tenant="x", grants={"region": ("north",), "operator": ("a", "b")})
+    one = w.Scope(tenant="x", grants={"region": ("north",), "operator": ("a",)})
+    assert _scope.in_scope(both, "route", ["r1"]) == {"r1"}
+    assert _scope.in_scope(one, "route", ["r1"]) == set()                               # every value must be granted
+
+
+def test_declarations_are_checked():
+    with pytest.raises(w.WidgetError, match="platform's own"):
+        w.scope_kind("widget")
+    with pytest.raises(w.WidgetError, match="platform's own"):
+        w.scope_kind("x", dimension="column")
+    with pytest.raises(w.WidgetError, match="not dimension="):
+        w.scope_kind("x", dimension="region", resolve=lambda ids: {})
+    with pytest.raises(w.WidgetError, match="aren't data dimensions"):
+        w.tile_scope("tiles", "sites", force={"w": "widget"})
+    with pytest.raises(w.WidgetError, match="more than one"):
+        w.tile_scope("tiles", "sites", params=["region"], force={"region": "region"})
+
+
+def test_scoped_params_are_checked_and_filled_in():
+    out = w.render(card.__widget__, {"station_id": IN}, scope=NORTH)
+    assert [i["value"] for i in out["blocks"][0]["items"]] == ["acme", "north"]       # its only region, filled in
+    assert out["tenant"]["tenant"] == "acme"
+    for bad in ({"station_id": OUT}, {"station_id": MISSING}, {"station_id": IN, "region": "south"}):
+        with pytest.raises(w.NotInScope) as e:
+            w.render(card.__widget__, bad, scope=NORTH)
+        assert e.value.status == 404 and e.value.code == "not_found"                  # refused looks like missing
+    assert w.render(card.__widget__, {"station_id": OUT})["blocks"]                    # internal renders aren't scoped
+    assert w.scope() is None                                                            # and the scope never leaks out
 
 
 def test_only_tenant_widgets_and_granted_ones_render_for_tenants():
     with pytest.raises(_scope.NotForTenants):
-        w.render(internal.__widget__, {"location_id": IN}, scope=ZA)
-    only_others = w.Scope(**{**ZA.to_json(), "widgets": ("something-else",)})
+        w.render(internal.__widget__, {"station_id": IN}, scope=NORTH)
+    only_others = w.Scope(**{**NORTH.to_json(), "grants": {**NORTH.grants, "widget": ("something-else",)}})
     with pytest.raises(_scope.NotForTenants):
-        w.render(profile.__widget__, {"location_id": IN}, scope=only_others)
-    with pytest.raises(ValueError, match="needs every id to be scoped"):
-        w.widget(title="x", name="bad", tenant=True, params={"location_id": w.Param("uuid", example=IN)})(lambda location_id: None)
+        w.render(card.__widget__, {"station_id": IN}, scope=only_others)
+    granted = w.Scope(**{**NORTH.to_json(), "grants": {**NORTH.grants, "widget": ("card",)}})
+    assert w.render(card.__widget__, {"station_id": IN}, scope=granted)["blocks"]
+    for unscoped in (w.Param(str, example=IN), w.Param(w.UUID, example="00000000-0000-0000-0000-000000000001")):
+        with pytest.raises(ValueError, match="needs every id to be scoped"):
+            w.widget(title="x", name="bad", tenant=True, params={"station_id": unscoped})(lambda station_id: None)
+    w.widget(title="x", name="fine", tenant=True, params={"days": w.Param(int, example=7)})(lambda days: None)
 
 
 def test_emitted_ids_outside_the_scope_drop_the_render():
     with pytest.raises(w.ScopeViolation):
-        w.render(lister.__widget__, {}, scope=ZA)
+        w.render(lister.__widget__, {}, scope=NORTH)
+    assert w.render(lister.__widget__, {}, scope=EVERYWHERE)["blocks"]
     assert w.render(lister.__widget__, {})["blocks"]
 
 
-def test_fields_are_masked_and_scope_round_trips():
-    df = pd.DataFrame({"outlet_name": ["A"], "outlet_trading_days": ["Mon"], "name": ["x"]})
-    m = _scope.mask(df, ZA)
-    assert m["outlet_name"][0] == "A" and m["outlet_trading_days"][0] is None and m["name"][0] == "x"
+def test_governed_columns_are_masked_and_scope_round_trips():
+    df = pd.DataFrame({"contact": ["A"], "phone": ["123"], "name": ["x"]})
+    m = _scope.mask(df, NORTH)
+    assert m["contact"][0] == "A" and m["phone"][0] is None and m["name"][0] == "x"
     assert _scope.mask(df, None) is df
-    assert w.Scope.from_json(ZA.to_json()) == ZA
+    assert w.Scope.from_json(NORTH.to_json()) == NORTH
+    e = _scope.entitlements(NORTH)
+    assert e["grants"]["region"] == ["north"] and e["datasets"] == ["accounts"] and e["hidden_columns"] == 1
 
 
 def test_tenant_queries_are_bound_to_the_scope():
     with pytest.raises(w.WidgetError, match="only runs in a tenant render"):
         w.query("tenant", "select 1 where tenant_id = %(tenant_id)s", dataset="accounts")
-    token = _scope._set(ZA)
+    token = _scope._set(NORTH)
     try:
         with pytest.raises(_scope.NotForTenants):
             w.query("tenant", "select 1 where tenant_id = %(tenant_id)s", dataset="secrets")
@@ -94,54 +134,60 @@ def test_tenant_queries_are_bound_to_the_scope():
         _scope._reset(token)
 
 
-def test_tenant_tiles_go_through_the_gateway(martin):
-    token = _scope._set(ZA)
+def test_tenant_tiles_go_through_the_gateway(tile_server):
+    token = _scope._set(NORTH)
     try:
-        o = w.Tiles("martin", "locations_tile", filters={"admin_1": "Gauteng"}).to_json()
+        o = w.Tiles("tiles", "sites", filters={"region": "north"}).to_json()
     finally:
         _scope._reset(token)
-    assert o["tiles"][0] == ("https://widgets.playground.localhost/api/v1/tiles/martin/locations_tile/{z}/{x}/{y}"
-                             "?admin_1=Gauteng")
-
-
-@w.widget(title="b", tenant=True, emits=["boundary_id"], params={"boundary_id": w.Param("uuid", example=GAUTENG, scope="boundary")})
-def by_boundary(boundary_id):
-    return w.List(pd.DataFrame({"n": ["x"], "b": [WESTERN_CAPE]}), label="n", emit={"boundary_id": "b"})
-
-
-def test_boundaries_are_scoped_in_and_out():
-    with pytest.raises(w.NotInScope):
-        w.render(by_boundary.__widget__, {"boundary_id": WESTERN_CAPE}, scope=ZA)
-    with pytest.raises(w.ScopeViolation):          # emits a boundary outside the scope
-        w.render(by_boundary.__widget__, {"boundary_id": GAUTENG}, scope=ZA)
+    assert o["tiles"][0].endswith("/api/v1/tiles/tiles/sites/{z}/{x}/{y}?region=north")
 
 
 SQUARE = {"type": "Polygon", "coordinates": [[[28.0, -26.2], [28.1, -26.2], [28.1, -26.1], [28.0, -26.2]]]}
 EMITTING = {   # every block that passes ids on, each emitting one id inside the scope and one outside
-    "list": lambda ids: w.List(pd.DataFrame({"n": ["a", "b"], "id": ids}), label="n", emit={"location_id": "id"}),
-    "table": lambda ids: w.Table(pd.DataFrame({"n": ["a", "b"], "id": ids}), emit={"location_id": "id"}),
-    "chart": lambda ids: w.Chart(pd.DataFrame({"id": ids, "v": [1, 2]}), x="id", y="v", emit={"location_id": "id"}),
+    "list": lambda ids: w.List(pd.DataFrame({"n": ["a", "b"], "id": ids}), label="n", emit={"station_id": "id"}),
+    "table": lambda ids: w.Table(pd.DataFrame({"n": ["a", "b"], "id": ids}), emit={"station_id": "id"}),
+    "chart": lambda ids: w.Chart(pd.DataFrame({"id": ids, "v": [1, 2]}), x="id", y="v", emit={"station_id": "id"}),
     "carousel": lambda ids: w.Carousel(pd.DataFrame({"url": ["https://img.example/a.jpg"] * 2, "id": ids}),
-                                       src="url", emit={"location_id": "id"}),
+                                       src="url", emit={"station_id": "id"}),
     "map points": lambda ids: w.Map(pd.DataFrame({"lat": [-26.2, -26.1], "lon": [28.0, 28.1], "id": ids}),
-                                    lat="lat", lon="lon", emit={"location_id": "id"}),
+                                    lat="lat", lon="lon", emit={"station_id": "id"}),
     "map shapes": lambda ids: w.Map(pd.DataFrame({"geometry": [SQUARE, SQUARE], "id": ids}),
-                                    geometry="geometry", emit={"location_id": "id"}),
+                                    geometry="geometry", emit={"station_id": "id"}),
 }
 
 
 @pytest.mark.parametrize("kind", list(EMITTING))
 def test_every_emitting_block_is_checked(kind, no_basemap):
-    @w.widget(title=kind, name="emits-" + kind.replace(" ", "-"), tenant=True, emits=["location_id"], params={})
+    @w.widget(title=kind, name="emits-" + kind.replace(" ", "-"), tenant=True, emits=["station_id"], params={})
     def emits():
         return EMITTING[kind]([IN, OUT])
 
-    assert _scope.emitted(emits.__widget__, w.render(emits.__widget__, {})["blocks"]) == {"location_id": {IN, OUT}}
-    with pytest.raises(w.ScopeViolation):          # OUT is another tenant's location
-        w.render(emits.__widget__, {}, scope=ZA)
+    assert _scope.emitted(emits.__widget__, w.render(emits.__widget__, {})["blocks"]) == {"station_id": {IN, OUT}}
+    with pytest.raises(w.ScopeViolation):          # OUT is in another region
+        w.render(emits.__widget__, {}, scope=NORTH)
 
-    @w.widget(title=kind, name="emits-in-" + kind.replace(" ", "-"), tenant=True, emits=["location_id"], params={})
+    @w.widget(title=kind, name="emits-in-" + kind.replace(" ", "-"), tenant=True, emits=["station_id"], params={})
     def emits_in_scope():
-        return EMITTING[kind]([IN, IN])
+        return EMITTING[kind]([IN, "2"])
 
-    assert w.render(emits_in_scope.__widget__, {}, scope=ZA)["blocks"]
+    assert w.render(emits_in_scope.__widget__, {}, scope=NORTH)["blocks"]
+
+
+def test_discovery_finds_declarations_assigned_or_not(tmp_path):
+    from playground_helpers.widgets._widget import discover
+
+    (tmp_path / "scopes.py").write_text(
+        "from playground_helpers.widgets import scope_kind, tile_scope\n"
+        "line = scope_kind('line')\n"
+        "tile_scope('tiles', 'sites', force={'region': 'region'})\n")
+    (tmp_path / "card.py").write_text(
+        "from playground_helpers.widgets import Param, Text, widget\n"
+        "@widget(title='a', name='card-a', tenant=True, params={'line': Param(str, example='x', scope='line')})\n"
+        "def a(line):\n    return Text(line)\n"
+        "@widget(title='b', name='card-b', tenant=True, params={'depot': Param(str, example='x', scope='depot')})\n"
+        "def b(depot):\n    return Text(depot)\n")
+    d = discover(tmp_path)
+    assert set(d.scope_kinds) == {"line"} and set(d.tile_scopes) == {"tiles/sites"}
+    assert [p["error"] for p in d.problems] == [
+        "card-b: scope kind 'depot' isn't declared: add scope_kind(...) to widgets/scopes.py"]

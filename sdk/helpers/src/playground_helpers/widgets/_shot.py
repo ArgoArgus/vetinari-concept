@@ -1,6 +1,6 @@
 """A PNG of a rendered widget, drawn by the headless Chromium in the notebook image.
 
-    r = run("~/projects/widgets/outlet_profile.py")
+    r = run("~/projects/widgets/station_card.py")
     r.png()                 # the last line of a cell: the picture; through MCP, an image the agent can look at
 
 The picture is drawn from the render's own JSON (no second call to the widget

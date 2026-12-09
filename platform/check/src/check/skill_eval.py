@@ -7,8 +7,10 @@
 For each case it does what a data scientist would: a fresh clone of
 playground/projects on this workstation (its CLAUDE.md and skills), Claude Code
 connected to the user's notebook server through the playground-jupyter MCP
-endpoint, and one request such as "Build a widget that shows ... using the
-warehouse". Claude Code runs headless (`claude -p`) with only the MCP tools
+endpoint, and one request such as "Build a widget that shows ... from the
+check-outside source". The source is the checks' throwaway database
+(check/fixture.py: a table of 50 things), registered for the run and removed
+afterwards, so the eval needs no data of the team's. Claude Code runs headless (`claude -p`) with only the MCP tools
 and read-only local tools, and may not ask questions.
 
 Then it grades the result itself, from outside the agent: was a pull request
@@ -31,7 +33,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import identity, kube, web
+from . import fixture, identity, kube, web
 from .m5 import hub_api
 from .mcp_setup import endpoints, ensure_server
 
@@ -39,14 +41,12 @@ USER, PASSWORD = "second", "demo"      # demo-only password: the normal (non-adm
 HEADLESS = ("Work without asking me anything: where something is unclear, make a reasonable choice and say "
             "so in the pull request. Deliver it as a pull request and stop there: don't merge it.")
 CASES = {
-    "widget": "Build a new widget that shows, for one outlet (a warehouse location id), how many other outlets "
-              "of the same location type are within 1 km of it, and the five nearest of them with their "
-              "distance. Use the warehouse source.",
-    "app": "Build an app where someone picks a country and sees, for each province, how many verified outlets "
-           "there are per location type, as a chart and a table. Use the warehouse source.",
-    "pipeline": "Build a pipeline that publishes, for South Africa, the total motion events per day part and "
-                "motion type (stationary or moving) on the most recent day in the motion store, as a table "
-                "in curated.",
+    "widget": f"Build a new widget that shows one thing from the {fixture.NAME} source, given its id: its name, "
+              "how many things have a smaller id, and the five things with the nearest ids as a table.",
+    "app": f"Build an app where someone picks a range of ids and sees the things from the {fixture.NAME} source "
+           "in it: a chart of how many things' names have each length, and a table of the things.",
+    "pipeline": f"Build a pipeline that publishes, from the {fixture.NAME} source, how many things there are per "
+                "block of ten ids (1-10, 11-20, ...), as a table in curated.",
 }
 ALLOWED = ["mcp__playground-jupyter", "Read", "Glob", "Grep"]
 
@@ -194,33 +194,34 @@ def main(argv: list[str] | None = None) -> int:
     say(f"skill-eval as {USER}: {', '.join(cases)}; up to ${a.budget:g} each; in {run_dir}")
     clone, cfg, git_token = prepare(run_dir)
     report = []
-    try:
-        for case in cases:
-            say(f"\n== {case}: {CASES[case]}")
-            since = datetime.now(timezone.utc)
-            answer = ask_claude(clone, cfg, CASES[case], a.budget, a.timeout)
-            say(f"   claude: {answer.get('seconds')} s, {answer.get('turns')} turns, ${answer.get('cost_usd') or 0:.2f}"
-                + (f", {answer['error']}" if answer.get("error") else f", {answer.get('stopped')}"))
-            prs = pull_requests_since(git_token, since)
-            entry = {"case": case, "request": CASES[case], "claude": answer, "pull_requests": []}
-            for pr in prs:
-                checks = grade(pr, run_dir)
-                entry["pull_requests"].append({"number": pr["number"], "url": pr["html_url"],
-                                               "title": pr["title"], "files": pr["files"], "checks": checks})
-                say(f"   PR #{pr['number']} {pr['title']}: {', '.join(pr['files'])}")
-                for c in checks:
-                    say(f"     {'ok    ' if c['ok'] else 'FAILED'} {c['file']}" + (f"  picture: {c['png']}" if c.get("png") else ""))
-                    if not c["ok"]:
-                        say("       " + c["text"].replace("\n", "\n       ")[:600])
-                if a.close:
-                    close(git_token, pr)
-            checks = [c for pr in entry["pull_requests"] for c in pr["checks"]]
-            entry["passed"] = bool(prs) and bool(checks) and all(c["ok"] for c in checks)
-            say(f"   {'PASSED' if entry['passed'] else 'FAILED'}" + ("" if prs else ": no pull request was opened"))
-            report.append(entry)
-            (run_dir / "report.json").write_text(json.dumps(report, indent=2))
-    finally:
-        cfg.unlink(missing_ok=True)
+    with fixture.outside_source():   # the source the cases name, for the run and the grading
+        try:
+            for case in cases:
+                say(f"\n== {case}: {CASES[case]}")
+                since = datetime.now(timezone.utc)
+                answer = ask_claude(clone, cfg, CASES[case], a.budget, a.timeout)
+                say(f"   claude: {answer.get('seconds')} s, {answer.get('turns')} turns, ${answer.get('cost_usd') or 0:.2f}"
+                    + (f", {answer['error']}" if answer.get("error") else f", {answer.get('stopped')}"))
+                prs = pull_requests_since(git_token, since)
+                entry = {"case": case, "request": CASES[case], "claude": answer, "pull_requests": []}
+                for pr in prs:
+                    checks = grade(pr, run_dir)
+                    entry["pull_requests"].append({"number": pr["number"], "url": pr["html_url"],
+                                                   "title": pr["title"], "files": pr["files"], "checks": checks})
+                    say(f"   PR #{pr['number']} {pr['title']}: {', '.join(pr['files'])}")
+                    for c in checks:
+                        say(f"     {'ok    ' if c['ok'] else 'FAILED'} {c['file']}" + (f"  picture: {c['png']}" if c.get("png") else ""))
+                        if not c["ok"]:
+                            say("       " + c["text"].replace("\n", "\n       ")[:600])
+                    if a.close:
+                        close(git_token, pr)
+                checks = [c for pr in entry["pull_requests"] for c in pr["checks"]]
+                entry["passed"] = bool(prs) and bool(checks) and all(c["ok"] for c in checks)
+                say(f"   {'PASSED' if entry['passed'] else 'FAILED'}" + ("" if prs else ": no pull request was opened"))
+                report.append(entry)
+                (run_dir / "report.json").write_text(json.dumps(report, indent=2))
+        finally:
+            cfg.unlink(missing_ok=True)
     passed = sum(e["passed"] for e in report)
     say(f"\n{passed} of {len(report)} passed; ${sum((e['claude'].get('cost_usd') or 0) for e in report):.2f}; "
         f"report: {run_dir / 'report.json'}")

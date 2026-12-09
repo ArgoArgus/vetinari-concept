@@ -54,8 +54,7 @@ images:
   sftpgo: drakkan/sftpgo:v2.7.6                    # the files page (web client only; released 2026-09-18)
   git-sync: registry.k8s.io/git-sync/git-sync:v4.8.0   # app server and widget server sidecar
   widgets: FROM playground-notebook                # platform/widgets-server/Dockerfile (server + vendored JS)
-  nginx-unprivileged: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e   # home page, embed demo
-  python-alpine: docker.io/library/python:3.13.9-alpine3.22@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1   # embed demo's stand-in app backend (host.py)
+  nginx-unprivileged: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e   # home page
   kubectl: registry.k8s.io/kubectl:v1.37.1        # kubectl binary copied into the ops image
   ops: FROM python:3.13.16-slim-trixie             # platform/ops/Dockerfile: the charts' setup jobs, the CI runner
   act-runner: gitea/act_runner:0.6.1               # CI runner: its static binary only, in the ops image's container
@@ -100,8 +99,6 @@ python:                         # notebook image extras: sdk/images/notebook/req
 js:                             # vendored by platform/widgets-server/vendor.py (npm integrity checked), looked up 2026-11-17
   echarts: 6.1.0                 # chart blocks (ESM)
   maplibre-gl: 6.16.0            # map blocks (ESM + module worker)
-  react: 18.3.1                  # embed demo's React page only (UMD, no build step)
-  react-dom: 18.3.1
 
 llm:
   chat-model: claude-haiku-5-5

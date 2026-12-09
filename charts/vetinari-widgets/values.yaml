@@ -4,10 +4,3 @@ global:
     ops: vetinari-ops:dev
     widgets: playground-widgets:dev
 
-# DEMO-ONLY: fixed embed keys, so the embed demo's static pages can carry
-# them. Real consumers get generated ones (task ctl -- add-embed ...).
-embedDemo:
-  key: pgw_DemoOnlyEmbedKey00000001
-  # The tenant pages' embed (every call needs a tenant token); its server
-  # secret goes to the Secret embed-demo-host, which the demo's backend reads.
-  tenantKey: pgw_DemoTenantEmbedKey000001

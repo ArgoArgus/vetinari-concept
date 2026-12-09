@@ -11,14 +11,14 @@
   try { const t = localStorage.getItem("pg-gallery-theme"); const d = t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches); document.documentElement.classList.add(d ? "dark" : "light"); } catch (e) {}
 </script>
 </head>
-<body data-page="{{ page }}" data-ref="{{ ref }}" data-public-url="{{ public_url }}" data-embed-demo="{{ embed_demo }}"{% block bodyattrs %}{% endblock %}>
+<body data-page="{{ page }}" data-ref="{{ ref }}" data-public-url="{{ public_url }}"{% block bodyattrs %}{% endblock %}>
 <header class="top">
   <a class="brand" href="/"><span class="logo">▦</span> Widgets <span class="sub">Data Playground</span></a>
   <nav>
     <a href="/" {% if page == 'index' %}aria-current="page"{% endif %}>Gallery</a>
     <a href="/tenants" {% if page == 'tenants' %}aria-current="page"{% endif %}>Tenants</a>
     <a href="/docs" {% if page == 'docs' %}aria-current="page"{% endif %}>Authoring docs</a>
-    <a href="{{ embed_demo }}/" target="_blank" rel="noopener">Embed demo ↗</a>
+    <a href="/static/integration.html" target="_blank" rel="noopener">Integration docs ↗</a>
   </nav>
   <div class="tools">
     <label class="ref">Branch <select id="ref" aria-label="Branch or pull request"><option value="main">main</option></select></label>

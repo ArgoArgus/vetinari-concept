@@ -1,13 +1,4 @@
 {{ include "vetinari.scripts" . }}
 ---
-{{ include "vetinari.setupJob" (dict "ctx" . "name" "widget-embeds" "script" "widget-embeds.sh" "weight" 10
-     "args" (list .Values.embedDemo.key .Values.embedDemo.tenantKey)) }}
----
-# The example widgets and the build-widget skill, put on main of the projects
-# repository if they aren't there yet (later changes: pull requests).
-{{ include "vetinari.setupJob" (dict "ctx" . "name" "widgets-examples" "script" "playgroundctl.sh" "weight" 10
-     "args" (list "publish-projects" "widgets" ".claude/skills/build-widget")) }}
----
-# The report page's tenant token (needs the entitlements asset to have run once;
-# until then it says so and succeeds).
-{{ include "vetinari.setupJob" (dict "ctx" . "name" "embed-demo-report" "script" "embed-demo-report.sh" "weight" 20) }}
+# Embed keys and tenant tokens' signing key, re-applied from their mirrors.
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "widget-embeds" "script" "widget-embeds.sh" "weight" 10) }}

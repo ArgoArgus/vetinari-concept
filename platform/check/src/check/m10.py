@@ -1,11 +1,15 @@
 """Milestone 10 proof: embeddable widgets.
 
-1. The two doors of widgets.playground.localhost: the gallery sends anonymous
-   visitors to Keycloak; embed.js and its libraries load from any page (CORS);
-   the API answers only a known embed key from one of its origins.
+The projects repository starts with no widgets, so the check brings its own:
+fixture widgets committed to main by the platform bot (FIXTURE), and an
+embed key for them (registered with add-embed for a made-up origin, whose
+page the browser test serves itself). Both are removed at the end.
+
+1. The two doors of widgets.<domain>: the gallery sends anonymous visitors
+   to Keycloak; embed.js and its libraries load from any page (CORS); the
+   API answers only a known embed key from one of its origins.
 2. Every widget on main renders with its example parameters through the
-   public API, as the embed demo's page would (widgets whose sources aren't
-   registered are skipped); bread-outlets' figures match curated. Bad
+   public API (widgets whose sources aren't registered are skipped). Bad
    parameters are 400s, lookups answer.
 3. Embed keys: a key limited to one widget and origin, then revoked.
 4. The server pod: service account widgets, read-only on sources (a
@@ -17,15 +21,10 @@
    until the merge.
 7. Limits: a slow widget times out without stopping the others, a huge one
    is refused, a failing one shows an error id (no traceback in public).
-8. The gallery pages, signed in.
-9. A real browser on the embed demo: every widget loads and draws.
+8. The gallery pages, signed in, and the public integration docs.
+9. A real browser: the fixture widgets embedded in a page, loaded and drawn.
 10. The authoring loop in jaco's notebook: the copier template renders, and
     run() sees what the server sees (curated yes, jaco's bucket no).
-11. Outside sources (only when `warehouse`, `motion` and the tile server
-    `martin` are registered): outlet-profile and outlet-foot-traffic render
-    live and cache; outlet-map points the browser at Martin's tiles.
-
-Test widgets are committed to main by the platform bot and removed after.
 
 Run: uv run --project platform/check python -m check.m10 [--quick]
 """
@@ -37,23 +36,47 @@ import subprocess
 import sys
 import time
 import uuid
-from urllib.parse import urlsplit
 
 from . import fixture, gitea, kube, web
 from .report import Report
 
 R = Report()
 USER, OTHER, PASSWORD = "jaco", "second", "demo"   # demo-only password
-DEMO_KEY = "pgw_DemoOnlyEmbedKey00000001"           # demo-only (charts/vetinari-widgets values)
-DEMO_ORIGIN = f"https://embed-demo.{web.DOMAIN}"
 CTL = ["uv", "run", "--quiet", "--project", "platform/ops/playgroundctl", "playgroundctl"]
-SEEDED = ["outlet-map", "outlet-profile", "area-select", "product-breakdown", "bread-outlets"]
 RUN = uuid.uuid4().hex[:6]
+ORIGIN = "https://host.check.example"      # the check key's origin: the browser test serves its host page there
+KEY = ""                                   # set by setup()
+CARD, MAP = f"check-card-{RUN}", f"check-map-{RUN}"
+FIXTURE_PATH = f"widgets/check_fixture_{RUN}.py"
+FIXTURE = f'''"""Check fixtures (check.m10): made and removed by the check."""
+import pandas as pd
+from playground_helpers.widgets import Chart, Kpi, Map, Param, widget
+
+STATIONS = pd.DataFrame({{"station_id": ["a", "b", "c"], "name": ["Alpha", "Bravo", "Charlie"],
+                         "lat": [-26.2, -26.1, -26.0], "lon": [28.0, 28.1, 28.2], "n": [3.0, 5.0, 2.0]}})
 
 
-def api(path: str, key: str | None = DEMO_KEY, origin: str | None = DEMO_ORIGIN, **params):
+def stations(q, limit):
+    return [(r.station_id, r.name) for r in STATIONS.itertuples() if q.lower() in r.name.lower()][:limit]
+
+
+@widget(title="Check card", name="{CARD}", category="Checks", kind="detail",
+        params={{"station_id": Param(str, example="a", lookup=stations)}}, cache=0)
+def check_card(station_id):
+    row = STATIONS[STATIONS.station_id == station_id]
+    return [Kpi(row, value="name", caption="station_id"), Chart(STATIONS, x="name", y="n", title="All")]
+
+
+@widget(title="Check map", name="{MAP}", category="Checks", kind="picker", emits=["station_id"], params={{}}, cache=0)
+def check_map():
+    return Map(STATIONS, lat="lat", lon="lon", label="name", emit={{"station_id": "station_id"}})
+'''
+
+
+def api(path: str, key: str | None = "", origin: str | None = ORIGIN, **params):
     s = web.session()
     headers = {"Origin": origin} if origin else {}
+    key = KEY if key == "" else key
     if key:
         params["key"] = key
     return s.get(web.url("widgets", f"/api/v1{path}"), params=params, headers=headers, timeout=120)
@@ -91,10 +114,23 @@ def ctl(*args: str) -> str:
     return p.stdout
 
 
-def curated(sql: str) -> str:
-    """sql in the sandbox as its superuser (to compare a widget's figures with the table); '' if it fails
-    (e.g. curated.bread_outlets doesn't exist until its asset has run)."""
-    return fixture.psql(sql + "\n", db="sandbox", check=False).stdout.strip()
+def setup(bot) -> bool:
+    """The fixture widgets on main and an unscoped key for them."""
+    global KEY
+    import re
+    bot.put(FIXTURE_PATH, FIXTURE, f"m10: add fixtures {RUN}")
+    out = ctl("add-embed", f"check-{RUN}", "--origin", ORIGIN, "--all-widgets", "--unscoped",
+              "--description", "check.m10 (removed by the check)")
+    KEY = re.search(r"pgw_[A-Za-z0-9]{24}", out).group(0)
+    return R.true("fixture widgets on main and a check embed key", wait_for(lambda: listed(CARD) and listed(MAP), 90),
+                  f"{CARD}, {MAP}")
+
+
+def teardown(bot) -> None:
+    try:
+        ctl("remove-embed", f"check-{RUN}")
+    finally:
+        bot.delete(FIXTURE_PATH, f"m10: remove fixtures {RUN}")
 
 
 # --- 1. the doors ------------------------------------------------------------------------
@@ -104,7 +140,7 @@ def step1_gate() -> None:
     anon = web.session().get(web.url("widgets", "/"), allow_redirects=False, timeout=30)
     R.true("the gallery sends anonymous visitors to Keycloak",
            anon.status_code == 302 and f"auth.{web.DOMAIN}" in anon.headers.get("location", ""))
-    js = web.session().get(web.url("widgets", f"/embed.js?key={DEMO_KEY}"), timeout=30)
+    js = web.session().get(web.url("widgets", f"/embed.js?key={KEY}"), timeout=30)
     R.true("embed.js loads from any page (CORS *, JavaScript)",
            js.status_code == 200 and js.headers.get("access-control-allow-origin") == "*"
            and "javascript" in js.headers.get("content-type", "") and "customElements.define" in js.text)
@@ -117,12 +153,12 @@ def step1_gate() -> None:
     r = api("/widgets", origin="https://elsewhere.example")
     R.expect("API from an origin the key isn't for", (403, "forbidden_origin"), (r.status_code, r.json().get("code")))
     r = api("/widgets")
-    R.expect("API with the demo key from its origin", 200, r.status_code)
-    R.expect("CORS answers that origin", DEMO_ORIGIN, r.headers.get("access-control-allow-origin"))
+    R.expect("API with the check key from its origin", 200, r.status_code)
+    R.expect("CORS answers that origin", ORIGIN, r.headers.get("access-control-allow-origin"))
     names = [w["name"] for w in r.json().get("widgets", [])]
-    R.true(f"main's widgets are listed ({len(names)})", all(n in names for n in SEEDED), ", ".join(names))
-    pre = web.session().options(web.url("widgets", "/api/v1/widgets/bread-outlets/render"), timeout=30,
-                                headers={"Origin": DEMO_ORIGIN, "Access-Control-Request-Method": "GET"})
+    R.true(f"main's widgets are listed ({len(names)})", CARD in names and MAP in names, ", ".join(names))
+    pre = web.session().options(web.url("widgets", f"/api/v1/widgets/{CARD}/render"), timeout=30,
+                                headers={"Origin": ORIGIN, "Access-Control-Request-Method": "GET"})
     R.expect("CORS preflight", 204, pre.status_code)
 
 
@@ -134,7 +170,7 @@ def step2_renders() -> None:
     data = g_get(s, "/widgets").json()
     available = set(data["available"]["sources"]) | set(data["available"]["stores"]) | set(data["available"].get("tiles", []))
     for w in data["widgets"]:
-        if w["name"].startswith("check-"):
+        if w["name"].startswith("check-") and w["name"] not in (CARD, MAP):
             continue
         if not set(w["requires"]) <= available:
             R.ok(f"{w['name']}: skipped ({', '.join(set(w['requires']) - available)} not registered)")
@@ -143,24 +179,13 @@ def step2_renders() -> None:
         body = r.json()
         R.true(f"{w['name']}: renders ({', '.join(b['type'] for b in body.get('blocks', []))})",
                r.status_code == 200 and body.get("blocks"), body.get("message", "")[:200])
-    top = curated("select country from curated.bread_outlets where verified group by 1 order by sum(locations) desc limit 1")
-    if top:
-        body = api("/widgets/bread-outlets/render", country=top).json()
-        kpi = {i["label"]: i["value"] for i in body["blocks"][0]["items"]}
-        want = curated(f"select sum(locations), sum(bread_locations) from curated.bread_outlets "
-                       f"where country = '{top}' and verified").split("|")
-        R.expect(f"bread-outlets: {top}'s outlets and bread outlets, as in curated",
-                 [int(x) for x in want], [kpi.get("Outlets"), kpi.get("Sell bread")])
-    else:
-        R.ok("bread-outlets' figures: skipped (curated.bread_outlets is empty; its asset reads the warehouse)")
-    for params, what in (({"country": "ZA", "verified": "maybe"}, "a non-boolean"), ({}, "nothing"),
-                         ({"country": "ZA", "x": 2}, "an unknown parameter")):
-        r = api("/widgets/bread-outlets/render", **params)
-        R.expect(f"bread-outlets with {what}: 400 param_invalid", (400, "param_invalid"), (r.status_code, r.json().get("code")))
-    r = api("/widgets/bread-outlets/lookup/country", q="", limit=5)
-    R.true("bread-outlets' lookup answers (countries from curated)",
-           r.status_code == 200 and isinstance(r.json(), list) and (not top or top in [x["value"] for x in r.json()]),
-           r.text[:200])
+    body = api(f"/widgets/{CARD}/render", station_id="b").json()
+    R.expect(f"{CARD}: the figure for its parameter", "Bravo", (body.get("blocks") or [{}])[0].get("items", [{}])[0].get("value"))
+    for params, what in (({}, "nothing"), ({"station_id": "a", "x": 2}, "an unknown parameter")):
+        r = api(f"/widgets/{CARD}/render", **params)
+        R.expect(f"{CARD} with {what}: 400 param_invalid", (400, "param_invalid"), (r.status_code, r.json().get("code")))
+    r = api(f"/widgets/{CARD}/lookup/station_id", q="ch", limit=5)
+    R.true(f"{CARD}'s lookup answers", r.status_code == 200 and [x["value"] for x in r.json()] == ["c"], r.text[:200])
 
 
 # --- 3. keys ---------------------------------------------------------------------------------
@@ -168,18 +193,18 @@ def step2_renders() -> None:
 def step3_keys() -> None:
     R.section("3. Embed keys")
     name, origin = f"m10-{RUN}", "https://m10-check.example"
-    out = ctl("add-embed", name, "--origin", origin, "--widget", "bread-outlets", "--unscoped", "--description", "m10 check")
+    out = ctl("add-embed", name, "--origin", origin, "--widget", CARD, "--unscoped", "--description", "m10 check")
     import re
     key = re.search(r"pgw_[A-Za-z0-9]{24}", out).group(0)
     try:
-        ok = wait_for(lambda: api("/widgets/bread-outlets/render", key=key, origin=origin, country="ZA").status_code == 200, 30)
+        ok = wait_for(lambda: api(f"/widgets/{CARD}/render", key=key, origin=origin, station_id="a").status_code == 200, 30)
         R.true("a new key works for its widget from its origin", ok)
-        r = api("/widgets/outlet-map/render", key=key, origin=origin)
+        r = api(f"/widgets/{MAP}/render", key=key, origin=origin)
         R.expect("... and not for other widgets", (403, "widget_not_allowed"), (r.status_code, r.json().get("code")))
-        r = api("/widgets/bread-outlets/render", key=key, origin=DEMO_ORIGIN, country="ZA")
+        r = api(f"/widgets/{CARD}/render", key=key, origin=ORIGIN, station_id="a")
         R.expect("... nor from another origin", (403, "forbidden_origin"), (r.status_code, r.json().get("code")))
         listed_names = [w["name"] for w in api("/widgets", key=key, origin=origin).json()["widgets"]]
-        R.expect("... and it lists only its widgets", ["bread-outlets"], listed_names)
+        R.expect("... and it lists only its widgets", [CARD], listed_names)
     finally:
         ctl("remove-embed", name)
     gone = wait_for(lambda: api("/widgets", key=key, origin=origin).status_code == 401, 40)
@@ -358,7 +383,7 @@ def step7_limits(bot) -> None:
         took = time.time() - t0
         R.true(f"a widget over its timeout: 504 timeout, in {took:.0f} s", r.status_code == 504 and took < 15,
                r.text[:120])
-        R.expect("... and the server keeps serving others", 200, api("/widgets/bread-outlets/render", country="ZA").status_code)
+        R.expect("... and the server keeps serving others", 200, api(f"/widgets/{CARD}/render", station_id="a").status_code)
         r = api(f"/widgets/check-huge-{RUN}/render", n=1)
         R.expect("output over 1 MB: 413 too_large", (413, "too_large"), (r.status_code, r.json().get("code")))
         r = api(f"/widgets/check-broken-{RUN}/render", n=1)
@@ -379,12 +404,17 @@ def step8_gallery() -> None:
     s = web.session()
     page = web.open_protected(s, "widgets", OTHER, PASSWORD)
     R.true(f"{OTHER} gets the gallery", page.status_code == 200 and "Widgets you can drop into any web app" in page.text)
-    w = s.get(web.url("widgets", "/w/bread-outlets"), timeout=30)
-    R.true("a widget's page", w.status_code == 200 and 'data-widget="bread-outlets"' in w.text)
+    w = s.get(web.url("widgets", f"/w/{CARD}"), timeout=30)
+    R.true("a widget's page", w.status_code == 200 and f'data-widget="{CARD}"' in w.text)
     docs = s.get(web.url("widgets", "/docs"), timeout=30)
     R.true("the authoring docs", docs.status_code == 200 and "Writing a widget" in docs.text)
+    tenants = g_get(s, "/tenants")
+    R.true("the tenants page's data (entitlements readable)", tenants.status_code == 200 and "tenants" in tenants.json(),
+           tenants.text[:120])
     keys = g_get(s, "/embeds").json()
-    R.true("the snippet panel knows the demo key", any(k["key"] == DEMO_KEY for k in keys))
+    R.true("the snippet panel knows the check key", any(k["key"] == KEY for k in keys))
+    pub = web.session().get(web.url("widgets", "/static/integration.html"), timeout=30)
+    R.true("the integration docs are public", pub.status_code == 200 and "tenant-token" in pub.text)
 
 
 # --- 9. a real browser -----------------------------------------------------------------------------------
@@ -399,9 +429,15 @@ async def main():
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
         await pg.add_init_script("window.__ev=[];for(const k of ['loaded','error']) document.addEventListener('pg-widget:'+k, e=>window.__ev.push([k, e.target.getAttribute('name'), e.detail.code||'']))")
-        await pg.goto("https://embed-demo." + os.environ["DOMAIN"] + "/react.html", wait_until="domcontentloaded")
-        await asyncio.sleep(5)   # the React app picks the tenant's first outlet, then shows its widgets
-        want = await pg.evaluate("document.querySelectorAll('pg-widget:not([hidden])').length")
+        # A host page as a developer would write it (the script once, then elements), served by the browser
+        # itself at the key's origin, so its calls to the widget host are cross-origin like any app's.
+        page = ('<!doctype html><html><head><script type="module" src="https://widgets.' + os.environ["DOMAIN"]
+                + '/embed.js?key=' + os.environ["KEY"] + '"></script></head><body>'
+                + '<pg-widget name="' + os.environ["CARD"] + '" station-id="a"></pg-widget>'
+                + '<pg-widget name="' + os.environ["MAP"] + '"></pg-widget></body></html>')
+        await pg.route(os.environ["ORIGIN"] + "/", lambda route: route.fulfill(status=200, content_type="text/html", body=page))
+        await pg.goto(os.environ["ORIGIN"] + "/", wait_until="domcontentloaded")
+        want = 2
         for _ in range(60):
             if len(await pg.evaluate("window.__ev")) >= want: break
             await pg.evaluate("window.scrollBy(0, 500)"); await asyncio.sleep(1)
@@ -416,7 +452,7 @@ asyncio.run(main())
 
 
 def step9_browser() -> None:
-    R.section("9. A real browser on the embed demo")
+    R.section("9. A real browser: the fixture widgets in a host page")
     traefik = kube.kubectl("-n", "vetinari", "get", "svc", "traefik", "-o", "jsonpath={.spec.clusterIP}").stdout
     image = kube.kubectl("-n", "vetinari", "get", "deploy", "marimo-apps",
                          "-o", "jsonpath={.spec.template.spec.containers[0].image}").stdout
@@ -426,6 +462,8 @@ def step9_browser() -> None:
                                            "command": ["python", "-"],
                                            "env": [{"name": "TRAEFIK", "value": traefik},
                                                    {"name": "DOMAIN", "value": web.DOMAIN},
+                                                   {"name": "KEY", "value": KEY}, {"name": "CARD", "value": CARD},
+                                                   {"name": "MAP", "value": MAP}, {"name": "ORIGIN", "value": ORIGIN},
                                                    {"name": "PLAYWRIGHT_BROWSERS_PATH", "value": "/opt/ms-playwright"}]}]}}
     p = kube.kubectl("-n", "vetinari", "run", pod, "--rm", "-i", "--restart=Never", "--quiet", f"--image={image}",
                      f"--overrides={json.dumps(overrides)}", "--pod-running-timeout=5m", input=BROWSER, check=False,
@@ -436,20 +474,13 @@ def step9_browser() -> None:
         R.bad(f"browser pod: {(p.stdout + p.stderr)[-300:]}")
         return
     loaded = {n for k, n, _ in res["events"] if k == "loaded"}
-    failed = [(n, c) for k, n, c in res["events"] if k == "error" and c != "source_unavailable"]
-    R.true(f"every widget on the page loads ({len(loaded)} of {res['want']})", not failed and len(loaded) >= res["want"] - 2,
+    failed = [(n, c) for k, n, c in res["events"] if k == "error"]
+    R.true(f"both widgets on the page load ({len(loaded)} of {res['want']})", not failed and len(loaded) >= res["want"],
            str(failed))
     charts = {n: c for n, c, _ in res["drawn"]}
     maps = {n: m for n, _, m in res["drawn"]}
-    av = g_get(gallery(), "/widgets").json()["available"]
-    if "martin" in av.get("tiles", []) or "warehouse" in av["sources"]:
-        R.true("maps draw (MapLibre)", any(maps.values()), str(maps))
-    else:
-        R.ok("maps: skipped (neither the tile server nor the warehouse is registered)")
-    if curated("select count(*) from curated.bread_outlets") not in ("", "0"):
-        R.true("charts draw (canvas): bread-outlets", charts.get("bread-outlets", 0) >= 1, str(charts))
-    else:
-        R.ok("charts: skipped (curated.bread_outlets is empty)")
+    R.true(f"the chart draws (canvas): {CARD}", charts.get(CARD, 0) >= 1, str(charts))
+    R.true(f"the map draws (MapLibre): {MAP}", maps.get(MAP), str(maps))
     R.true("theme='auto' follows the page's dark class", res["dark"])
     R.expect("no script errors", [], res["errors"])
 
@@ -498,75 +529,40 @@ def step10_authoring(bot) -> None:
         R.bad(f"authoring in the notebook: {(p.stdout + p.stderr)[-300:]}")
         return
     R.true("copier renders the widget template", res["template"])
-    if isinstance(res["run"], str) and "SourceUnavailable" in res["run"]:
-        R.ok("run(): skipped (the template reads the warehouse, which isn't registered)")
-    else:
-        R.true("run() renders it like the server", isinstance(res["run"], list) and "kpi" in res["run"], str(res["run"]))
+    R.true("run() renders it like the server", isinstance(res["run"], list) and "kpi" in res["run"], str(res["run"]))
     R.true("in a notebook, query('curated') reads curated", res["curated"])
     R.expect("... as curated_reader (what the widget server sees)", "curated_reader", res["role"])
     R.expect("... and refuses the person's own bucket", "refused", res["own bucket"])
 
 
-# --- 11. outside sources --------------------------------------------------------------------------------------
-
-def martin_origin() -> str:
-    """The registered tile server martin's origin (scheme://host), from playgroundctl's mirror."""
-    raw = kube.kubectl("-n", "vetinari", "get", "configmap", "tile-servers", "-o", "jsonpath={.data.servers}",
-                       check=False).stdout
-    url = json.loads(raw or "{}").get("martin", {}).get("url", "")
-    return "{0.scheme}://{0.netloc}".format(urlsplit(url)) if url else ""
-
-
-def step11_outside() -> None:
-    R.section("11. Outside sources (warehouse, motion, the martin tile server)")
-    s = gallery()
-    av = g_get(s, "/widgets").json()["available"]
-    if "martin" in av.get("tiles", []):
-        r = api("/widgets/outlet-map/render", province="Gauteng", verified="true")
-        body = r.json()
-        overlays = body.get("blocks", [{}])[0].get("overlays", []) if r.ok else []
-        R.true("outlet-map: Martin's heatmap and location tiles, filtered for Gauteng",
-               [o["layer"] for o in overlays] == ["locations_heatmap", "locations"]
-               and all("admin_1=Gauteng" in o["tiles"][0] for o in overlays), r.text[:200])
-        R.expect("... and the page may fetch tiles only from that server", [martin_origin()], body.get("tile_hosts"))
-    else:
-        R.ok("outlet-map: skipped (no tile server 'martin' registered)")
-    if "warehouse" not in av["sources"] or "motion" not in av["stores"]:
-        R.ok("skipped: warehouse and motion aren't both registered")
+def run_all(quick: bool, full: bool = True) -> None:
+    """The checks, with the fixtures around them. full=False: the subset task check runs (main.py)."""
+    bot = gitea.bot()
+    if not R.run("fixtures", lambda: setup(bot)):
+        teardown(bot)
         return
-    ids = api("/widgets/outlet-profile/lookup/location_id", q="", limit=3).json()
-    R.true("outlet-profile's lookup lists outlets", isinstance(ids, list) and ids, str(ids)[:200])
-    if not ids:
-        return
-    loc = ids[0]["value"]
-    r = api("/widgets/outlet-profile/render", location_id=loc)
-    R.true("outlet-profile renders an outlet live from the warehouse",
-           r.status_code == 200 and r.json()["blocks"][0]["type"] in ("kpi", "text"), r.text[:200])
-    t0 = time.time()
-    r = api("/widgets/outlet-foot-traffic/render", location_id="019e725e-6607-70c7-b94e-0199184c269b", days=1)
-    took = time.time() - t0
-    R.true(f"outlet-foot-traffic reads motion for its cell ({took:.1f} s)", r.status_code == 200 and r.json()["blocks"],
-           r.text[:200])
-    r2 = api("/widgets/outlet-foot-traffic/render", location_id="019e725e-6607-70c7-b94e-0199184c269b", days=1)
-    R.true("... and the second render comes from the cache", r2.ok and r2.json().get("cached") is True)
+    try:
+        R.run("gate", step1_gate)
+        R.run("renders", step2_renders)
+        if full:
+            R.run("keys", step3_keys)
+        R.run("pod", step4_pod)
+        if full:
+            R.run("reload", lambda: step5_reload(bot))
+            if not quick:
+                R.run("preview", lambda: step6_preview(bot))
+            R.run("limits", lambda: step7_limits(bot))
+        R.run("gallery", step8_gallery)
+        if not quick:
+            R.run("browser", step9_browser)
+        if full:
+            R.run("authoring", lambda: step10_authoring(bot))
+    finally:
+        teardown(bot)
 
 
 def main(argv: list[str] | None = None) -> int:
-    quick = "--quick" in (argv if argv is not None else sys.argv[1:])
-    bot = gitea.bot()
-    R.run("gate", step1_gate)
-    R.run("renders", step2_renders)
-    R.run("keys", step3_keys)
-    R.run("pod", step4_pod)
-    R.run("reload", lambda: step5_reload(bot))
-    if not quick:
-        R.run("preview", lambda: step6_preview(bot))
-    R.run("limits", lambda: step7_limits(bot))
-    R.run("gallery", step8_gallery)
-    if not quick:
-        R.run("browser", step9_browser)
-    R.run("authoring", lambda: step10_authoring(bot))
-    R.run("outside", step11_outside)
+    run_all("--quick" in (argv if argv is not None else sys.argv[1:]))
     print()
     print("MILESTONE 10: all checks passed" if R.failed == 0 else f"MILESTONE 10: {R.failed} checks FAILED")
     return 1 if R.failed else 0

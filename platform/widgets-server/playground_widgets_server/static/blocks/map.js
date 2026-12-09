@@ -26,29 +26,26 @@ function basemap(b, dark) {
   return {tiles, attribution: bm.attribution || ""};
 }
 
-// H3 cell heatmaps (a source with h3_resolution and count, e.g. Martin's
-// locations_heatmap_tile: one point per H3 cell below z13, one per outlet from
-// z13). Each kernel covers its cell's real size in pixels at every zoom, so
-// neighbouring cells blend into a surface instead of a grid of dots, and the
-// weight is ln(count) against a typical busy cell at that resolution.
-// Constants from ../mapping-demo (src/config.js MARKET_HEAT).
+// H3 cell heatmaps (a source with h3_resolution and count: one point per H3
+// cell, or one per location when zoomed in). Each kernel covers its cell's real
+// size in pixels at every zoom, so neighbouring cells blend into a surface
+// instead of a grid of dots, and the weight is ln(count) against a busy cell at
+// that resolution (`peak`: defaults tuned on dense point data; a source with
+// sparser cells draws paler).
 const H3HEAT = {
   edge: {1: 418676, 2: 158244, 3: 59811, 4: 22606, 5: 8544, 6: 3229, 7: 1221, 8: 461, 9: 174},   // metres
   peak: {1: 200000, 2: 71810, 3: 60545, 4: 24333, 5: 11342, 6: 4163, 7: 2090, 8: 947, 9: 154},
-  kernel: 1.6,                   // radius in cell spacings (√3 × edge); mapping-demo uses 2 on a busier basemap
+  kernel: 1.6,                   // radius in cell spacings (√3 × edge)
   curve: [[0, 0], [0.3, 0.02], [0.55, 0.15], [0.75, 0.45], [0.9, 0.8], [1, 1]],
   pointMeters: 110, pointWeight: 0.3, intensity: 2.4,
 };
-// Heroicons (outline), the icon set ../frontend's map toolbar uses.
+// Heroicons (outline).
 const ICONS = {
   draw: "m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10",
   clear: "m14.74 9-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 0 1-2.244 2.077H8.084a2.25 2.25 0 0 1-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 0 0-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 0 1 3.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 0 0-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 0 0-7.5 0",
   home: "m2.25 12 8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25",
 };
-const MPP0 = 70360;              // metres per pixel at z0 (512 px tiles, ~26°S)
-// A filter keeps fewer outlets per cell: scale the peaks so a filtered map still uses the ramp.
-const FILTER_SHARE = {outlet_category: 0.25, outlet_type: 0.08, outlet_consumption_type: 0.5,
-  product_category: 0.5, product_sub_category: 0.25, product: 0.12};
+const MPP0 = 78271;              // metres per pixel at z0 (512 px tiles, at the equator)
 // Density ramp: transparent at the low end (no pale wash over sparse areas),
 // the playground blues through to deep navy for the busiest cores.
 const H3RAMP = {
@@ -58,7 +55,7 @@ const H3RAMP = {
          [0.85, "#86b6ef"], [1, "#cde2fb"]],
 };
 function h3Paint(o, dark) {
-  const share = Object.keys(o.filters || {}).reduce((m, k) => m * (FILTER_SHARE[k] ?? 1), 1);
+  const share = 1;               // the peaks hold for unfiltered sources; a filtered one draws paler
   const byRes = (table, fallback) => ["match", ["get", "h3_resolution"],
     ...Object.entries(table).flatMap(([r, v]) => [Number(r), v]), fallback];
   const cell = ["==", ["get", "kind"], "cell"];
@@ -90,7 +87,7 @@ const HEX = {
 };
 const HEX_OPACITY = [0.35, 0.85];
 
-// Vector tile overlays (registered tile servers, e.g. Martin). Only hosts the
+// Vector tile overlays (registered tile servers). Only hosts the
 // widget server listed for this render (layout.tile_hosts) may serve them.
 // A tile URL with one query parameter set (or removed); keeps {z}/{x}/{y} intact.
 function withParam(url, key, value) {
@@ -103,7 +100,7 @@ function withParam(url, key, value) {
 
 // Hexagons (Tiles(kind="hexagons")): the H3 cells a heatmap source sends (one point per cell, with its
 // h3_index and count) drawn as their outlines, coloured by count. Where the source sends one point per location
-// instead (Martin's heatmap from z13) they are grouped into finer cells here. Tiles overlap by a buffer, so a
+// instead (some sources do when zoomed in) they are grouped into finer cells here. Tiles overlap by a buffer, so a
 // cell or a location can arrive twice: each is counted once.
 const HEX_RES_FROM_POINTS = (zoom) => Math.min(12, Math.max(9, Math.floor(zoom) - 3));
 
@@ -354,7 +351,7 @@ export async function mount(box, b, ctx) {
       map.on("click", `${id}-hex`, (e) => {
         const n = e.features[0]?.properties?.count;
         if (n !== undefined) new maplibregl.Popup({closeButton: false}).setLngLat(e.lngLat)
-          .setText(`${Number(n).toLocaleString()} outlet${Number(n) === 1 ? "" : "s"}`).addTo(map);
+          .setText(`${Number(n).toLocaleString()}`).addTo(map);
       });
       map.on("mouseenter", `${id}-hex`, () => { map.getCanvas().style.cursor = "pointer"; });
       map.on("mouseleave", `${id}-hex`, () => { map.getCanvas().style.cursor = ""; });
@@ -450,8 +447,8 @@ export async function mount(box, b, ctx) {
     return [...seen.values()];
   };
   // After a drill, frame the children. A level that only repeats its parent
-  // (one child with the same name: South Africa's districts and "suburbs") is skipped.
-  // Martin's drilled tiles can take a few seconds: check whenever a source finishes
+  // (one child with the same name) is skipped.
+  // Drilled tiles can take a few seconds: check whenever a source finishes
   // loading, until the new level's features (parent_id = the clicked one) are there.
   let settling = null;
   const settle = () => {
@@ -513,8 +510,8 @@ export async function mount(box, b, ctx) {
 
   // draw="<param>": a freehand area, emitted as "lon lat,lon lat,..." (at most 80 points).
   let drawing = false;
-  // Map actions: a floating toolbar at the top centre, like ../frontend's map
-  // toolbar (icon buttons with tooltips; the active tool underlined in the brand colour).
+  // Map actions: a floating toolbar at the top centre (icon buttons with
+  // tooltips; the active tool underlined in the brand colour).
   const toolbar = document.createElement("nav");
   toolbar.className = "pg-toolbar";
   toolbar.setAttribute("aria-label", "Map actions");

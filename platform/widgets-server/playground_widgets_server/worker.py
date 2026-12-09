@@ -59,6 +59,8 @@ def main(conn) -> None:
                               "examples": {n: s.example() for n, s in found.widgets.items()},
                               "problems": found.problems,
                               "datasets": {n: d.describe() for n, d in found.datasets.items()},
+                              "scope_kinds": {n: k.describe() for n, k in found.scope_kinds.items()},
+                              "tile_scopes": {n: t.describe() for n, t in found.tile_scopes.items()},
                               "taxonomy": {"categories": CATEGORIES, "kinds": KINDS}}}
             elif op == "render":
                 found = revision(req["root"], req["prefix"])

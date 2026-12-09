@@ -17,10 +17,10 @@ def test_row_counts_and_long_values_read_well():
 
 def test_notes_come_from_the_catalog_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(_describe, "NOTES", tmp_path)
-    assert "add what you learn to ~/projects/catalog/warehouse.md" in _describe._notes("warehouse")[0]
-    (tmp_path / "warehouse.md").write_text("Country = split_part(iso3166_2, '-', 1).\n")
-    assert _describe._notes("warehouse") == ["notes (~/projects/catalog/warehouse.md):",
-                                             "  Country = split_part(iso3166_2, '-', 1)."]
+    assert "add what you learn to ~/projects/catalog/transit.md" in _describe._notes("transit")[0]
+    (tmp_path / "transit.md").write_text("Region = the first part of station_code.\n")
+    assert _describe._notes("transit") == ["notes (~/projects/catalog/transit.md):",
+                                             "  Region = the first part of station_code."]
 
 
 def test_a_description_is_text_for_agents_and_data_for_code():
@@ -50,10 +50,10 @@ def test_deliver_commits_only_the_paths_given_and_opens_a_pull_request(clone, re
     (clone / "widgets").mkdir()
     (clone / "widgets" / "hours.py").write_text("x = 1\n")
     (clone / "scratch.txt").write_text("not this\n")
-    out = ph.deliver(["widgets/hours.py"], "Outlet hours widget", "Checked with check().")
-    assert out.number == 7 and out.branch == "jaco/outlet-hours-widget" and out.url.endswith("/pulls/7")
-    assert made.last_request.json() == {"head": "jaco/outlet-hours-widget", "base": "main",
-                                        "title": "Outlet hours widget", "body": "Checked with check()."}
+    out = ph.deliver(["widgets/hours.py"], "Station hours widget", "Checked with check().")
+    assert out.number == 7 and out.branch == "jaco/station-hours-widget" and out.url.endswith("/pulls/7")
+    assert made.last_request.json() == {"head": "jaco/station-hours-widget", "base": "main",
+                                        "title": "Station hours widget", "body": "Checked with check()."}
     assert made.last_request.headers["Authorization"] == "token t0k"
     shown = subprocess.run(["git", "-C", str(clone), "show", "--stat", "--format=%s", "HEAD"],
                            capture_output=True, text=True).stdout

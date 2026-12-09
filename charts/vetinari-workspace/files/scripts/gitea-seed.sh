@@ -28,6 +28,6 @@ cd "$work/projects"
 git init -q -b main
 git -c user.name="playground-bot" -c user.email="bot@${domain}" add -A
 git -c user.name="playground-bot" -c user.email="bot@${domain}" \
-  commit -q -m "Initial import of the example pipelines and apps"
+  commit -q -m "Initial import: the layout, guidance and skills"
 git push -q "$url" main
 echo "playground/projects: seeded from projects/ ($(git rev-parse --short HEAD))"

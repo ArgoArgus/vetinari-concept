@@ -9,13 +9,14 @@ A pipeline asset is a function in `pipelines/pipelines/assets/<file>.py` that
 Dagster runs as the `pipelines` identity: it reads sources, stores and
 `curated`, and writes its own table(s) to `curated`, where apps, widgets and
 everyone can read them. Dagster loads every module in that folder; nothing
-else needs changing. It runs daily at 06:00 (`all_assets_job`: every group
-except `rugby`) or when someone clicks Materialize in https://dagster.playground.localhost.
+else needs changing. It runs when someone clicks Materialize in
+https://dagster.<domain>, or on a schedule the team adds in
+`pipelines/pipelines/definitions.py` (none yet).
 
-**Choose it** when a live query would be slow or repeated (country-wide
-counts, several days of the motion store, joins across sources), when the
+**Choose it** when a live query would be slow or repeated (counts over
+everything, several days of a store's files, joins across sources), when the
 result needs an LLM, or when an app or widget needs a table that doesn't
-exist yet. A district-sized query that takes a second or two can stay live
+exist yet. A small query that takes a second or two can stay live
 in the widget or app instead.
 
 ## Where you work
@@ -29,7 +30,7 @@ Files in this local folder don't run.
 0. **Start from an up-to-date clone**: `from playground_helpers import update_projects; update_projects()`.
 
 1. **Pin down the ask** in one or two questions at most (skip what they said):
-   what one row of the output is (an outlet, an area and day, a match...), its
+   what one row of the output is (a customer, an area and day, an order...), its
    columns, which data it comes from, and how fresh it must be (daily, or on
    demand). Name the asset and its table the same: lowercase with underscores.
 
@@ -37,20 +38,19 @@ Files in this local folder don't run.
    ```python
    from playground_helpers import describe
    describe()                         # every source, store and sandbox schema
-   describe("warehouse")              # a source's tables; describe("warehouse.<table>") for one table
-   describe("motion/<dataset>")       # a store's layout, columns and sample rows
+   describe("<source>")               # a source's tables; describe("<source>.<table>") for one table
+   describe("<store>/<dataset>")      # a store's layout, columns and sample rows
    describe("curated")                # what pipelines already publish (reuse it: deps=[...])
    ```
    Each prints the team's notes from `catalog/<name>.md` under the structure:
    read them, they hold the joins, codes and traps. Prototype the query in the
    kernel with a `LIMIT` or one small area, and time it.
 
-3. **Write the asset.** Scaffold from the clone's root, or follow
-   `pipelines/pipelines/assets/bread.py` (a warehouse query) or `rugby.py`
-   (several assets, the motion store, partitions, an LLM):
+3. **Write the asset.** Scaffold from the clone's root (or follow the closest
+   asset in `pipelines/pipelines/assets/`, once there are some):
    ```python
    import pathlib, subprocess
-   subprocess.run(["copier", "copy", "--defaults", "-d", "asset_name=<name>", "-d", "source=<warehouse|curated>",
+   subprocess.run(["copier", "copy", "--defaults", "-d", "asset_name=<name>", "-d", "source=<curated|source name>",
                    "-d", "description=<one sentence>", "/opt/playground/templates/pipeline-asset",
                    str(pathlib.Path("~/projects").expanduser())], check=True)
    ```
@@ -66,8 +66,8 @@ Files in this local folder don't run.
      return `dg.MaterializeResult(metadata={"rows": ...})`.
    - Don't add `from __future__ import annotations` (Dagster then can't see
      the `context` type). Set `SET memory_limit = '2GB'` in DuckDB for big reads.
-   - The motion store: use `pipelines/sources/motion.py` (`motion_day_files`),
-     never a glob (see `catalog/motion.md`). LLM calls: `llm_chat(...)`.
+   - A store's files: read what its catalog note says (some keep old versions
+     next to the current ones, so a glob double counts). LLM calls: `llm_chat(...)`.
 
 4. **Test it as Dagster will run it**, and fix until it says `ok`:
    ```python
@@ -99,8 +99,9 @@ Files in this local folder don't run.
 
 ## Don'ts
 
-- Don't write `curated`, `entitlements` or tenant schemas by name: through
-  `target_schema()` only.
+- Don't write `curated` or tenant schemas by name: through `target_schema()`
+  only. `entitlements` (who customers are and what they may see) is written
+  only by an asset made for it: see `widgets/README.md`, "Tenants".
 - Don't paste values into SQL: placeholders (`%s`, `?`) only.
 - No pip installs or downloads: pods have no internet; the pipeline image has
   a fixed set of packages (pandas, duckdb, psycopg, dlt, geopandas, h3...).

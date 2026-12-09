@@ -39,6 +39,8 @@ class Revision:
     examples: dict = field(default_factory=dict)
     problems: list = field(default_factory=list)
     datasets: dict = field(default_factory=dict)     # name -> Dataset (widgets/datasets.py)
+    tile_scopes: dict = field(default_factory=dict)  # "server/source" -> TileScope (widgets/scopes.py)
+    scope_kinds: dict = field(default_factory=dict)  # name -> describe() of a scope_kind (widgets/scopes.py)
     taxonomy: dict = field(default_factory=dict)
     loaded_at: float = 0.0
 
@@ -90,12 +92,16 @@ class Registry:
             rev.taxonomy = res["ok"].get("taxonomy", {})
             from playground_helpers.widgets._datasets import Dataset
 
+            from playground_helpers.widgets._scope import TileScope
+
             rev.datasets = {n: Dataset.from_json(d) for n, d in (res["ok"].get("datasets") or {}).items()}
+            rev.tile_scopes = {k: TileScope.from_json(d) for k, d in (res["ok"].get("tile_scopes") or {}).items()}
+            rev.scope_kinds = res["ok"].get("scope_kinds") or {}
             known = rev.taxonomy.get("categories", {})
             for w in rev.widgets.values():
                 if not w.get("category"):
-                    rev.problems.append({"file": w["module"], "error": f"{w['name']}: no category "
-                                         f"(@widget(category=...): {', '.join(known)})", "warning": True})
+                    rev.problems.append({"file": w["module"], "error": f"{w['name']}: no category (@widget(category=...)"
+                                         + (f": {', '.join(known)})" if known else ")"), "warning": True})
                 elif known and w["category"] not in known:
                     rev.problems.append({"file": w["module"], "error": f"{w['name']}: category {w['category']!r} "
                                          f"isn't one of {', '.join(known)}", "warning": True})

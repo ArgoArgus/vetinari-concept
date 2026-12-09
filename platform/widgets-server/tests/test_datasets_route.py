@@ -9,12 +9,13 @@ from playground_helpers.widgets._datasets import Dataset
 from playground_widgets_server import tilegate
 from playground_widgets_server.app import ApiError, _dataset_query
 
-POI = Dataset("tz_poi", "tz/poi.parquet", "poi_id", "lat", "lon", ("outlet_type", "channel", "country"),
-              ("outlet_type", "channel"))
-SCOPED = Dataset("tz_poi", "tz/poi.parquet", "poi_id", "lat", "lon", ("outlet_type", "channel", "country"),
-                 ("outlet_type", "channel"), tenant_scope=(("countries", "country"), ("location_types", "outlet_type")))
-TZ = w.Scope(tenant="t", countries=("TZ",), country_names={"TZ": "Tanzania"}, location_types=("bar",),
-             location_type_names=("Bar",), fields=("*",))
+SITES = Dataset("sites", "sites/sites.parquet", "site_id", "lat", "lon", ("kind", "name", "region"),
+                ("kind", "name"))
+SCOPED = Dataset("sites", "sites/sites.parquet", "site_id", "lat", "lon", ("kind", "name", "region"),
+                 ("kind", "name"), tenant_scope=(("region", "region"), ("site_kind", "kind")))
+NORTH = w.Scope(tenant="t", grants={"region": ("north",), "site_kind": ("depot",)})
+EVERY = w.Scope(tenant="t2", grants={"region": ("*",), "site_kind": ("*",)})
+NO_REGION = w.Scope(tenant="t3", grants={"site_kind": ("*",)})
 
 
 def req(query: str) -> Request:
@@ -28,32 +29,38 @@ def refused(fn) -> tuple[int, str]:
 
 
 def test_only_declared_filters_and_properties():
-    assert _dataset_query(req("outlet_type=Bar&outlet_type=Shop&f=channel&c=outlet_type&w=x&key=k"), POI, None) == (
-        {"outlet_type": ["Bar", "Shop"]}, ["channel"], "outlet_type")
-    assert refused(lambda: _dataset_query(req("lat=1"), POI, None)) == (400, "param_invalid")
-    assert refused(lambda: _dataset_query(req("f=secret"), POI, None)) == (400, "param_invalid")
-    assert refused(lambda: _dataset_query(req("c=lat"), POI, None)) == (400, "param_invalid")
+    assert _dataset_query(req("kind=depot&kind=shop&f=name&c=kind&w=x&key=k"), SITES, None) == (
+        {"kind": ["depot", "shop"]}, ["name"], "kind")
+    assert refused(lambda: _dataset_query(req("lat=1"), SITES, None)) == (400, "param_invalid")
+    assert refused(lambda: _dataset_query(req("f=secret"), SITES, None)) == (400, "param_invalid")
+    assert refused(lambda: _dataset_query(req("c=lat"), SITES, None)) == (400, "param_invalid")
 
 
 def test_tenants_are_refused_unless_the_dataset_declares_a_scope():
-    assert refused(lambda: _dataset_query(req(""), POI, TZ)) == (403, "dataset_not_for_tenants")
+    assert refused(lambda: _dataset_query(req(""), SITES, NORTH)) == (403, "dataset_not_for_tenants")
 
 
 def test_a_declared_scope_is_forced():
-    filters, _, _ = _dataset_query(req(""), SCOPED, TZ)
-    assert filters == {"country": ["TZ"], "outlet_type": ["Bar"]}
-    filters, _, _ = _dataset_query(req("outlet_type=Bar&outlet_type=Shop"), SCOPED, TZ)
-    assert filters["outlet_type"] == ["Bar"]                     # Shop isn't the tenant's
-    assert refused(lambda: _dataset_query(req("outlet_type=Shop"), SCOPED, TZ)) == (403, "out_of_scope")
+    filters, _, _ = _dataset_query(req(""), SCOPED, NORTH)
+    assert filters == {"region": ["north"], "kind": ["depot"]}
+    filters, _, _ = _dataset_query(req("kind=depot&kind=shop"), SCOPED, NORTH)
+    assert filters["kind"] == ["depot"]                          # shop isn't the tenant's
+    assert refused(lambda: _dataset_query(req("kind=shop"), SCOPED, NORTH)) == (403, "out_of_scope")
+
+
+def test_star_grants_everything_and_no_grant_refuses():
+    filters, _, _ = _dataset_query(req("kind=shop"), SCOPED, EVERY)
+    assert filters == {"kind": ["shop"]}
+    assert refused(lambda: _dataset_query(req(""), SCOPED, NO_REGION)) == (403, "out_of_scope")
 
 
 def test_gallery_renders_take_dataset_tiles_from_the_gallery_route_for_the_branch():
-    base = "https://widgets.playground.localhost"
+    base = "https://widgets.example.test"
     layout = {"blocks": [{"type": "map", "overlays": [
-        {"tiles": [base + "/api/v1/tiles/curated/tz_poi/{z}/{x}/{y}?c=outlet_type&w=poi-map"]},
-        {"tiles": ["https://tiles.example/locations_tile/{z}/{x}/{y}"]}]}]}
+        {"tiles": [base + "/api/v1/tiles/curated/sites/{z}/{x}/{y}?c=kind&w=site-map"]},
+        {"tiles": ["https://tiles.example/sites/{z}/{x}/{y}"]}]}]}
     out = tilegate.datasets_for_gallery(layout, base, "jaco/branch")
     assert out["blocks"][0]["overlays"][0]["tiles"] == [
-        base + "/gallery-api/v1/tiles/curated/tz_poi/{z}/{x}/{y}?c=outlet_type&w=poi-map&_ref=jaco%2Fbranch"]
+        base + "/gallery-api/v1/tiles/curated/sites/{z}/{x}/{y}?c=kind&w=site-map&_ref=jaco%2Fbranch"]
     assert out["blocks"][0]["overlays"][1] == layout["blocks"][0]["overlays"][1]
     assert layout["blocks"][0]["overlays"][0]["tiles"][0].startswith(base + "/api/")      # the cached one unchanged

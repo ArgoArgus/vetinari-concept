@@ -6,7 +6,7 @@
 # draws them in any web page:
 #
 #   <script type="module" src="https://widgets.{{ $d }}/embed.js?key=pgw_..."></script>
-#   <pg-widget name="outlet-profile" location-id="019e725e-..."></pg-widget>
+#   <pg-widget name="station-card" station-id="42"></pg-widget>
 #
 # Two doors on one host:
 # - public (no login): /embed.js, /static/, /api/ — the API answers only

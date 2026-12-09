@@ -26,13 +26,6 @@ PACKAGES = {
     "h3-js": ("4.5.0",
               "uKmdPc+DuarnR+XqZxEuWOMw7KzzKROrx3MLeJpFnMOs78S9M5eZ+X5RieS9UcSFQqbeXzbfWuX/W9Pyajinqw==",
               ["dist/browser/h3-js.es.js", "LICENSE", "NOTICE"]),
-    # The embed demo's React page (no build step: the UMD files).
-    "react": ("18.3.1",
-              "wS+hAgJShR0KhEvPJArfuPVN1+Hz1t0Y6n5jLrGQbkb4urgPE/0Rve+1kMB1v/oWgHgm4WIcV+i7F2pTVj+2iQ==",
-              ["umd/react.production.min.js", "LICENSE"]),
-    "react-dom": ("18.3.1",
-                  "5m4nQKp+rZRb09LNH59GM4BxTh9251/ylbKIbpe7TpGxfJ+9kv6BLkLBXIjjspbgbnIBNqlI23tRnTWT0snUIw==",
-                  ["umd/react-dom.production.min.js", "LICENSE"]),
 }
 
 

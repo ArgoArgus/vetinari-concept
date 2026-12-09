@@ -6,10 +6,12 @@ deployed asset, through a pull request in Gitea.
 2. second renders the marimo-app and pipeline-asset templates (copier), and
    pushes them to a branch. Pushing to main directly is refused.
 3. second opens a pull request and merges it (the demo needs no approval).
-4. The app shows up at apps.playground.localhost and runs (git-sync); the
-   asset shows up in Dagster (image rebuilt from main by pipelines-ci).
+4. The app shows up at apps.<domain> and runs (git-sync); the asset shows up
+   in Dagster (image rebuilt from main by pipelines-ci), and materialises on a
+   run pod as dagster-run: its table in curated is owned by the pipelines
+   role, readable but not writable by people.
 5. Cleanup: the platform bot removes both files from main again (and the
-   asset leaves Dagster).
+   asset leaves Dagster); the table is dropped.
 
 Run: uv run --project platform/check python -m check.workflow
 """
@@ -24,10 +26,11 @@ import uuid
 from pathlib import Path
 
 import copier
+import psycopg
 
-from . import identity, web
+from . import fixture, identity, web
 from .gitea import REPO, Git, bot
-from .m6 import Dagster
+from .m6 import Dagster, sandbox_conn
 from .m7 import Apps
 from .report import Report
 
@@ -68,7 +71,29 @@ def wait(what: str, cond, timeout: int, every: float = 3):
 
 
 def dagster_assets(d: Dagster) -> set[str]:
-    return {"/".join(a["assetKey"]["path"]) for a in d.gql("{ assetNodes { assetKey { path } } }")["assetNodes"]}
+    return d.assets()
+
+
+def materialise(d: Dagster, name: str) -> None:
+    run_id = d.materialise(name)
+    run = d.wait(run_id, timeout=900)
+    if not R.expect(f"materialise {name} (run {run_id[:8]})", "SUCCESS", run["status"]):
+        print(d.failure(run_id))
+        return
+    R.expect("on a run pod as service account dagster-run", ["dagster-run"], d.run_pods(run_id) or ["(pod gone)"])
+    conn, _ = sandbox_conn()
+    with conn:
+        row = conn.execute("SELECT tableowner FROM pg_tables WHERE schemaname = 'curated' AND tablename = %s",
+                           (name,)).fetchone()
+        R.expect(f"curated.{name} exists, owned by the pipelines role", "pipelines", row[0] if row else None)
+        n = conn.execute(f"SELECT count(*) FROM curated.{name}").fetchone()[0]
+        R.ok(f"{REVIEWER} reads it ({n} rows)")
+        try:
+            conn.execute(f"DELETE FROM curated.{name}")
+            R.bad(f"{REVIEWER} writing to curated should be denied")
+        except psycopg.errors.InsufficientPrivilege:
+            R.ok(f"{REVIEWER} can read curated but not write it")
+            conn.rollback()
 
 
 def main(summary: bool = True) -> int:
@@ -123,6 +148,7 @@ def main(summary: bool = True) -> int:
         if took is not None:
             R.ok(f"the asset is in Dagster {time.time() - merged_at:.0f}s after the merge (image rebuilt from main)")
             R.expect("code location", "LOADED", d.location_status())
+            R.run("materialise the asset", lambda: materialise(d, name))
     finally:
         R.section("5. Cleanup (the platform bot, straight to main)")
         b = bot()
@@ -134,7 +160,8 @@ def main(summary: bool = True) -> int:
         R.run("app gone", lambda: wait("the app to leave the gallery", lambda: f"{name}.py" not in Apps().files(), 120))
         R.run("asset gone", lambda: wait("the asset to leave Dagster",
                                          lambda: name not in dagster_assets(Dagster()), 900, 10))
-        R.ok("app and asset gone again")
+        fixture.psql(f"DROP TABLE IF EXISTS curated.{name};\n", db="sandbox", check=False)
+        R.ok("app and asset gone again, table dropped")
     if summary:
         print()
         print("PROJECTS WORKFLOW: all checks passed" if R.failed == 0 else f"PROJECTS WORKFLOW: {R.failed} checks FAILED")

@@ -4,7 +4,6 @@
 const API = "/gallery-api/v1";
 const body = document.body;
 const PUBLIC = body.dataset.publicUrl;
-const EMBED_DEMO = body.dataset.embedDemo;
 const ref = new URLSearchParams(location.search).get("_ref") || "main";
 // Staff previewing as a tenant (?_tenant=<id>): renders and lookups are scoped to it.
 let TENANT = new URLSearchParams(location.search).get("_tenant") || "";
@@ -218,8 +217,8 @@ function snippets(w, params, key, theme) {
     .map(([k, v]) => `${k.replace(/_/g, "-")}="${String(v).replace(/"/g, "&quot;")}"`);
   const script = `<script type="module" src="${PUBLIC}/embed.js?key=${key || "<embed key>"}"></script>`;
   const first = w.params[0];
-  // Tailwind apps (../frontend, ../mapping-demo) switch with <html class="dark">: "class" follows that; light or
-  // dark chosen here fixes the widget to it.
+  // Tailwind apps switch with <html class="dark">: "class" follows that; light or dark chosen here fixes the
+  // widget to it.
   const tw = theme === "auto" ? "class" : theme;
   const twNote = {class: "follows the app's dark class", light: "always light", dark: "always dark"}[tw] || "";
   return {
@@ -235,8 +234,8 @@ function snippets(w, params, key, theme) {
       `  // theme="${tw}": ${twNote}\n` +
       `  return <pg-widget ref={ref} name="${w.name}"${first ? ` ${first.attribute}={${first.name.replace(/_(\w)/g, (_, c) => c.toUpperCase())}}` : ""} theme="${tw}" />;\n}`,
     razor: `@* Views/Shared/_Layout.cshtml, once (and allow ${PUBLIC} in script-src/connect-src if you add a CSP): *@\n${script}\n\n` +
-      `@* A ViewComponent or partial for the selected location, e.g. in the right sidebar widgets: *@\n` +
-      `<pg-widget name="${w.name}"${first ? ` ${first.attribute}="@Model.${first.type === "uuid" ? "LocationId" : first.name}"` : ""} theme="${tw}"></pg-widget>\n` +
+      `@* A ViewComponent or partial, e.g. in a sidebar: *@\n` +
+      `<pg-widget name="${w.name}"${first ? ` ${first.attribute}="@Model.${first.name.replace(/(^|_)(\w)/g, (_, __, c) => c.toUpperCase())}"` : ""} theme="${tw}"></pg-widget>\n` +
       `@* theme="${tw}": ${twNote} *@\n\n` +
       `@* htmx swaps need nothing extra: the element renders when it's inserted, and re-renders when an attribute changes. *@`,
     notebook: `# In a notebook on your JupyterLab: the same function, run in your kernel exactly as the widget server runs it\n` +
@@ -244,15 +243,15 @@ function snippets(w, params, key, theme) {
       `from playground_helpers.widgets import run\n\n` +
       `result = run("~/projects/widgets/${w.module}"${pyArgs(w, params).map((a) => `, ${a}`).join("")})\nresult   # drawn below the cell` +
       (w.tenant ? `\n\n# As a tenant's page would show it (list_tenants() lists them):\n` +
-        `# run("~/projects/widgets/${w.module}"${pyArgs(w, params).map((a) => `, ${a}`).join("")}, tenant="playground:demo-brewing")` : "") +
+        `# run("~/projects/widgets/${w.module}"${pyArgs(w, params).map((a) => `, ${a}`).join("")}, tenant="<tenant id>")` : "") +
       `\n\n# result.json is the layout the API returns; result.blocks, result.warnings, result.summary().`,
     marimo: `# A marimo cell (editor in JupyterLab, or an app in apps/): the widget's function rendered in the notebook.\n` +
       `import marimo as mo\nfrom playground_helpers.widgets import run\n\n` +
       `widget = run(mo.notebook_dir().parent / "widgets" / "${w.module}"${pyArgs(w, params).map((a) => `, ${a}`).join("")}, quiet=True)\n` +
       `widget   # marimo draws it; or mo.Html(widget.html()) inside a layout\n\n` +
-      `# In a deployed app (apps.playground.localhost) the code runs as the app, which reads curated and team only:\n` +
-      `# run() works there for widgets on curated data${(w.requires || []).length ? ` (this one reads ${w.requires.join(", ")}, so it doesn't)` : " (like this one)"};\n` +
-      `# for others, embed the live widget (the HTML tab) in mo.iframe(...) with an embed key for that origin.`,
+      `# In a deployed app (apps.<domain>) the code runs as the app server, which reads sources, stores, curated and\n` +
+      `# team, like the widget server; or embed the live widget (the HTML tab) in mo.iframe(...) with an embed key\n` +
+      `# for that origin.`,
   };
 }
 
@@ -276,7 +275,7 @@ async function widgetPage() {
     const sel = h("select", {id: "w-tenant"}, h("option", {value: "", text: "internal (no tenant)"}));
     get("/tenants").then((d) => {
       for (const t of d.tenants.filter((x) => x.current))
-        sel.append(h("option", {value: t.tenant, text: `${t.name} (${t.countries.join(", ")}, ${t.provider === "m360" ? "M360" : "ours"})`}));
+        sel.append(h("option", {value: t.tenant, text: `${t.name} (${t.tenant})`}));
       sel.value = TENANT;
     }).catch(() => {});
     sel.addEventListener("change", () => {
@@ -376,48 +375,29 @@ async function widgetPage() {
 
 // --- tenants (admin) -------------------------------------------------------------------------
 
-const TEMPLATE = `# A tenant we define ourselves. The id is the file name (without .yaml).
-id: acme-drinks
-name: Acme Drinks
-active: true
-starts: 2026-12-01
-ends: 2027-11-30
-grants:
-  country: [ZA]              # ISO codes
-  admin_1: [Gauteng]         # provinces (leave out for whole countries)
-  location_type:             # names or ids, or "*"
-    - Tavern
-    - Bar or Pub
-  field: "*"                 # location_features columns, or "*"
-  dataset: []                # tables curated for this tenant (in its own schema)
-  # widget: [outlet-map, outlet-profile]   # leave out: any tenant-safe widget
-`;
-
 async function tenantsPage() {
   const tbody = document.querySelector("#tenants tbody"), detail = document.getElementById("tenant-detail");
   let data;
-  try { data = await get("/tenants"); } catch (e) { tbody.replaceChildren(h("tr", {}, h("td", {colspan: "6", text: e.message}))); return; }
-  document.getElementById("tenants-actions").replaceChildren(
-    h("a", {class: "button", href: data.new_url, target: "_blank", rel: "noopener", text: "New tenant (Gitea) ↗"}),
-    h("a", {class: "button ghost", href: data.sync_url, target: "_blank", rel: "noopener", text: "Sync now (Dagster) ↗"}));
-  document.getElementById("files-link").href = data.files_url;
-  document.getElementById("tenant-template").textContent = TEMPLATE;
+  try { data = await get("/tenants"); } catch (e) { tbody.replaceChildren(h("tr", {}, h("td", {colspan: "4", text: e.message}))); return; }
   const state = (t) => !t.active ? "inactive" : t.current ? "current" : (t.ends && t.ends < new Date().toISOString().slice(0, 10)) ? "ended" : "not started";
+  const dims = (t) => Object.entries(t.grants || {}).map(([d, n]) => `${d} ${n}`).join(", ") || "none";
+  if (!data.tenants.length)
+    tbody.replaceChildren(h("tr", {}, h("td", {colspan: "4", class: "muted",
+      text: "No tenants yet: entitlements.tenants is empty (see the widget docs, \"Tenants\")."})));
   const rows = data.tenants.map((t) => {
     const tr = h("tr", {"data-tenant": t.tenant, tabindex: "0"},
-      h("td", {}, h("b", {text: t.name}), t.demo ? h("span", {class: "chip tag", text: "demo"}) : null),
-      h("td", {text: t.provider === "m360" ? "M360 SIT" : "ours"}),
-      h("td", {text: t.countries.join(", ") || "—"}),
-      h("td", {text: String(t.location_types)}), h("td", {text: String(t.fields)}),
+      h("td", {}, h("b", {text: t.name}), " ", h("code", {class: "small", text: t.tenant})),
+      h("td", {text: t.provider || "—"}),
+      h("td", {text: dims(t)}),
       h("td", {}, h("span", {class: `state ${state(t)}`, text: state(t)})));
     tr.onclick = () => show(t);
     tr.onkeydown = (e) => { if (e.key === "Enter") show(t); };
     return tr;
   });
-  tbody.replaceChildren(...rows);
+  if (rows.length) tbody.replaceChildren(...rows);
   document.getElementById("tenant-q").oninput = (e) => {
     const q = e.target.value.trim().toLowerCase();
-    rows.forEach((tr, i) => { const t = data.tenants[i]; tr.hidden = !!q && ![t.name, t.tenant, ...t.countries].join(" ").toLowerCase().includes(q); });
+    rows.forEach((tr, i) => { const t = data.tenants[i]; tr.hidden = !!q && ![t.name, t.tenant, t.provider].join(" ").toLowerCase().includes(q); });
   };
 
   async function show(t) {
@@ -426,37 +406,31 @@ async function tenantsPage() {
     detail.replaceChildren(h("p", {class: "muted", text: "Loading…"}));
     let e;
     try { e = await get(`/tenants/${encodeURIComponent(t.tenant)}`); } catch (err) { detail.replaceChildren(h("p", {text: err.message})); return; }
-    const list = (v, f = (x) => x) => (v === "all" ? "all" : v.length ? v.map(f).join(", ") : "none");
     const row = (k, v) => [h("dt", {text: k}), h("dd", {}, v)];
-    const long = (v, f) => (v === "all" ? "all" : h("details", {}, h("summary", {text: `${v.length}`}), h("span", {text: v.map(f || ((x) => x)).join(", ") || "none"})));
+    const long = (v) => (v === "all" ? "all" : !v.length ? "none" : v.length <= 8 ? v.join(", ")
+      : h("details", {}, h("summary", {text: `${v.length}`}), h("span", {text: v.join(", ")})));
     detail.replaceChildren(
       h("div", {class: "detail-head"}, h("h2", {text: e.name}), h("code", {text: e.tenant})),
-      h("p", {class: "muted"}, t.provider === "m360"
-        ? `An M360 SIT subscription (${t.external_id}). Change it in M360; the next sync brings it here.`
-        : "Defined by us, in the projects repository. ",
-        t.edit_url ? h("a", {href: t.edit_url, target: "_blank", rel: "noopener", text: "Edit its file in Gitea ↗"}) : null,
-        t.edit_url ? " (opens a pull request)." : null),
+      h("p", {class: "muted", text: `From ${t.provider || "?"}${t.external_id ? ` (${t.external_id})` : ""}: change it where it comes from; this page only shows it.`}),
       h("dl", {class: "grants"},
         ...row("State", `${state(t)}${t.synced_at ? ` · synced ${t.synced_at.slice(0, 16)}` : ""}`),
         ...row("Valid", `${e.starts || "…"} to ${e.ends || "open-ended"}`),
-        ...row("Countries", list(e.countries, (c) => `${c.name} (${c.code})`)),
-        ...row("Provinces", e.provinces === "all" ? "all in those countries" : e.provinces.join(", ")),
-        ...row("Location types", long(e.location_types)),
-        ...row("Survey fields", long(e.fields, (c) => c.replace(/_/g, " "))),
-        ...row("Hidden fields", e.hidden_fields ? `${e.hidden_fields} come back empty` : "none"),
+        ...Object.entries(e.grants).flatMap(([d, v]) => row(d, long(v))),
+        ...(Object.keys(e.grants).length ? [] : row("Data grants", "none (it sees nothing that is scoped)")),
+        ...row("Columns", e.columns === "all" ? "all" : `${long(e.columns)}${e.hidden_columns ? ` (${e.hidden_columns} governed come back empty)` : ""}`),
         ...row("Own datasets", e.datasets.length ? `${e.datasets.join(", ")} (schema ${e.data_schema})` : "none"),
-        ...row("Widget grant", Array.isArray(e.widgets) ? e.widgets.join(", ") : e.widgets)),
+        ...row("Widgets", Array.isArray(e.widgets) ? e.widgets.join(", ") : e.widgets)),
       h("h3", {text: "Preview its widgets as this tenant"}),
       state(t) !== "current" ? h("p", {class: "muted", text: "Only a current tenant can be previewed (pages can't get tokens for it either)."}) :
-        h("div", {class: "chips"}, ...e.widgets_usable.map((n) => {
+        h("div", {class: "chips"}, ...(e.widgets_usable.length ? e.widgets_usable.map((n) => {
           const u = new URL(withRef(`/w/${n}`), location.href);
           u.searchParams.set("_tenant", e.tenant);
           return h("a", {class: "chip", href: u.pathname + u.search, text: n});
-        })),
+        }) : [h("span", {class: "muted small", text: "no tenant-safe widgets yet"})])),
       h("p", {class: "muted small", text: `Not for tenants (internal only): ${e.widgets_internal.join(", ") || "none"}.`}));
   }
   const want = new URLSearchParams(location.search).get("tenant");
-  const first = data.tenants.find((t) => t.tenant === want) || data.tenants.find((t) => t.demo) || data.tenants[0];
+  const first = data.tenants.find((t) => t.tenant === want) || data.tenants[0];
   if (first) show(first);
 }
 

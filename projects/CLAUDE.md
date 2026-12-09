@@ -2,9 +2,9 @@
 
 This repository holds the team's Dagster pipelines (`pipelines/`), marimo
 apps (`apps/`) and embeddable widgets (`widgets/`). What is on `main` runs:
-apps are served at https://apps.playground.localhost and widgets at
-https://widgets.playground.localhost within seconds of a merge, and every
-merge rebuilds the pipelines image for https://dagster.playground.localhost.
+apps are served at https://apps.<domain> and widgets at
+https://widgets.<domain> within seconds of a merge, and every
+merge rebuilds the pipelines image for https://dagster.<domain>.
 
 ## Where things run
 
@@ -36,10 +36,10 @@ OpenBao.
 from playground_helpers import (list_sources, list_stores, source_creds, s3_setup, store_path,
                                 sandbox_url, llm_chat, basemap)
 describe()                            # what every source, store and sandbox schema holds;
-describe("warehouse.<table>")         #   one table or store folder: columns, keys, samples, team notes
+describe("<source>.<table>")          #   one table or store folder: columns, keys, samples, team notes
 list_sources(), list_stores()        # what is registered
-source_creds("warehouse").dsn         # read-only login (psycopg, DuckDB ATTACH ... (TYPE postgres))
-source_creds("warehouse").url         # SQLAlchemy / pandas
+source_creds("<source>").dsn          # read-only login (psycopg, DuckDB ATTACH ... (TYPE postgres))
+source_creds("<source>").url          # SQLAlchemy / pandas
 con = s3_setup(duckdb.connect())      # the platform's own buckets (team, curated, user-<you>)
 s3_setup(con, store="partner")        # a registered outside bucket
 con.sql(f"SELECT * FROM '{store_path('partner', '*.parquet')}' LIMIT 10")
@@ -72,13 +72,19 @@ widget can read sources and stores live (read-only), but not `team` or
 anyone's own schema or bucket. When testing in the person's kernel, write to their own schema
 (`<user>.<table>`), never `curated` (it's refused anyway).
 
+## Starting point
+
+The repository starts empty: no sources registered, nothing in `curated`, no
+apps, widgets or assets. `describe()` shows what there is now; build on that,
+and add a note to `catalog/` for every source or table you come to understand.
+
 ## Building
 
 - **Pipeline asset**: one module in `pipelines/pipelines/assets/` (Dagster
   loads every module there; no other change). Start from
   `copier copy --defaults -d asset_name=<name> /opt/playground/templates/pipeline-asset ~/projects`
-  or follow `assets/bread.py`: `duckdb_with_sandbox()` attaches the sandbox as
-  `sb`; write the asset's own tables to `sb."{schema}".<table>` with
+  (the template shows the pattern): `duckdb_with_sandbox()` (`pipelines/sandbox.py`)
+  attaches the sandbox as `sb`; write the asset's own tables to `sb."{schema}".<table>` with
   `schema = target_schema()` (curated when Dagster runs it, the person's own
   schema in a notebook, so it can be tested there), read upstream assets from
   `sb.curated.<table>`, and return `dg.MaterializeResult(metadata={...})`. Don't add
@@ -86,7 +92,7 @@ anyone's own schema or bucket. When testing in the person's kernel, write to the
   see the `context` type).
 - **App**: one marimo file in `apps/`. Start from
   `copier copy --defaults -d app_name=<name> /opt/playground/templates/marimo-app ~/projects`
-  or follow `apps/bread_outlets.py` (`apps/rugby_bars.py` for maps). Read with `psycopg.connect(sandbox_url())`;
+  (the template shows the pattern). Read with `psycopg.connect(sandbox_url())`;
   convert `datetime.date` columns with `pd.to_datetime` before Altair. Keep
   it to `curated` and `team`. For maps use Plotly `px.scatter_map(...,
   map_style="white-bg")` with `fig.update_layout(map_layers=[basemap().plotly_layer()])`
@@ -95,6 +101,9 @@ anyone's own schema or bucket. When testing in the person's kernel, write to the
   one function in `widgets/` returning blocks, tested with
   `playground_helpers.widgets.run(...)` in the person's kernel, delivered
   with a gallery preview link in the pull request.
+  Widgets shown to customers (tenants) are scoped by the team's own
+  dimensions, declared in `widgets/scopes.py`: see `widgets/README.md`
+  ("Tenants") before making one tenant-safe.
 - Pipelines and apps have skills too: `build-pipeline` and `build-app`. All
   three start the same way, from nothing known about the data:
   `update_projects()`, then `describe()` to see what the sources, stores and

@@ -9,10 +9,10 @@ a map needs nothing from the cluster but the tile address:
 Mapbox when the platform has a Mapbox public token (kv/playground/public/mapbox,
 put there at bring-up), CARTO's free tiles otherwise.
 
-Vector tiles from registered tile servers (`playgroundctl add-tiles`, e.g.
-Martin) go on top, also fetched by the browser:
+Vector tiles from registered tile servers (`playgroundctl add-tiles`, e.g. a
+Martin or pg_tileserv server) go on top, also fetched by the browser:
 
-    t = vector_tiles("martin", "locations_tile", admin_1="Gauteng", verification_status="Verified")
+    t = vector_tiles("tiles", "stations", region="north")
     fig.update_layout(map_layers=[basemap().plotly_layer(), t.plotly_layer(color="#007BC2")])
 """
 
@@ -105,8 +105,8 @@ def tile_servers() -> dict:
 
 
 def vector_tiles(server: str, source: str, *, layer: str | None = None, **filters) -> VectorTiles:
-    """The tile URL of `source` on a registered tile server, with Martin-style
-    query filters (e.g. admin_1="Gauteng"). Raises PlaygroundError for an
+    """The tile URL of `source` on a registered tile server, with query
+    filters as the tile server takes them (e.g. region="north"). Raises PlaygroundError for an
     unknown server or source."""
     from urllib.parse import quote, urlencode
 

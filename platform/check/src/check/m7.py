@@ -1,11 +1,11 @@
 """Milestone 7 proof: the marimo app server.
 
-1. apps.playground.localhost is behind oauth2-proxy: anonymous visitors go to
-   Keycloak; `second` (a plain playground user) gets in and the gallery lists
-   bread_outlets.
-2. bread_outlets runs on the server: every cell executes without an error
-   (read through marimo's event stream, as a browser would), with its charts
-   once the bread_outlets asset has data (curated, read as the apps identity).
+1. apps.<domain> is behind oauth2-proxy: anonymous visitors go to Keycloak;
+   `second` (a plain playground user) gets in and the gallery answers.
+2. An app made from the marimo-app template, committed to main by the
+   platform bot, runs on the server: every cell executes without an error
+   (read through marimo's event stream, as a browser would), and it says its
+   table doesn't exist yet instead of failing. Removed afterwards.
 3. A commit that changes an app reloads it in an open session (git-sync and
    --watch).
 4. An app that reads a personal schema fails: an app committed to main shows
@@ -13,8 +13,8 @@
    the apps identity. The platform bot commits these test apps and removes
    them afterwards.
 5. The server pod: service account marimo-apps, and its NetworkPolicies (only
-   Traefik gets in; it reaches the sandbox, SeaweedFS, OpenBao and MLflow,
-   but not a registered source such as the warehouse, or the internet).
+   Traefik gets in; it reaches the sandbox, SeaweedFS, OpenBao, the model
+   gateway and Gitea, but not Keycloak or the internet).
 
 Run: uv run --project platform/check python -m check.m7
 """
@@ -29,10 +29,12 @@ import socket
 import ssl
 import sys
 import threading
+import tempfile
 import time
 import uuid
+from pathlib import Path
 
-from . import fixture, gitea, kube, web
+from . import gitea, kube, web
 from .report import Report
 
 USER, PASSWORD = "second", "demo"   # demo-only password
@@ -53,7 +55,7 @@ def _():
 @app.cell
 def _(psycopg, sandbox_url):
     with psycopg.connect(sandbox_url()) as conn:
-        conn.execute("SELECT * FROM jaco.outlets_by_province").fetchall()
+        conn.execute("SELECT * FROM jaco.walkthrough_stations").fetchall()
     return
 
 
@@ -150,26 +152,45 @@ def step1_gate(a: Apps) -> None:
            f"{code} -> {loc.split('?')[0]}")
     R.true(f"{USER} (playground-users, not admin) gets the gallery", a.home.status_code == 200 and bool(a.token),
            f"HTTP {a.home.status_code}, marimo {re.search(r'data-version=.([0-9.]+)', a.home.text).group(1)}")
-    R.true("the gallery lists bread_outlets.py", "bread_outlets.py" in a.files(), ", ".join(a.files()))
+    files = a.files()
+    R.true("the gallery lists the apps on main", isinstance(files, list), ", ".join(files) or "none yet")
+
+
+def template_app(name: str, title: str) -> str:
+    """The marimo-app template rendered as a person would (copier), for a table that doesn't exist."""
+    import copier
+
+    with tempfile.TemporaryDirectory() as d:
+        copier.run_copy(str(web.ROOT / "sdk" / "templates" / "marimo-app"), d, defaults=True, quiet=True,
+                        data={"app_name": name, "title": title, "table": f"curated.{name}"})
+        return (Path(d) / "apps" / f"{name}.py").read_text()
 
 
 def step2_app(a: Apps) -> None:
-    R.section("2. bread_outlets runs on the server")
-    page = a.s.get(web.url("apps", "/"), params={"file": "bread_outlets.py"}, timeout=30)
-    R.expect("app page", (200, "Bread outlets"),
-             (page.status_code, (re.search(r"<title>([^<]*)</title>", page.text) or [None, None])[1]))
-    status = a.ws_upgrade("bread_outlets.py")
-    R.true("the browser's WebSocket (/ws) upgrades through Traefik and oauth2-proxy", " 101 " in status + " ", status)
-    res = a.run("bread_outlets.py")
-    cells = res["cells"]
-    errors = {cid: c["errors"] or c["console"][-200:] for cid, c in cells.items() if c["errors"] or "Traceback" in c["console"]}
-    R.true("every cell ran without an error", bool(cells) and not errors,
-           f"{len(cells)} cells in {res['seconds']:.0f}s" if not errors else json.dumps(errors)[:400])
-    html = " ".join(text(c) for c in cells.values())
-    if "No data yet" in html:
-        R.ok("curated.bread_outlets is empty (the asset reads the warehouse): the app says so instead of failing")
-    else:
-        R.true("charts from curated.bread_outlets (Vega-Lite)", "marimo-vega" in html)
+    R.section("2. An app from the template runs on the server")
+    git = gitea.bot()
+    stem = f"check_app_{uuid.uuid4().hex[:6]}"
+    name, title = f"{stem}.py", "Check app"
+    git.put(f"apps/{name}", template_app(stem, title), f"check: add {name}")
+    try:
+        if not R.true("committed to main, it shows up in the gallery", wait_listed(a, name, True), name):
+            return
+        page = a.s.get(web.url("apps", "/"), params={"file": name}, timeout=30)
+        R.expect("app page", (200, title),
+                 (page.status_code, (re.search(r"<title>([^<]*)</title>", page.text) or [None, None])[1]))
+        status = a.ws_upgrade(name)
+        R.true("the browser's WebSocket (/ws) upgrades through Traefik and oauth2-proxy", " 101 " in status + " ", status)
+        res = a.run(name)
+        cells = res["cells"]
+        errors = {cid: c["errors"] or c["console"][-200:] for cid, c in cells.items()
+                  if c["errors"] or "Traceback" in c["console"]}
+        R.true("every cell ran without an error", bool(cells) and not errors,
+               f"{len(cells)} cells in {res['seconds']:.0f}s" if not errors else json.dumps(errors)[:400])
+        html = " ".join(text(c) for c in cells.values())
+        R.true("its table doesn't exist: the app says so instead of failing", "doesn't exist yet" in html)
+    finally:
+        git.delete(f"apps/{name}", f"check: remove {name}")
+    R.true("removed again", wait_listed(a, name, False))
 
 
 def step3_live_edit(a: Apps) -> None:
@@ -257,7 +278,6 @@ print(json.dumps({
     "openbao": tcp("openbao.vetinari.svc", 8200),
     "gateway": tcp("mlflow-gateway.vetinari.svc", 5000),
     "gitea": tcp("gitea.vetinari.svc", 3000),
-    "warehouse": tcp(*WAREHOUSE) if WAREHOUSE else "not registered",
     "keycloak": tcp("keycloak.vetinari.svc", 8080),
     "internet": tcp("1.1.1.1", 443),
 }))
@@ -288,19 +308,15 @@ def step4_pod() -> None:
                         "-o", "jsonpath={.spec.template.spec.containers[0].args[0]}").stdout
     R.true("marimo run <git-sync checkout>/apps --headless --watch --no-token", all(f in args for f in (
         "marimo run /git/repo/current/apps", "--headless", "--watch", "--no-token")))
-    wh = fixture.registered().get("warehouse")
-    target = repr((wh["host"], int(wh["port"]))) if wh else "None"
-    p = kube.exec_python("vetinari", pod[0], NETCHECK.replace("import json, socket\n", f"import json, socket\nWAREHOUSE = {target}\n", 1))
+    p = kube.exec_python("vetinari", pod[0], NETCHECK)
     try:
         res = json.loads(p.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
         R.bad(f"netcheck in the app pod: {(p.stdout + p.stderr)[-200:]}")
         res = {}
     for target, want in [("sandbox", "open"), ("seaweedfs", "open"), ("openbao", "open"), ("gateway", "open"),
-                         ("gitea", "open"), ("warehouse", "blocked"), ("keycloak", "blocked"), ("internet", "blocked")]:
-        if res and res.get(target) == "not registered":
-            R.ok(f"from the app pod: {target}: skipped (not registered)")
-        elif res:
+                         ("gitea", "open"), ("keycloak", "blocked"), ("internet", "blocked")]:
+        if res:
             R.expect(f"from the app pod: {target}", want, res.get(target))
     out = kube.run_pod("vetinari", "m7-inbound", INBOUND)
     try:
@@ -314,7 +330,7 @@ def main() -> int:
     if a is None:
         return 1
     R.run("gate", lambda: step1_gate(a))
-    R.run("bread_outlets", lambda: step2_app(a))
+    R.run("template app", lambda: step2_app(a))
     R.run("live edit", lambda: step3_live_edit(a))
     R.run("personal schema", lambda: step3_personal_schema(a))
     R.run("pod", step4_pod)

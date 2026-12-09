@@ -157,8 +157,8 @@ def source_creds(name: str) -> Credentials:
 
     `list_sources()` lists them. Example:
 
-        creds = source_creds("warehouse")
-        pd.read_sql("SELECT * FROM warehouse.locations LIMIT 10", creds.url)
+        creds = source_creds("transit")
+        pd.read_sql("SELECT * FROM public.stations LIMIT 10", creds.url)
     """
     return _registered_source(name)
 
@@ -319,7 +319,7 @@ def s3_filesystem(store: str | None = None):
     """An s3fs filesystem with the caller's keys, for libraries that take a
     filesystem rather than storage options (pyarrow, geopandas.to_parquet):
 
-        gdf.to_parquet("s3://user-jaco/outlets.parquet", filesystem=s3_filesystem())
+        gdf.to_parquet("s3://user-jaco/stations.parquet", filesystem=s3_filesystem())
     """
     if store is None and _bao.as_app():
         from .fs import AppBucketsS3FileSystem

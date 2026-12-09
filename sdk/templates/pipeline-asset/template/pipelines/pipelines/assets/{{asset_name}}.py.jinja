@@ -2,20 +2,15 @@
 
 import dagster as dg
 
-from playground_helpers import {% if source == "warehouse" %}source_creds, {% endif %}target_schema
+from playground_helpers import {% if source != "curated" %}source_creds, {% endif %}target_schema
 
 from ..sandbox import duckdb_with_sandbox
-{%- if source == "curated" %}
-from .bread import bread_outlets
-{%- endif %}
 
 
 @dg.asset(
     group_name="{{ group_name }}",
     kinds={"duckdb", "postgres"},
-{%- if source == "curated" %}
-    deps=[bread_outlets],
-{%- endif %}
+    # deps=[other_asset],   # the assets whose curated tables this reads (import them from their module)
     description="{{ description }} (curated.{{ asset_name }})",
 )
 def {{ asset_name }}() -> dg.MaterializeResult:
@@ -24,14 +19,18 @@ def {{ asset_name }}() -> dg.MaterializeResult:
     # your own schema:  check("~/projects/pipelines/pipelines/assets/{{ asset_name }}.py")
     schema = target_schema()
     con = duckdb_with_sandbox()   # the sandbox, attached as `sb`
-{%- if source == "warehouse" %}
+{%- if source != "curated" %}
     con.execute("LOAD postgres")
-    con.execute(f"ATTACH '{source_creds('warehouse').dsn}' AS src (TYPE postgres, READ_ONLY)")
-    query = ("SELECT admin_0 AS country, admin_1 AS province, count(*) AS outlets "
-             "FROM src.warehouse.location_geometry GROUP BY 1, 2 ORDER BY 1, 2")
+    con.execute(f"ATTACH '{source_creds('{{ source }}').dsn}' AS src (TYPE postgres, READ_ONLY)")
+    # Replace with your query over the source, e.g.
+    #   SELECT region, count(*) AS n FROM src.public.<table> GROUP BY 1
+    query = ("SELECT schema_name, count(*) AS tables FROM duckdb_tables() "
+             "WHERE database_name = 'src' GROUP BY 1 ORDER BY 1")
 {%- else %}
-    query = ("SELECT country, sum(locations) AS outlets, sum(bread_locations) AS bread_outlets "
-             "FROM sb.curated.bread_outlets GROUP BY country ORDER BY country")
+    # Replace with your query over other assets' tables, e.g.
+    #   SELECT region, sum(n) AS n FROM sb.curated.<table> GROUP BY 1
+    query = ("SELECT count(*) AS tables FROM duckdb_tables() "
+             "WHERE database_name = 'sb' AND schema_name = 'curated'")
 {%- endif %}
     con.execute(f'DROP TABLE IF EXISTS sb."{schema}".{{ asset_name }}')
     con.execute(f'CREATE TABLE sb."{schema}".{{ asset_name }} AS {query}')

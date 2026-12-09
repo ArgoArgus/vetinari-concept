@@ -3,10 +3,10 @@
 One placeholder style everywhere: `%(name)s` (write a literal % as %%).
 Values are always bound by the driver, never pasted into the SQL.
 
-    query("warehouse", "select name from warehouse.locations where id = %(id)s", id=location_id)
-    query("curated", "select * from bread_outlets where country = %(c)s", c="ZA")
+    query("transit", "select name from public.stations where id = %(id)s", id=station_id)
+    query("curated", "select * from station_counts where region = %(r)s", r="north")
     query("duckdb", "select * from 's3://curated/some.parquet'")
-    query("duckdb", "select * from read_parquet(%(files)s)", files=[...], stores=["motion"])
+    query("duckdb", "select * from read_parquet(%(files)s)", files=[...], stores=["lake"])
 
 Every session is read-only and has a statement timeout. A query returning
 more than `max_rows` rows raises WidgetDataTooLarge (pass a bigger
