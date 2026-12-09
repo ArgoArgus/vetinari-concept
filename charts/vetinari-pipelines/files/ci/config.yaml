@@ -1,0 +1,15 @@
+# act_runner's configuration (keys as in `act_runner generate-config`, 0.6.1).
+log:
+  level: info
+runner:
+  file: /data/.runner
+  capacity: 1
+  timeout: 1h
+  fetch_timeout: 5s
+  fetch_interval: 5s
+  # Host mode only: jobs run in the runner's container, never in Docker.
+  labels: ["vetinari:host"]
+cache:
+  enabled: false
+host:
+  workdir_parent: /data/work

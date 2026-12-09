@@ -1,0 +1,165 @@
+# The playground on the shared dev cluster, with Helmsman (task dev:deploy):
+# the same charts Tilt installs locally, in order, into one namespace. Once
+# deployed, nothing of it runs on the workstation: setup steps are Helm hook
+# Jobs in the cluster, CI for the pipelines image is in the cluster too.
+#
+# $VARIABLES come from the environment (Helmsman substitutes them); the
+# Taskfile sets them from .envrc.local (never committed):
+#   VETINARI_DEV_CONTEXT     the kube context (KUBECONFIG is VETINARI_DEV_KUBECONFIG)
+#   VETINARI_DEV_REGISTRY    where the images are pushed and pulled
+#   VETINARI_TAG             the images' tag (task dev:images pushes them)
+#   PLAYGROUND_DOMAIN        *.<domain> reaches the cluster's ingress
+#   VETINARI_CERTS           .certs/<domain> (the wildcard certificate, task dev:certs)
+#   VETINARI_CA              the demo CA certificate
+#   VETINARI_INGRESS_CLASS   the wildcard Ingress's IngressClass ("" = the cluster's default)
+#   ESO_INSTALL_CRDS         false when the cluster already has External Secrets' CRDs
+#   LLM_MODE                 stub or claude (the key: task dev:llm-key)
+#
+# Not here (outside the namespace or from the workstation): the CoreDNS key
+# (deploy/coredns.sh) and the Anthropic and Mapbox keys; the Taskfile runs them.
+#
+# Group foundation (base, External Secrets, OpenBao) is what deploy.sh puts
+# in place first, so the Anthropic key can go into OpenBao before the LLM
+# gateway needs it. Releases are installed without --wait (see charts/vetinari-lib); Helm still
+# waits for each chart's setup Jobs, and a lower priority goes first.
+
+metadata:
+  description: Data Playground (vetinari) on the shared dev cluster
+
+settings:
+  kubeContext: $VETINARI_DEV_CONTEXT
+  globalMaxHistory: 5
+
+namespaces:
+  vetinari:
+    labels:
+      app.kubernetes.io/part-of: vetinari
+
+helmRepos:
+  external-secrets: https://charts.external-secrets.io
+
+apps:
+  vetinari-base:
+    namespace: vetinari
+    group: foundation
+    chart: ../charts/vetinari-base
+    version: 0.1.0
+    enabled: true
+    priority: -90
+    timeout: 1800
+    wait: false
+    set:
+      global.domain: $PLAYGROUND_DOMAIN
+      global.images.ops: $VETINARI_DEV_REGISTRY/vetinari-ops:$VETINARI_TAG
+      ingress.className: $VETINARI_INGRESS_CLASS
+    setFile:
+      tls.crt: $VETINARI_CERTS/tls.crt
+      tls.key: $VETINARI_CERTS/tls.key
+      ca.crt: $VETINARI_CA
+
+  external-secrets:
+    namespace: vetinari
+    group: foundation
+    chart: external-secrets/external-secrets
+    version: 2.13.0
+    enabled: true
+    priority: -80
+    timeout: 900
+    valuesFile: external-secrets.yaml
+    set:
+      installCRDs: $ESO_INSTALL_CRDS
+
+  vetinari-secrets:
+    namespace: vetinari
+    group: foundation
+    chart: ../charts/vetinari-secrets
+    version: 0.1.0
+    enabled: true
+    priority: -70
+    timeout: 1800
+    wait: false
+    set:
+      global.domain: $PLAYGROUND_DOMAIN
+      global.images.ops: $VETINARI_DEV_REGISTRY/vetinari-ops:$VETINARI_TAG
+
+  vetinari-identity:
+    namespace: vetinari
+    chart: ../charts/vetinari-identity
+    version: 0.1.0
+    enabled: true
+    priority: -60
+    timeout: 2700
+    wait: false
+    set:
+      global.domain: $PLAYGROUND_DOMAIN
+      global.images.ops: $VETINARI_DEV_REGISTRY/vetinari-ops:$VETINARI_TAG
+
+  vetinari-llm:
+    namespace: vetinari
+    chart: ../charts/vetinari-llm
+    version: 0.1.0
+    enabled: true
+    priority: -50
+    timeout: 1800
+    wait: false
+    set:
+      global.domain: $PLAYGROUND_DOMAIN
+      global.images.ops: $VETINARI_DEV_REGISTRY/vetinari-ops:$VETINARI_TAG
+      global.images.mlflow: $VETINARI_DEV_REGISTRY/playground-mlflow:$VETINARI_TAG
+      llm.mode: $LLM_MODE
+
+  vetinari-workspace:
+    namespace: vetinari
+    chart: ../charts/vetinari-workspace
+    version: 0.1.0
+    enabled: true
+    priority: -40
+    timeout: 2700
+    wait: false
+    set:
+      global.domain: $PLAYGROUND_DOMAIN
+      global.images.ops: $VETINARI_DEV_REGISTRY/vetinari-ops:$VETINARI_TAG
+      jupyterhub.singleuser.image.name: $VETINARI_DEV_REGISTRY/playground-notebook
+      jupyterhub.singleuser.image.tag: $VETINARI_TAG
+
+  vetinari-pipelines:
+    namespace: vetinari
+    chart: ../charts/vetinari-pipelines
+    version: 0.1.0
+    enabled: true
+    priority: -30
+    timeout: 1800
+    wait: false
+    valuesFile: ../charts/vetinari-pipelines/code-server.yaml
+    set:
+      global.domain: $PLAYGROUND_DOMAIN
+      global.images.ops: $VETINARI_DEV_REGISTRY/vetinari-ops:$VETINARI_TAG
+      global.images.pipelineBase: $VETINARI_DEV_REGISTRY/playground-pipeline-base:$VETINARI_TAG
+      ci.registry.pull: $VETINARI_DEV_REGISTRY
+      ci.registry.push: $VETINARI_DEV_REGISTRY
+      dagster.dagster-user-deployments.deployments[0].image.repository: $VETINARI_DEV_REGISTRY/playground-pipelines
+
+  vetinari-apps:
+    namespace: vetinari
+    chart: ../charts/vetinari-apps
+    version: 0.1.0
+    enabled: true
+    priority: -20
+    timeout: 900
+    wait: false
+    set:
+      global.domain: $PLAYGROUND_DOMAIN
+      global.images.notebook: $VETINARI_DEV_REGISTRY/playground-notebook:$VETINARI_TAG
+
+  vetinari-widgets:
+    namespace: vetinari
+    chart: ../charts/vetinari-widgets
+    version: 0.1.0
+    enabled: true
+    priority: -10
+    timeout: 1800
+    wait: false
+    set:
+      global.domain: $PLAYGROUND_DOMAIN
+      global.images.ops: $VETINARI_DEV_REGISTRY/vetinari-ops:$VETINARI_TAG
+      global.images.widgets: $VETINARI_DEV_REGISTRY/playground-widgets:$VETINARI_TAG

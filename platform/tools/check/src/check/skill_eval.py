@@ -5,7 +5,7 @@
     task skill-eval BUDGET=3 CLOSE=1      dollars per case (default 4); close the pull requests afterwards
 
 For each case it does what a data scientist would: a fresh clone of
-playground/projects on this laptop (its CLAUDE.md and skills), Claude Code
+playground/projects on this workstation (its CLAUDE.md and skills), Claude Code
 connected to the user's notebook server through the playground-jupyter MCP
 endpoint, and one request such as "Build a widget that shows ... using the
 warehouse". Claude Code runs headless (`claude -p`) with only the MCP tools
@@ -154,7 +154,7 @@ def grade(pr: dict, run_dir: Path) -> list[dict]:
     """check() every app, widget and asset of the pull request, in the user's pod, on its branch."""
     pod = f"jupyter-{USER}"
     job = json.dumps({"number": pr["number"], "branch": pr["head"]["ref"], "files": pr["files"]})
-    p = kube.kubectl("-n", "data", "exec", "-i", pod, "-c", "notebook", "--", "python", "-W", "ignore", "-c", GRADE,
+    p = kube.kubectl("-n", "vetinari", "exec", "-i", pod, "-c", "notebook", "--", "python", "-W", "ignore", "-c", GRADE,
                      input=job, check=False, timeout=900)
     try:
         results = json.loads(p.stdout.strip().splitlines()[-1])
@@ -163,8 +163,8 @@ def grade(pr: dict, run_dir: Path) -> list[dict]:
     for r in results:
         if r.get("png"):
             local = run_dir / f"pr{pr['number']}.png"
-            kube.kubectl("-n", "data", "cp", "-c", "notebook", f"{pod}:{r['png']}", str(local), check=False)
-            kube.kubectl("-n", "data", "exec", pod, "-c", "notebook", "--", "rm", "-f", r["png"], check=False)
+            kube.kubectl("-n", "vetinari", "cp", "-c", "notebook", f"{pod}:{r['png']}", str(local), check=False)
+            kube.kubectl("-n", "vetinari", "exec", pod, "-c", "notebook", "--", "rm", "-f", r["png"], check=False)
             r["png"] = str(local)
     return results
 

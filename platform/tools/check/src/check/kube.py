@@ -38,3 +38,12 @@ def run_pod(namespace: str, name: str, code: str, image: str = "python:3.13.16-s
                 f"--overrides={json.dumps(overrides)}", "--pod-running-timeout=5m", input=input or "", check=False)
     lines = [line for line in p.stdout.splitlines() if line.strip()]
     return lines[-1] if lines else ""
+
+
+def bao_root(*args: str, input: str | None = None, check: bool = True) -> subprocess.CompletedProcess:
+    """The bao CLI inside the OpenBao pod, as root (token from the Secret openbao-root, DEMO ONLY)."""
+    import base64
+    tok = base64.b64decode(kubectl("-n", "vetinari", "get", "secret", "openbao-root",
+                                   "-o", "jsonpath={.data.token}").stdout).decode()
+    return kubectl("-n", "vetinari", "exec", "-i", "openbao-0", "--", "env", "BAO_ADDR=http://127.0.0.1:8200",
+                   f"BAO_TOKEN={tok}", "bao", *args, input=input, check=check)

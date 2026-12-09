@@ -1,0 +1,28 @@
+{{- /*
+The one Ingress in the namespace: the cluster's own ingress controller hands
+every *.<domain> request to our Traefik (plain HTTP on its web port), which
+routes it (routes.yaml). TLS ends at the cluster's ingress, with our wildcard
+certificate.
+*/ -}}
+{{- $d := include "vetinari.domain" . -}}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vetinari
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts: ["*.{{ $d }}"]
+      secretName: wildcard-tls
+  rules:
+    - host: "*.{{ $d }}"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: traefik, port: {name: web}}

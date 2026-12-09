@@ -1,0 +1,70 @@
+global:
+  domain: playground.localhost
+  images:
+    ops: vetinari-ops:dev
+
+# The mkcert wildcard certificate for *.<domain> and its CA, from the
+# workstation's .certs/ (passed with --set-file; never committed).
+tls:
+  crt: ""
+  key: ""
+ca:
+  crt: ""
+
+# Where pods without internet may still connect: the cluster's pod, service
+# and node addresses (the API server is reached at a node's address). The
+# private ranges cover k3d and a cluster on a private network; add the
+# nodes' range if they have other addresses.
+egress:
+  privateCIDRs: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+
+ingress:
+  # The IngressClass of the wildcard Ingress; empty: the cluster's default.
+  className: ""
+
+# Traefik chart 42.0.0 (Traefik v3.7.14). Keys checked against the chart's values.yaml.
+# Its routes come only from the file provider (files/routes.yaml, ConfigMap
+# traefik-routes): no Kubernetes providers, so no CRDs, IngressClass or RBAC,
+# and nothing else in the cluster is read. A cluster-wide Traefik (k3s ships
+# one) would otherwise serve our Ingress/IngressRoute objects too.
+traefik:
+  fullnameOverride: traefik
+  deployment:
+    replicas: 1
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  providers:
+    kubernetesCRD:
+      enabled: false
+    kubernetesIngress:
+      enabled: false
+  rbac:
+    enabled: false
+  ingressClass:
+    enabled: false
+  gateway:
+    enabled: false
+  volumes:
+    - {name: traefik-routes, mountPath: /routes, type: configMap}
+    - {name: wildcard-tls, mountPath: /certs, type: secret}
+  additionalArguments:
+    - --providers.file.directory=/routes
+    - --providers.file.watch=true
+  service:
+    spec:
+      type: ClusterIP
+  # The cluster's ingress hands over plain HTTP on web, with X-Forwarded-Proto:
+  # https; trust X-Forwarded-* from private addresses (the cluster's pods and
+  # nodes) so apps build https:// URLs. In-cluster callers use websecure (TLS
+  # with the wildcard certificate, files/routes.yaml).
+  ports:
+    web:
+      forwardedHeaders:
+        trustedIPs: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+    websecure:
+      http:
+        tls:
+          enabled: true
+  commonLabels:
+    app.kubernetes.io/part-of: vetinari

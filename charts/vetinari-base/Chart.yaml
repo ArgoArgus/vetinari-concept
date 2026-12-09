@@ -1,0 +1,16 @@
+apiVersion: v2
+name: vetinari-base
+description: >-
+  The playground namespace's foundation: our Traefik (every web route, from a
+  file), the wildcard Ingress the cluster's ingress hands *.<domain> to, the
+  wildcard certificate and CA, the NetworkPolicies, and the ops service
+  account the other charts' setup jobs run as.
+type: application
+version: 0.1.0
+dependencies:
+  - name: vetinari-lib
+    version: 0.1.0
+    repository: file://../vetinari-lib
+  - name: traefik
+    version: 42.0.0
+    repository: https://traefik.github.io/charts

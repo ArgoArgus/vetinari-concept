@@ -1,0 +1,20 @@
+{{- /*
+Setup steps, in weight order after every install and upgrade (each one waits
+for what it needs, and converges: running it again changes nothing).
+*/ -}}
+{{ include "vetinari.scripts" . }}
+---
+{{ include "vetinari.files" . }}
+---
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "keycloak-config" "script" "keycloak-config.sh" "weight" 10 "files" true) }}
+---
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "sandbox-bootstrap" "script" "sandbox-bootstrap.sh" "weight" 10 "files" true) }}
+---
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "openbao-platform" "script" "openbao-platform.sh" "weight" 20) }}
+---
+# Platform S3 identities, shared buckets and the services' static roles.
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "storage-bootstrap" "script" "playgroundctl.sh" "args" (list "bootstrap") "weight" 30) }}
+---
+# The demo users (Keycloak accounts exist from the realm; this gives each a
+# sandbox role, S3 keys and their OpenBao entries).
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "onboard-users" "script" "onboard.sh" "args" .Values.demoUsers "weight" 40) }}

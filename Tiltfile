@@ -1,82 +1,186 @@
-# The Data Playground demo: single entry point once the cluster exists.
-# `task up` creates the cluster (ctlptl) and then runs `tilt up`.
+# The Data Playground, for working on it: Tilt builds the images and installs
+# the charts (charts/vetinari-*), in order, into one namespace (vetinari), and
+# reinstalls a chart when its files or images change.
 #
-# Bring up a subset (plus its dependencies) with:
-#   tilt up -- --only 2-workspace
+#   task start                   the local k3d cluster (*.playground.localhost)
+#   task dev:up                  the shared dev cluster (settings in .envrc.local, platform/settings/Tiltfile)
+#   tilt up -- --only workspace  a chart and the ones it needs (those before it)
+#
+# The dev cluster's own deploy is Helmsman (deploy/helmsman.yaml, task dev:deploy):
+# the same charts and steps, nothing running on the workstation afterwards.
+# Each chart's setup steps are Helm hook Jobs (in the cluster), so Tilt only
+# runs what has to come from this machine: certificates, the CoreDNS key, and
+# the Anthropic and Mapbox keys from your environment.
 
-load('./platform/stand-ins/Tiltfile', 'stand_ins')
-load('./platform/identity/Tiltfile', 'identity_and_storage')
-load('./platform/llm/Tiltfile', 'llm')
-load('./platform/workspace/Tiltfile', 'workspace')
-load('./platform/pipelines/Tiltfile', 'pipelines')
-load('./platform/apps/Tiltfile', 'apps')
-load('./platform/widgets/Tiltfile', 'widgets')
+load('ext://helm_resource', 'helm_resource')
+load('./platform/settings/Tiltfile', 'NAMESPACE', 'TARGET', 'CONTEXT', 'REGISTRY', 'DOMAIN', 'INGRESS_CLASS', 'ENV')
 
-allow_k8s_contexts('k3d-playground')
+# Only the target's own cluster, never whatever context happens to be current.
+if k8s_context() != CONTEXT:
+    fail('Target %s deploys to context %s, but the current context is %s' % (TARGET, CONTEXT, k8s_context()))
+allow_k8s_contexts(CONTEXT)
+if REGISTRY:
+    default_registry(REGISTRY)
 # One update at a time: image pulls and database inits otherwise pile onto
-# the Docker disk together, which on an HDD stalls the API server.
+# the disk together, which on an HDD stalls the API server.
 update_settings(max_parallel_updates=1, k8s_upsert_timeout_secs=900)
-# A first pull of an image can take minutes on a busy HDD-backed Docker disk.
 ci_settings(timeout='60m', readiness_timeout='20m')
 # Tilt's default prune also clears Docker build cache from unrelated projects.
 docker_prune_settings(disable=True)
+# Helm writes these when it fetches a chart's dependencies: not changes.
+watch_settings(ignore=['charts/*/charts/', 'charts/*/Chart.lock', '.build/'])
 
-LABELS = ['0-stand-ins', '1-identity-and-storage', '2-workspace', '3-pipelines', '4-apps', '5-widgets']
+# The charts, in install order. A chart's setup jobs wait for what they need
+# from the charts before it.
+CHARTS = ['base', 'secrets', 'identity', 'llm', 'workspace', 'pipelines', 'apps', 'widgets']
+# The check tool's layers (task check --only), by chart.
+CHECK_LAYER = {'base': '0-stand-ins', 'secrets': '0-stand-ins', 'identity': '1-identity-and-storage',
+               'llm': '1-identity-and-storage', 'workspace': '2-workspace', 'pipelines': '3-pipelines',
+               'apps': '4-apps', 'widgets': '5-widgets'}
 
 config.define_string_list('only')
 cfg = config.parse()
 only = cfg.get('only', [])
-
-def enabled(label):
-    """Whether a label's resources should be loaded.
-
-    A label pulls in every label before it, because each layer depends on the
-    ones below it.
-    """
-    if not only:
-        return True
-    return LABELS.index(label) <= max([LABELS.index(o) for o in only])
-
 for o in only:
-    if o not in LABELS:
-        fail('--only must be one of %s, got %s' % (LABELS, o))
+    if o not in CHARTS:
+        fail('--only must be among %s, got %s' % (CHARTS, o))
+last = max([CHARTS.index(o) for o in only]) if only else len(CHARTS) - 1
+enabled = CHARTS[:last + 1]
+
+def sh(cmd):
+    """A command's output, or '' when it fails (e.g. the cluster isn't up yet)."""
+    return str(local('(%s) 2>/dev/null || true' % cmd, quiet=True, echo_off=True)).strip()
 
 # ---------------------------------------------------------------------------
-# Demo URLs and logins, shown in the Tilt UI.
+# The workstation's part: certificates, the namespace, the CoreDNS key, and
+# what the cluster provides (on k3d: installed here; on dev: checked).
 # ---------------------------------------------------------------------------
-local_resource(
-    'demo-info',
-    cmd='cat platform/demo-info.txt',
-    labels=['0-stand-ins'],
-)
+local_resource('demo-info', cmd='cat platform/demo-info.txt', labels=['0-cluster'])
+local_resource('certs', cmd='bash deploy/mkcert.sh', env=ENV, deps=['deploy/mkcert.sh'], labels=['0-cluster'])
+local_resource('namespace', cmd='kubectl apply -f deploy/namespace.yaml', deps=['deploy/namespace.yaml'],
+               labels=['0-cluster'])
+local_resource('coredns', cmd='bash deploy/coredns.sh', env=ENV,
+               deps=['deploy/coredns.sh', 'deploy/coredns-custom.yaml'], labels=['0-cluster'])
+
+if TARGET == 'local':
+    # Stand-ins for what the dev cluster has: its ingress (Traefik, default
+    # IngressClass) and the CloudNativePG operator.
+    helm_resource('cluster-ingress', 'traefik', release_name='cluster-ingress', namespace='kube-system',
+                  flags=['--repo', 'https://traefik.github.io/charts', '--version', '42.0.0',
+                         '--values', 'platform/local-cluster/traefik-values.yaml'],
+                  deps=['platform/local-cluster/traefik-values.yaml'], labels=['0-cluster'])
+    helm_resource('cnpg-operator', 'cloudnative-pg', release_name='cnpg-operator', namespace='cnpg-system',
+                  flags=['--repo', 'https://cloudnative-pg.github.io/charts', '--version', '0.29.1',
+                         '--create-namespace', '--values', 'platform/local-cluster/cnpg-values.yaml'],
+                  deps=['platform/local-cluster/cnpg-values.yaml'], labels=['0-cluster'])
+    # ctlptl's registry, as the node pulls from it and as pods reach it (KEP-1755).
+    hosting = decode_yaml(sh("kubectl -n kube-public get configmap local-registry-hosting " +
+                             "-o jsonpath='{.data.localRegistryHosting\\.v1}'") or '{}') or {}
+    PULL = hosting.get('hostFromContainerRuntime', 'localhost:5005')
+    PUSH = hosting.get('hostFromClusterNetwork', PULL)
+else:
+    local_resource('cluster-ingress', labels=['0-cluster'],
+                   cmd='kubectl get ingressclass -o name | grep -q . || ' +
+                       '{ echo "the cluster has no IngressClass" >&2; exit 1; }')
+    local_resource('cnpg-operator', labels=['0-cluster'],
+                   cmd='kubectl get crd clusters.postgresql.cnpg.io >/dev/null || ' +
+                       '{ echo "the cluster has no CloudNativePG (CRD clusters.postgresql.cnpg.io)" >&2; exit 1; }')
+    PULL = REGISTRY
+    PUSH = REGISTRY
+
+# External Secrets: its own release (it brings CRDs). When another install
+# already owns the CRD, ours leaves it alone.
+owner = sh("kubectl get crd externalsecrets.external-secrets.io " +
+           "-o jsonpath='{.metadata.annotations.meta\\.helm\\.sh/release-name}'")
+helm_resource('external-secrets', 'external-secrets', release_name='external-secrets', namespace=NAMESPACE,
+              flags=['--repo', 'https://charts.external-secrets.io', '--version', '2.13.0',
+                     '--values', 'deploy/external-secrets.yaml'] +
+                    (['--set', 'installCRDs=false'] if owner and owner != 'external-secrets' else []),
+              deps=['deploy/external-secrets.yaml'], resource_deps=['namespace'], labels=['0-cluster'])
 
 # ---------------------------------------------------------------------------
-# Layers
+# Images
 # ---------------------------------------------------------------------------
-if enabled('0-stand-ins'):
-    stand_ins(protect_uis=enabled('2-workspace'), s3_artifacts=enabled('1-identity-and-storage'))
-    llm(protect_uis=enabled('2-workspace'))
-if enabled('1-identity-and-storage'):
-    identity_and_storage()
-if enabled('2-workspace'):
-    workspace()
-if enabled('3-pipelines'):
-    pipelines()
-if enabled('4-apps'):
-    apps()
-if enabled('5-widgets'):
-    widgets()
+docker_build('vetinari-ops', '.', dockerfile='platform/ops/Dockerfile',
+             only=['platform/ops', 'platform/tools/playgroundctl/pyproject.toml',
+                   'platform/tools/playgroundctl/src', 'projects'])
+docker_build('playground-mlflow', 'platform/llm', dockerfile='platform/llm/mlflow.Dockerfile', only=['mlflow.Dockerfile'])
+docker_build('playground-notebook', 'sdk', dockerfile='sdk/images/notebook/Dockerfile')
+docker_build('playground-pipeline-base', 'sdk', dockerfile='sdk/images/pipeline-base/Dockerfile',
+             only=['images/pipeline-base', 'helpers'])
+# Server edits sync into the pod and uvicorn reloads; helper edits rebuild.
+docker_build('playground-widgets', 'platform/widgets', dockerfile='platform/widgets/Dockerfile',
+             only=['Dockerfile', 'vendor.py', 'server'],
+             live_update=[sync('platform/widgets/server', '/opt/widgets-server')])
 
 # ---------------------------------------------------------------------------
+# The charts
+# ---------------------------------------------------------------------------
+IMAGES = {   # chart: [(image, values key of its full reference)]
+    'base': [('vetinari-ops', 'global.images.ops')],
+    'secrets': [('vetinari-ops', 'global.images.ops')],
+    'identity': [('vetinari-ops', 'global.images.ops')],
+    'llm': [('vetinari-ops', 'global.images.ops'), ('playground-mlflow', 'global.images.mlflow')],
+    'workspace': [('vetinari-ops', 'global.images.ops'),
+                  ('playground-notebook', ('jupyterhub.singleuser.image.name', 'jupyterhub.singleuser.image.tag'))],
+    'pipelines': [('vetinari-ops', 'global.images.ops'), ('playground-pipeline-base', 'global.images.pipelineBase')],
+    'apps': [('playground-notebook', 'global.images.notebook')],
+    'widgets': [('vetinari-ops', 'global.images.ops'), ('playground-widgets', 'global.images.widgets')],
+}
+# Steps from this machine that a chart needs first.
+local_resource('llm-key', cmd='bash platform/llm/llm-key.sh', labels=['llm'],
+               env=dict(ENV, LLM_MODE='claude' if os.getenv('ANTHROPIC_API_KEY', '') and os.getenv('LLM_STUB', '') != '1' else 'stub'),
+               deps=['platform/llm/llm-key.sh'], resource_deps=['secrets'])
+local_resource('mapbox-token', cmd='bash platform/apps/mapbox-token.sh', env=ENV, labels=['apps'],
+               deps=['platform/apps/mapbox-token.sh'], resource_deps=['secrets'])
+LLM_MODE = 'claude' if os.getenv('ANTHROPIC_API_KEY', '') and os.getenv('LLM_STUB', '') != '1' else 'stub'
+
+EXTRA = {   # chart: (flags, resource deps)
+    'base': ([
+        '--set-file', 'tls.crt=.certs/%s/tls.crt' % DOMAIN, '--set-file', 'tls.key=.certs/%s/tls.key' % DOMAIN,
+        '--set-file', 'ca.crt=.certs/ca/rootCA.pem'] +
+        (['--set', 'ingress.className=' + INGRESS_CLASS] if INGRESS_CLASS else []),
+        ['certs', 'namespace', 'cluster-ingress']),
+    'secrets': ([], ['external-secrets']),
+    'identity': ([], ['cnpg-operator', 'coredns']),
+    'llm': (['--set', 'llm.mode=' + LLM_MODE], ['llm-key']),
+    'workspace': ([], []),
+    'pipelines': ([
+        '--values', 'charts/vetinari-pipelines/code-server.yaml',
+        '--set', 'ci.registry.pull=' + PULL, '--set', 'ci.registry.push=' + PUSH,
+        '--set', 'dagster.dagster-user-deployments.deployments[0].image.repository=%s/playground-pipelines' % PULL],
+        []),
+    'apps': ([], ['mapbox-token']),
+    'widgets': ([], []),
+}
+
+previous = None
+for c in enabled:
+    flags, deps = EXTRA[c]
+    images = IMAGES[c]
+    helm_resource(
+        c,
+        'charts/vetinari-' + c,
+        release_name='vetinari-' + c,
+        namespace=NAMESPACE,
+        # No --wait: some objects only become ready through the chart's own
+        # post-install steps (charts/vetinari-lib). Helm waits for the steps.
+        flags=['--dependency-update', '--timeout', '30m', '--set', 'global.domain=' + DOMAIN] + flags,
+        deps=['charts/vetinari-' + c, 'charts/vetinari-lib'],
+        image_deps=[i for i, _ in images],
+        image_keys=[k for _, k in images],
+        resource_deps=deps + ([previous] if previous else []),
+        labels=[c],
+        links=[link('https://home.' + DOMAIN, 'home page')] if c == 'workspace' else [],
+    )
+    previous = c
+
 # The end-to-end check (task check), as a button: it never runs by itself.
-# With --only, it checks the layers that are up.
-# ---------------------------------------------------------------------------
-top = only and LABELS[max([LABELS.index(o) for o in only])] or LABELS[-1]
 local_resource(
     'task-check',
-    cmd='uv run --quiet --project platform/tools/check check' + (' --only ' + top if only else ''),
+    cmd='uv run --quiet --project platform/tools/check check' + (' --only ' + CHECK_LAYER[enabled[-1]] if only else ''),
+    env=ENV,
     trigger_mode=TRIGGER_MODE_MANUAL,
     auto_init=False,
-    labels=[top],
+    labels=[enabled[-1]],
 )
-

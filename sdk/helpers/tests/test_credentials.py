@@ -79,7 +79,7 @@ def sandbox(requests_mock, role, user=None, password="s3cret'pw", ttl=7776000):
 def test_sandbox_url_for_a_person(notebook, requests_mock):
     sandbox(requests_mock, "jaco")
     url = ph.sandbox_url()
-    assert url == "postgresql://jaco:s3cret%27pw@sandbox-rw.data.svc:5432/sandbox?sslmode=require"
+    assert url == "postgresql://jaco:s3cret%27pw@sandbox-rw.vetinari.svc:5432/sandbox?sslmode=require"
 
 
 def test_sandbox_url_shared_team(notebook, requests_mock):
@@ -118,7 +118,7 @@ def test_s3_storage_options(notebook, requests_mock):
     s3(requests_mock, "playground/s3/jaco")
     opts = ph.s3_storage_options()
     assert opts["key"] == "AKID" and opts["secret"] == "se'cret"
-    assert opts["client_kwargs"]["endpoint_url"] == "http://seaweedfs-s3.data.svc:8333"
+    assert opts["client_kwargs"]["endpoint_url"] == "http://seaweedfs-s3.vetinari.svc:8333"
     assert opts["config_kwargs"]["s3"]["addressing_style"] == "path"
 
 
@@ -136,7 +136,7 @@ def test_s3_setup_creates_a_duckdb_secret(pipeline, requests_mock):
     assert con.statements[0] == "LOAD httpfs"
     secret = con.statements[1]
     assert "KEY_ID 'AKID'" in secret and "SECRET 'se''cret'" in secret   # quotes escaped
-    assert "ENDPOINT 'seaweedfs-s3.data.svc:8333'" in secret
+    assert "ENDPOINT 'seaweedfs-s3.vetinari.svc:8333'" in secret
     assert "URL_STYLE 'path'" in secret and "USE_SSL false" in secret
 
 

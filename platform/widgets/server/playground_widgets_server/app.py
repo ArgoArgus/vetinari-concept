@@ -52,10 +52,11 @@ log = logging.getLogger("widgets")
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
 VENDOR = Path(os.environ.get("WIDGETS_VENDOR", "/opt/widgets-vendor"))
-PUBLIC_URL = os.environ.get("WIDGETS_PUBLIC_URL", "https://widgets.playground.localhost").rstrip("/")
-EMBED_DEMO_URL = os.environ.get("EMBED_DEMO_URL", "https://embed-demo.playground.localhost").rstrip("/")
+DOMAIN = os.environ.get("PLAYGROUND_DOMAIN", "playground.localhost")
+PUBLIC_URL = os.environ.get("WIDGETS_PUBLIC_URL", f"https://widgets.{DOMAIN}").rstrip("/")
+EMBED_DEMO_URL = os.environ.get("EMBED_DEMO_URL", f"https://embed-demo.{DOMAIN}").rstrip("/")
 RESERVED = {"key", "_ref", "_theme", "_", "_nocache", "_tenant"}
-GITEA_PUBLIC = os.environ.get("GITEA_PUBLIC_URL", "https://git.playground.localhost").rstrip("/")
+GITEA_PUBLIC = os.environ.get("GITEA_PUBLIC_URL", f"https://git.{DOMAIN}").rstrip("/")
 TENANT_FILES = "pipelines/pipelines/tenants"      # in playground/projects (our own tenants, one YAML file each)
 LOOKUP_TIMEOUT = 8.0
 ERROR_TTL = 10.0
@@ -198,7 +199,7 @@ async def _backend(request: Request):
 def _gallery_user(request: Request) -> str:
     user = request.headers.get("x-auth-request-preferred-username") or request.headers.get("x-auth-request-user")
     if not user:
-        raise ApiError("unauthenticated", 401, "sign in through widgets.playground.localhost")
+        raise ApiError("unauthenticated", 401, f"sign in through widgets.{DOMAIN}")
     return user
 
 
@@ -499,9 +500,9 @@ async def _dataset_response(request: Request, rev, scope, origin: str | None, *,
         resp = Response(body, media_type="application/vnd.mapbox-vector-tile",
                         headers={"Content-Encoding": "gzip", "X-Tile-Bytes": str(raw)})
     resp.headers["Cache-Control"] = "private, max-age=60"
-    if gallery:      # a notebook preview (another *.playground.localhost page) asks with the viewer's sign-in
+    if gallery:      # a notebook preview (another *.<domain> page) asks with the viewer's sign-in
         o = request.headers.get("origin") or ""
-        if o.startswith("https://") and o.endswith(".playground.localhost"):
+        if o.startswith("https://") and o.endswith("." + DOMAIN):
             resp.headers["Access-Control-Allow-Origin"] = o
             resp.headers["Access-Control-Allow-Credentials"] = "true"
             resp.headers["Vary"] = "Origin"
@@ -641,7 +642,7 @@ async def g_tenants(request: Request):
             r["edit_url"] = f"{GITEA_PUBLIC}/playground/projects/_edit/main/{TENANT_FILES}/{r['external_id']}.yaml"
     return _json({"tenants": rows, "new_url": f"{GITEA_PUBLIC}/playground/projects/_new/main/{TENANT_FILES}/",
                   "files_url": f"{GITEA_PUBLIC}/playground/projects/src/branch/main/{TENANT_FILES}",
-                  "sync_url": "https://dagster.playground.localhost/assets/entitlements"})
+                  "sync_url": f"https://dagster.{DOMAIN}/assets/entitlements"})
 
 
 @_api(gallery=True)
@@ -684,8 +685,8 @@ async def g_problems(request: Request):
 def _page(template: str, request: Request, **ctx) -> HTMLResponse:
     user = request.headers.get("x-auth-request-preferred-username") or request.headers.get("x-auth-request-user")
     if not user:
-        return HTMLResponse("Sign in at https://widgets.playground.localhost", status_code=401)
-    html = templates.get_template(template).render(user=user, public_url=PUBLIC_URL, embed_demo=EMBED_DEMO_URL,
+        return HTMLResponse(f"Sign in at https://widgets.{DOMAIN}", status_code=401)
+    html = templates.get_template(template).render(user=user, public_url=PUBLIC_URL, embed_demo=EMBED_DEMO_URL, gitea=GITEA_PUBLIC,
                                                ref=request.query_params.get("_ref") or "main", **ctx)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
@@ -733,7 +734,13 @@ class PublicStatic(StaticFiles):
         return resp
 
 
-HELPERS = Path(os.environ.get("WIDGETS_HELPERS_DIR", "/opt/sdk-helpers/src/playground_helpers"))
+def _helpers_dir() -> str:
+    import importlib.util
+    spec = importlib.util.find_spec("playground_helpers")
+    return str(Path(spec.origin).parent) if spec and spec.origin else ""
+
+
+HELPERS = Path(os.environ.get("WIDGETS_HELPERS_DIR") or _helpers_dir())
 
 
 def _helpers_stamp() -> float:
@@ -744,8 +751,8 @@ def _helpers_stamp() -> float:
 
 
 async def watch_helpers():
-    """Workers import playground_helpers once. When the (live-mounted) helpers
-    change, replace the workers and forget results made with the old code."""
+    """Workers import playground_helpers once. When the helpers change (an edit
+    synced into the pod), replace the workers and forget results made with the old code."""
     stamp = await asyncio.to_thread(_helpers_stamp)
     while True:
         await asyncio.sleep(5)

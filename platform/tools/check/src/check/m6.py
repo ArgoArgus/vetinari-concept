@@ -3,7 +3,7 @@
 1. The Dagster UI answers through oauth2-proxy and the `pipelines` code
    location is loaded.
 2. all_assets_job materialises every daily asset (through Dagster's GraphQL
-   API, signed in as jaco), on run pods in `data` as dagster-run. They read
+   API, signed in as jaco), on run pods in the namespace as dagster-run. They read
    the warehouse, so steps 2 and 3 run only when it is registered.
 3. The results, checked independently (as jaco, through Traefik): the curated
    table, owned by the pipelines role, readable but not writable by people;
@@ -86,12 +86,11 @@ class Dagster:
 def sandbox_conn():
     token = identity.bao_login(USER, PASSWORD)
     pw = identity.bao_read(token, f"db-sandbox/static-creds/{USER}").json()["data"]["password"]
-    return psycopg.connect(f"host=sandbox.{web.DOMAIN} hostaddr=127.0.0.1 port=5432 dbname=sandbox user={USER} "
-                           f"sslmode=verify-full sslrootcert={web.CA}", password=pw), token
+    return psycopg.connect(web.sandbox_dsn(USER), password=pw), token
 
 
 def step1_ui(d: Dagster) -> None:
-    R.section("1. Dagster UI (dagster.playground.localhost), behind oauth2-proxy")
+    R.section(f"1. Dagster UI (dagster.{web.DOMAIN}), behind oauth2-proxy")
     R.ok("signed in through Keycloak")
     R.expect("code location `pipelines`", "LOADED", d.location_status())
 
@@ -103,7 +102,7 @@ def step2_all_assets(d: Dagster) -> float:
     run = d.wait(run_id)
     if not R.expect(f"run {run_id[:8]} finished", "SUCCESS", run["status"]):
         print(d.failure(run_id))
-    pods = kube.kubectl("-n", "data", "get", "pods", "-l", f"dagster/run-id={run_id}",
+    pods = kube.kubectl("-n", "vetinari", "get", "pods", "-l", f"dagster/run-id={run_id}",
                         "-o", "jsonpath={range .items[*]}{.spec.serviceAccountName}{\" \"}{end}", check=False).stdout.split()
     R.expect("run pod in data, as service account dagster-run", ["dagster-run"], sorted(set(pods)) or pods)
     return started
@@ -130,7 +129,7 @@ def step3_results(started: float) -> None:
 
 
 def mlflow_artifacts() -> None:
-    ls = kube.kubectl("-n", "data", "exec", "-i", "deploy/seaweedfs", "--", "weed", "shell",
+    ls = kube.kubectl("-n", "vetinari", "exec", "-i", "deploy/seaweedfs", "--", "weed", "shell",
                       input="fs.ls /buckets/mlflow-artifacts\n", check=False).stdout
     R.true("MLflow's artifacts live in the SeaweedFS bucket mlflow-artifacts", any(c.isdigit() for c in ls),
            ", ".join(ls.split())[:80])

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Milestone 3 proof: identity and storage, as jaco (admin) against second.
-# Uses explicit addresses (curl --resolve, libpq hostaddr) so it works on hosts
-# that don't resolve *.playground.localhost (WSL without `task hosts INSTALL=1`).
+# Uses explicit addresses (curl --resolve) so it works on hosts that don't
+# resolve *.<domain>: PLAYGROUND_INGRESS_ADDR, default 127.0.0.1 (k3d). The
+# sandbox is reached through a kubectl port-forward, as `task sandbox` does.
 set -uo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../.." || exit 1
+D="${PLAYGROUND_DOMAIN:-playground.localhost}"
+ADDR="${PLAYGROUND_INGRESS_ADDR:-127.0.0.1}"
 CA=.certs/ca/rootCA.pem
 fail=0
 ok()  { printf '  ok    %s\n' "$*"; }
@@ -11,20 +14,18 @@ bad() { printf '  FAIL  %s\n' "$*"; fail=1; }
 expect() {  # expect <name> <expected> <actual>
   if [[ "$3" == "$2" ]]; then ok "$1 ($3)"; else bad "$1: expected $2, got ${3:-<empty>}"; fi
 }
-c() {  # curl with every playground name pinned to 127.0.0.1
+c() {  # curl with every playground name pinned to the ingress
   curl -sS --max-time 30 --cacert "$CA" \
-    --resolve auth.playground.localhost:443:127.0.0.1 \
-    --resolve bao.playground.localhost:443:127.0.0.1 \
-    --resolve s3.playground.localhost:443:127.0.0.1 "$@"
+    --resolve "auth.$D:443:$ADDR" --resolve "bao.$D:443:$ADDR" --resolve "s3.$D:443:$ADDR" "$@"
 }
-ISSUER=https://auth.playground.localhost/realms/playground
+ISSUER="https://auth.$D/realms/playground"
 
 echo "Keycloak"
 expect "issuer seen from the host" "$ISSUER" "$(c "$ISSUER/.well-known/openid-configuration" | jq -r .issuer)"
 PY='import json,ssl,urllib.request as u; c=ssl.create_default_context(cafile="/ca/ca.crt"); print(json.load(u.urlopen("'"$ISSUER"'/.well-known/openid-configuration", context=c, timeout=20))["issuer"])'
 OVR=$(jq -nc --arg py "$PY" '{spec:{containers:[{name:"c",image:"python:3.13.16-slim-trixie",command:["python","-c",$py],volumeMounts:[{name:"ca",mountPath:"/ca"}]}],volumes:[{name:"ca",configMap:{name:"playground-ca"}}]}}')
-kubectl -n data delete pod m3-py --ignore-not-found >/dev/null 2>&1
-expect "issuer seen from a pod" "$ISSUER" "$(kubectl -n data run m3-py --rm -i --restart=Never --quiet --image=python:3.13.16-slim-trixie --overrides="$OVR" --pod-running-timeout=5m 2>/dev/null | tr -d '\r')"
+kubectl -n vetinari delete pod m3-py --ignore-not-found >/dev/null 2>&1
+expect "issuer seen from a pod" "$ISSUER" "$(kubectl -n vetinari run m3-py --rm -i --restart=Never --quiet --image=python:3.13.16-slim-trixie --overrides="$OVR" --pod-running-timeout=5m 2>/dev/null | tr -d '\r')"
 
 token() {  # demo-check direct grant; DEMO-ONLY password
   c -d grant_type=password -d client_id=demo-check -d username="$1" -d password=demo \
@@ -42,9 +43,9 @@ expect "second groups" "playground-users" "$(claims "$(token second)" | jq -r '.
 
 echo "OpenBao (jwt-playground login with jaco's Keycloak token)"
 JACO_BAO=$(c -X POST -d "$(jq -nc --arg j "$JACO_KC" '{role:"notebook",jwt:$j}')" \
-  https://bao.playground.localhost/v1/auth/jwt-playground/login | jq -r .auth.client_token)
+  https://bao.$D/v1/auth/jwt-playground/login | jq -r .auth.client_token)
 [[ -n "$JACO_BAO" && "$JACO_BAO" != null ]] && ok "login" || bad "jwt login failed"
-code() { c -o /dev/null -w '%{http_code}' -H "X-Vault-Token: $JACO_BAO" "https://bao.playground.localhost/v1/$1"; }
+code() { c -o /dev/null -w '%{http_code}' -H "X-Vault-Token: $JACO_BAO" "https://bao.$D/v1/$1"; }
 expect "read own sandbox password"   200 "$(code db-sandbox/static-creds/jaco)"
 expect "read second's sandbox password" 403 "$(code db-sandbox/static-creds/second)"
 expect "read own S3 keys"            200 "$(code kv/data/playground/s3/jaco)"
@@ -52,12 +53,17 @@ expect "read second's S3 keys"       403 "$(code kv/data/playground/s3/second)"
 expect "read the Anthropic key"      403 "$(code kv/data/playground/anthropic)"
 expect "read pipelines' S3 keys"     403 "$(code kv/data/playground/services/s3/pipelines)"
 
-echo "Sandbox via Traefik (sandbox.playground.localhost:5432, verify-full)"
-export PGPASSWORD=$(c -H "X-Vault-Token: $JACO_BAO" https://bao.playground.localhost/v1/db-sandbox/static-creds/jaco | jq -r .data.password)
-CONN="host=sandbox.playground.localhost hostaddr=127.0.0.1 port=5432 dbname=sandbox user=jaco sslmode=verify-full sslrootcert=$CA"
+echo "Sandbox (kubectl port-forward, sslmode=require)"
+PGPASSWORD=$(c -H "X-Vault-Token: $JACO_BAO" "https://bao.$D/v1/db-sandbox/static-creds/jaco" | jq -r .data.password)
+export PGPASSWORD
+port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+kubectl -n vetinari port-forward svc/sandbox-rw "$port:5432" >/dev/null 2>&1 &
+pf=$!
+trap 'kill $pf 2>/dev/null' EXIT
+for _ in $(seq 30); do (echo > "/dev/tcp/127.0.0.1/$port") 2>/dev/null && break; sleep 1; done
+CONN="host=127.0.0.1 port=$port dbname=sandbox user=jaco sslmode=require"
 q() { psql "$CONN" -qAtX -v ON_ERROR_STOP=1 -c "$1" 2>&1; }
-# Traefik terminates TLS, so check the client's side of the connection.
-expect "connect as jaco, TLS + ALPN postgresql" "jaco|true|postgresql" "$(psql "$CONN" -X -c '\conninfo' 2>&1 | awk -F'|' '{gsub(/^ +| +$/,"",$1); gsub(/^ +| +$/,"",$2)} $1=="Client User"{u=$2} $1=="SSL Connection"{t=$2} $1=="ALPN"{a=$2} END{print u"|"t"|"a}')"
+expect "connect as jaco over TLS" "jaco|true" "$(q "SELECT current_user || '|' || ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()")"
 expect "create/read/drop in schema jaco" 1 "$(psql "$CONN" -qAtX -v ON_ERROR_STOP=1 2>&1 <<'SQL'
 CREATE TABLE jaco.m3_check (n int); INSERT INTO jaco.m3_check VALUES (1);
 SELECT count(*) FROM jaco.m3_check; DROP TABLE jaco.m3_check;
@@ -73,18 +79,18 @@ expect "write to curated is denied" denied "$(grep -q 'permission denied for sch
 expect "pgvector available" t "$(q "SELECT '[1,2,3]'::vector <-> '[1,2,4]'::vector = 1")"
 unset PGPASSWORD
 
-echo "SeaweedFS via Traefik (s3.playground.localhost, jaco's keys)"
-KEYS=$(c -H "X-Vault-Token: $JACO_BAO" https://bao.playground.localhost/v1/kv/data/playground/s3/jaco | jq -r '.data.data | "\(.access_key_id):\(.secret_access_key)"')
+echo "SeaweedFS via Traefik (s3.$D, jaco's keys)"
+KEYS=$(c -H "X-Vault-Token: $JACO_BAO" https://bao.$D/v1/kv/data/playground/s3/jaco | jq -r '.data.data | "\(.access_key_id):\(.secret_access_key)"')
 s3() { c --aws-sigv4 "aws:amz:us-east-1:s3" --user "$KEYS" "$@"; }
 s3code() { s3 -o /dev/null -w '%{http_code}' "$@"; }
-expect "list user-jaco"           200 "$(s3code https://s3.playground.localhost/user-jaco/)"
-expect "put s3://user-jaco/m3.txt" 200 "$(echo hello | s3code -T - https://s3.playground.localhost/user-jaco/m3.txt)"
-expect "get s3://user-jaco/m3.txt" hello "$(s3 https://s3.playground.localhost/user-jaco/m3.txt)"
-s3code -X DELETE https://s3.playground.localhost/user-jaco/m3.txt >/dev/null
-expect "list user-second is denied" 403 "$(s3code https://s3.playground.localhost/user-second/)"
-expect "put to curated is denied"   403 "$(echo x | s3code -T - https://s3.playground.localhost/curated/m3.txt)"
-expect "list team"                  200 "$(s3code https://s3.playground.localhost/team/)"
-expect "anonymous list is denied"   403 "$(c -o /dev/null -w '%{http_code}' https://s3.playground.localhost/user-jaco/)"
+expect "list user-jaco"           200 "$(s3code https://s3.$D/user-jaco/)"
+expect "put s3://user-jaco/m3.txt" 200 "$(echo hello | s3code -T - https://s3.$D/user-jaco/m3.txt)"
+expect "get s3://user-jaco/m3.txt" hello "$(s3 https://s3.$D/user-jaco/m3.txt)"
+s3code -X DELETE https://s3.$D/user-jaco/m3.txt >/dev/null
+expect "list user-second is denied" 403 "$(s3code https://s3.$D/user-second/)"
+expect "put to curated is denied"   403 "$(echo x | s3code -T - https://s3.$D/curated/m3.txt)"
+expect "list team"                  200 "$(s3code https://s3.$D/team/)"
+expect "anonymous list is denied"   403 "$(c -o /dev/null -w '%{http_code}' https://s3.$D/user-jaco/)"
 
 echo "playgroundctl"
 st=$(uv run --quiet --project platform/tools/playgroundctl playgroundctl status 2>&1)

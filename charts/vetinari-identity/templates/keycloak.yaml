@@ -1,0 +1,90 @@
+{{- $d := include "vetinari.domain" . }}
+# Keycloak in start-dev mode behind Traefik, with its own small CNPG cluster.
+# The issuer is https://auth.{{ $d }}/realms/playground for both
+# browsers and pods (pods reach the same name through the CoreDNS rewrite).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: keycloak-db
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-standard-trixie
+  storage: {size: 1Gi}
+  bootstrap:
+    initdb: {database: keycloak, owner: keycloak}
+  postgresql:
+    parameters:
+      shared_buffers: 32MB
+      max_connections: "40"
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels: {app.kubernetes.io/name: keycloak}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: keycloak}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: keycloak}
+      annotations:
+        checksum/realm: {{ include "vetinari.file" (dict "ctx" $ "path" "files/realm-playground.json") | sha256sum | trunc 16 }}
+    spec:
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.1
+          args:
+            - start-dev
+            - --import-realm
+            - --proxy-headers=xforwarded
+            - --hostname=https://auth.{{ $d }}
+            - --http-enabled=true
+            - --health-enabled=true
+          env:
+            - {name: KC_DB, value: postgres}
+            - {name: KC_DB_URL_HOST, value: keycloak-db-rw.{{ .Release.Namespace }}.svc}
+            - {name: KC_DB_URL_DATABASE, value: keycloak}
+            - name: KC_DB_USERNAME
+              valueFrom: {secretKeyRef: {name: keycloak-db-app, key: username}}
+            - name: KC_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: keycloak-db-app, key: password}}
+            # Bootstrap admin: generated on first install (Secret keycloak-admin, secrets.yaml), never committed.
+            - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
+            # Keycloak's documented heap setting. It uses ~150 MB with a handful of users; 256 MB leaves room.
+            - {name: JAVA_OPTS_KC_HEAP, value: "-Xms64m -Xmx256m"}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: management, containerPort: 9000}
+          readinessProbe:
+            httpGet: {path: /health/ready, port: management}
+            periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet: {path: /health/started, port: management}
+            periodSeconds: 10
+            failureThreshold: 60
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}
+      volumes:
+        - name: realm
+          configMap: {name: keycloak-realm}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+spec:
+  selector: {app.kubernetes.io/name: keycloak}
+  ports:
+    - {name: http, port: 8080, targetPort: http}

@@ -1,10 +1,11 @@
 # Data Playground demo
 
-A local, single-machine proof of concept of the Data Playground: notebooks,
-a SQL sandbox, object storage, pipelines, apps and an LLM gateway, wired
-together with one sign-in (Keycloak) and one secret store (OpenBao), in a
-k3d cluster driven by Tilt. `DEMO.md` has the 10-minute walkthrough and every
-difference from production.
+A proof of concept of the Data Playground: notebooks, a SQL sandbox, object
+storage, pipelines, apps and an LLM gateway, wired together with one sign-in
+(Keycloak) and one secret store (OpenBao). It is a set of Helm charts
+(`charts/`) installed into one namespace, `vetinari`: on a local k3d cluster
+by Tilt, and on the shared dev cluster by Helmsman (below). `DEMO.md` has the
+10-minute walkthrough and every difference from production.
 
 ## Prerequisites
 
@@ -20,13 +21,18 @@ difference from production.
 
 ```bash
 devbox shell
-export ANTHROPIC_API_KEY=...   # optional; read by Tilt, written to OpenBao, never to disk
+export ANTHROPIC_API_KEY=...   # optional; read by Tilt, written to OpenBao, never to disk or a Helm value
 task up                        # creates the k3d cluster (ctlptl), then `tilt up`
 ```
 
+Tilt builds the images and installs the charts in order (`charts/vetinari-*`,
+next section but one); each chart's setup steps run in the cluster as Helm
+hook Jobs. On the workstation Tilt only makes the certificate, sets the
+CoreDNS key and puts your Anthropic and Mapbox keys into OpenBao.
+
 `task up` is for the first bring-up: `ctlptl apply` can delete and recreate
 a cluster that no longer matches `ctlptl/cluster.yaml`, volumes and all.
-Afterwards use `task stop` to free the laptop's memory and `task start` to
+Afterwards use `task stop` to free the workstation's memory and `task start` to
 bring the same cluster back (it never creates or recreates one).
 
 ### If the cluster won't start
@@ -81,8 +87,8 @@ Some systems don't resolve `*.localhost` subdomains for command-line tools
 | Embed demo  | https://embed-demo.playground.localhost | another team's page showing widgets (no login) |
 | Gitea       | https://git.playground.localhost        | the projects repository, `playground/projects` |
 | Keycloak    | https://auth.playground.localhost       | sign-in                                     |
-| OpenBao     | https://bao.playground.localhost        | secrets (dev mode, token `root`)            |
-| Sandbox     | `sandbox.playground.localhost:5432`     | Postgres, `sslmode=require`                 |
+| OpenBao     | https://bao.playground.localhost        | secrets; root token (demo-only): `kubectl -n vetinari get secret openbao-root` |
+| Sandbox     | `task sandbox`, then `localhost:5432`   | Postgres, `sslmode=require` (a port-forward) |
 
 Demo users, passwords **demo-only**: `jaco` / `demo` (admin) and
 `second` / `demo`. Database passwords come from OpenBao:
@@ -99,6 +105,7 @@ terminal, already signed in).
 | `task down`                   | `tilt down`, then delete the cluster                                          |
 | `task reset`                  | `down`, then `up`                                                             |
 | `task test`                   | unit tests (helpers, playgroundctl, widget server), no cluster, seconds       |
+| `task validate`               | static checks of the deployment, no cluster: charts (lint, render for both targets, schemas), Tiltfile, Helmsman file, shell scripts |
 | `task check`                  | the end-to-end check (below); `task check -- --quick` skips the git workflow |
 | `task ci`                     | headless: cluster, `tilt ci` with the stub LLM, then `task check`             |
 | `task onboard USER=carol`     | onboard a person (`playgroundctl onboard`)                                    |
@@ -108,24 +115,55 @@ terminal, already signed in).
 | `task ctl -- tenants [ID]`    | the tenants (M360 subscriptions, tenant files) and their grants (below)       |
 | `task mcp [FOR=second]`       | connect your local Claude Code to your notebook server over MCP (below)       |
 | `task hosts [INSTALL=1]`      | `/etc/hosts` lines for `*.playground.localhost`                               |
+| `task sandbox`                | forward the sandbox Postgres to `localhost:5432`                              |
+| `task dev:…`                  | the same against the shared dev cluster (next section but one)                |
 
-## Subsets for smaller laptops
+## Subsets for smaller workstations
 
-Tilt resources are grouped in six layers; each needs the ones before it.
+The playground is eight charts, installed in this order; each needs the ones
+before it.
 
 ```bash
-task up -- -- --only 2-workspace       # tilt up -- --only 2-workspace
+task up -- -- --only workspace         # tilt up -- --only workspace: base … workspace
 task check -- --only 2-workspace       # checks only what is up
 ```
 
-| Layer                    | Adds                                                                              |
-| ------------------------ | --------------------------------------------------------------------------------- |
-| `0-stand-ins`            | Traefik, CoreDNS rewrite, CNPG operator, OpenBao, External Secrets, MLflow and the LLM gateway |
-| `1-identity-and-storage` | Keycloak, OpenBao configuration, sandbox Postgres, SeaweedFS, onboarding          |
-| `2-workspace`            | notebook image, JupyterHub, oauth2-proxy, CloudBeaver, NetworkPolicies, Gitea     |
-| `3-pipelines`            | pipeline images, Dagster, the build from `main` of the projects repository        |
-| `4-apps`                 | the marimo app server                                                             |
-| `5-widgets`              | the widget server, its embed keys and example widgets, the embed demo            |
+| Chart                | Adds                                                                                   | Check layer |
+| -------------------- | -------------------------------------------------------------------------------------- | ----------- |
+| `vetinari-base`      | our Traefik and every route, the wildcard Ingress, certificate and CA, NetworkPolicies  | `0-stand-ins` |
+| (External Secrets)   | the upstream chart, its own release (it brings CRDs)                                    | `0-stand-ins` |
+| `vetinari-secrets`   | OpenBao (persistent, unsealed by its static seal), its setup, External Secrets' store   | `0-stand-ins` |
+| `vetinari-identity`  | Keycloak, the sandbox Postgres, SeaweedFS, OpenBao's platform setup, onboarding         | `1-identity-and-storage` |
+| `vetinari-llm`       | MLflow and the LLM gateway (and its stub)                                                | `1-identity-and-storage` |
+| `vetinari-workspace` | JupyterHub, oauth2-proxy, the home page, CloudBeaver, Gitea, the files page, the egress proxy | `2-workspace` |
+| `vetinari-pipelines` | Dagster, and CI for the pipelines image (Gitea Actions and rootless BuildKit)           | `3-pipelines` |
+| `vetinari-apps`      | the marimo app server                                                                   | `4-apps` |
+| `vetinari-widgets`   | the widget server, its embed keys and example widgets, the embed demo                  | `5-widgets` |
+
+On k3d, Tilt also installs what a real cluster provides: an ingress
+controller (Traefik in `kube-system`, standing in for the cluster's) and the
+CloudNativePG operator.
+
+## The shared dev cluster
+
+The same charts, deployed with Helmsman (`deploy/helmsman.yaml`); afterwards
+nothing runs on the workstation. Settings go in `.envrc.local` (never
+committed): `VETINARI_DEV_KUBECONFIG`, `VETINARI_DEV_CONTEXT`,
+`VETINARI_DEV_REGISTRY` (a registry the cluster pulls from), and optionally
+`VETINARI_DEV_DOMAIN` (default `vetinari.home.arpa`, a wildcard DNS name for
+the cluster's ingress) and `VETINARI_DEV_INGRESS_CLASS`.
+
+```bash
+task dev:deploy                  # certificate, images (pushed to the registry), CoreDNS key, then helmsman --apply
+task dev:deploy -- --show-diff   # extra arguments go to helmsman
+task dev:check                   # the end-to-end check against it
+task dev:clean                   # remove it all (lists what goes and asks first)
+```
+
+The cluster must provide an ingress controller and the CloudNativePG
+operator. Everything else goes into the namespace `vetinari`; the few things
+outside it are listed in `platform/cluster-scoped.md`. `task dev:up` runs
+Tilt against the same cluster, for working on it.
 
 ## Uploading files (CSV, TSV, Excel, Parquet, ...)
 
@@ -165,11 +203,11 @@ task ctl -- sources                     # what is registered, and whether OpenBa
 task ctl -- remove-source warehouse
 ```
 
-OpenBao runs in dev mode, so it forgets the passwords and keys when the
-cluster stops. After `task start`, stores read without keys come back by
-themselves; for the rest, Tilt's `outside-logins` step turns red and its log
-lists the `add-source` / `add-store` commands to run (`task ctl -- sources
---check` shows the same). Re-run that step once they are added.
+The passwords and keys are kept in OpenBao (on its volume); what is
+registered, without secrets, is mirrored in a ConfigMap, from which the
+network rules and the egress allow-list are re-applied at every install of
+`vetinari-workspace`. Should OpenBao lose its data, `task ctl -- sources
+--check` lists the `add-source` / `add-store` commands to run again.
 
 Without `--access-key-id` a store is registered without keys (the bucket must
 allow anonymous listing and reads). Addressing defaults to virtual-host style
@@ -193,8 +231,7 @@ In notebooks, pipelines, apps and widgets (read-only):
 too), `s3_setup(con, store="partner")`,
 `store_path("partner", "*.parquet")`, `list_sources()`, `list_stores()`.
 
-OpenBao runs in dev mode, so a restart forgets the logins: `sources` says
-which to add again (the network rules are kept).
+The logins are kept in OpenBao; `sources --check` says if any is missing.
 
 ### Tile servers (vector tiles for maps)
 
@@ -217,7 +254,7 @@ and in notebooks and apps with Plotly:
 
 ## Claude Code over MCP
 
-Your notebook server offers two MCP endpoints for agents on your laptop:
+Your notebook server offers two MCP endpoints for agents on your workstation:
 Jupyter (`jupyter-mcp-server`: notebooks, files, running code in a kernel)
 and marimo (the open marimo notebooks and their kernels). Code runs in your
 pod as you, with your access to sources, sandbox and buckets.
@@ -243,7 +280,7 @@ directory). The token can only reach your own server; revoke it on
 JupyterHub's Token page. marimo's endpoint only sees notebooks you have open
 in the marimo editor.
 
-### git in the laptop clone
+### git in the workstation clone
 
 Gitea has no password of its own for a person (they sign in to the web UI
 with **Sign in with keycloak**); git uses their Gitea token. `task mcp` sets
@@ -326,7 +363,7 @@ and exits non-zero on any failure:
 1. every URL answers through Traefik with a valid certificate;
 2. jaco's Keycloak token logs in to OpenBao; jaco reads their own sandbox
    password, not second's;
-3. from the laptop, over TLS: a table in jaco's schema, one in `team`, and
+3. from the workstation, over TLS: a table in jaco's schema, one in `team`, and
    writing `curated` is denied;
 4. jaco's S3 keys write and read `s3://user-jaco/check.parquet`; listing
    `user-second` is denied;
@@ -345,18 +382,22 @@ and exits non-zero on any failure:
     keys, every widget renders, the server's identity reads sources and
     curated but nothing personal, and the embed demo loads in a real browser.
 
-The milestone proofs are also there: `platform/*/verify.sh` (milestone 9's,
-for outside sources, MCP and PDF export, is `platform/outside/verify.sh`;
-milestone 10's, widgets, `platform/widgets/verify.sh`).
+The milestone proofs are also there: `platform/*/verify.sh` (milestone 2's,
+the stand-ins, is `platform/openbao/verify.sh`; milestone 9's, for outside
+sources, MCP and PDF export, `platform/outside/verify.sh`; milestone 10's,
+widgets, `platform/widgets/verify.sh`). They expect the local k3d cluster.
 
 ## Repository layout
 
 Three top-level folders, standing for three repositories with different
 owners:
 
-- `platform/`: what runs in the cluster (stand-ins, identity, storage,
-  workspace, Dagster, the app server, NetworkPolicies, OpenBao configuration)
-  and its tools (`playgroundctl` for onboarding, `check`).
+- `platform/`: the platform team's: the charts (`charts/`, one per part,
+  sharing `charts/vetinari-lib`), how they are deployed (`deploy/`: Helmsman,
+  the certificate, the CoreDNS key, `validate.sh`), the images' sources
+  (`platform/ops` for the setup jobs, the widget server, MLflow) and the tools
+  (`playgroundctl` for onboarding, `check`). `charts/` and `deploy/`, at the
+  top level, are the platform team's too.
 - `sdk/`: what data scientists use but don't change: `playground_helpers`,
   the notebook and pipeline-base images, and the copier templates.
 - `projects/`: what data scientists own: pipelines, apps and widgets. At bring-up it
@@ -367,7 +408,7 @@ Every pinned version is in `platform/versions.yaml`.
 
 ## Measured resources
 
-Measured on 2026-11-15 on the reference laptop (WSL2, Docker Desktop, 16 GB
+Measured on 2026-11-15 on the reference workstation (WSL2, Docker Desktop, 16 GB
 RAM, HDD-backed Docker disk), everything up, idle, one notebook server
 running (jaco's), LLM in stub mode.
 
@@ -403,9 +444,13 @@ running (jaco's), LLM in stub mode.
 - **A resource is red in Tilt**: click it for the log. Re-run a script
   resource with its ↻ button. Avoid the trigger on Helm and Kubernetes
   resources: Tilt deletes and re-creates them, PVCs included.
-- **OpenBao restarted** (dev mode keeps nothing): Tilt re-applies its
-  configuration and re-onboards; notebook servers need a restart from the
-  hub's control panel to get a new OpenBao token.
+- **A setup step failed**: each chart's steps are Jobs named after the step
+  (`kubectl -n vetinari get jobs`); its log is the step's log. They're
+  idempotent: upgrading the chart (Tilt: save a file in it; dev: `task
+  dev:deploy`) runs them again.
+- **OpenBao's data**: it keeps it on its volume, unsealed at every start by
+  the key in the Secret `openbao-unseal`, which outlives an uninstall of the
+  chart. Losing that Secret means losing what OpenBao holds.
 - **Image push fails with "error getting credentials"** (WSL with Docker
   Desktop): Docker Desktop's credential helper sometimes fails silently when
   Tilt calls it under load. `platform/tools/wsl/docker-credential-desktop.exe`

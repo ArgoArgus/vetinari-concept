@@ -1,0 +1,7 @@
+{{ include "vetinari.scripts" . }}
+---
+{{ include "vetinari.files" . }}
+---
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "openbao-init" "script" "openbao-init.sh" "weight" 0) }}
+---
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "openbao-config" "script" "openbao-config.sh" "weight" 10 "files" true) }}

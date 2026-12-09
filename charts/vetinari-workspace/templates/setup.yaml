@@ -1,0 +1,14 @@
+{{ include "vetinari.scripts" . }}
+---
+# Before the chart's pods: the secrets they need (into OpenBao, synced by
+# External Secrets).
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "workspace-secrets" "script" "workspace-secrets.sh" "when" "pre" "weight" 0) }}
+---
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "gitea-secrets" "script" "gitea-secrets.sh" "when" "pre" "weight" 0) }}
+---
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "gitea-config" "script" "gitea-config.sh" "args" .Values.demoUsers "weight" 10) }}
+---
+# The files page's people, from OpenBao (onboard and offboard run it too).
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "files-config" "script" "playgroundctl.sh" "args" (list "files-sync") "weight" 20) }}
+---
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "outside-sync" "script" "outside-sync.sh" "weight" 20) }}

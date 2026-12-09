@@ -1,8 +1,12 @@
 version: "3"
 
 # Keep the demo cluster out of ~/.kube/config, even when task runs outside devbox.
+# The dev:* tasks target the shared dev cluster instead (settings in .envrc.local,
+# see platform/settings/Tiltfile).
 env:
   KUBECONFIG: "{{.ROOT_DIR}}/.kube/config"
+  PLAYGROUND_DOMAIN: playground.localhost
+  PLAYGROUND_NAMESPACE: vetinari
   CAROOT: "{{.ROOT_DIR}}/.certs/ca"
   HELM_CONFIG_HOME: "{{.ROOT_DIR}}/.helm/config"
   HELM_CACHE_HOME: "{{.ROOT_DIR}}/.helm/cache"
@@ -27,7 +31,15 @@ tasks:
   certs:
     desc: Generate the mkcert wildcard certificate for *.playground.localhost and trust the CA
     cmds:
-      - bash platform/stand-ins/certs/mkcert.sh
+      - bash deploy/mkcert.sh
+
+  sandbox:
+    desc: "Forward the sandbox Postgres to localhost:5432 (psql \"host=localhost dbname=sandbox user=<you> sslmode=require\"); add DEV=1 for the dev cluster"
+    cmds:
+      - |
+        if [ "{{.DEV}}" = 1 ]; then export KUBECONFIG="${VETINARI_DEV_KUBECONFIG:?set it in .envrc.local}"; fi
+        echo "sandbox on localhost:5432 (Ctrl-C stops)"
+        kubectl -n vetinari port-forward svc/sandbox-rw 5432:5432
 
   up:
     desc: Create the cluster, then tilt up
@@ -97,8 +109,6 @@ tasks:
           exit 1
         fi
         echo "cluster playground is up"
-        echo "If Tilt's outside-logins step turns red, it lists the add-source / add-store commands to run:"
-        echo "OpenBao forgets source passwords and store keys when the cluster stops."
       - |
         if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
           echo "WARNING: ANTHROPIC_API_KEY is not set; the LLM gateway will use the stub."
@@ -106,7 +116,7 @@ tasks:
       - tilt up {{.CLI_ARGS}}
 
   stop:
-    desc: Stop the cluster and registry to free the laptop's memory; volumes are kept (task start brings them back)
+    desc: Stop the cluster and registry to free the workstation's memory; volumes are kept (task start brings them back)
     cmds:
       - k3d cluster stop playground
       - docker stop ctlptl-registry >/dev/null
@@ -132,7 +142,7 @@ tasks:
   hosts:
     desc: Print (or with INSTALL=1, append) /etc/hosts lines for *.playground.localhost
     vars:
-      HOSTS: home auth hub sql dagster mlflow apps widgets embed-demo git files s3 bao sandbox
+      HOSTS: home auth hub sql dagster mlflow apps widgets embed-demo git files s3 bao gateway
     cmds:
       - |
         lines=""
@@ -164,7 +174,7 @@ tasks:
       - EVAL_CASE="{{.CASE}}" EVAL_BUDGET="{{.BUDGET}}" EVAL_CLOSE="{{.CLOSE}}" KUBECONFIG="{{.ROOT_DIR}}/.kube/config" uv run --quiet --project platform/tools/check python -m check.skill_eval
 
   git-login:
-    desc: "Let git in a laptop clone of playground/projects log in with your token from OpenBao (task git-login [FOR=second] [DIR=path])"
+    desc: "Let git in a workstation clone of playground/projects log in with your token from OpenBao (task git-login [FOR=second] [DIR=path])"
     cmds:
       - GIT_LOGIN_USER="{{.FOR}}" GIT_LOGIN_DIR="{{.DIR}}" uv run --quiet --project platform/tools/check python -m check.git_setup
 
@@ -172,6 +182,11 @@ tasks:
     desc: "Run playgroundctl (task ctl -- add-source warehouse --host ... ; task ctl -- sources)"
     cmds:
       - uv run --quiet --project platform/tools/playgroundctl playgroundctl {{.CLI_ARGS}}
+
+  validate:
+    desc: "Static checks of the deployment, no cluster needed: the charts (lint, render, schemas), Tiltfile, Helmsman file, shell scripts"
+    cmds:
+      - bash deploy/validate.sh
 
   test:
     desc: "Unit tests, no cluster needed: helpers, playgroundctl, widget server (seconds; run before task check)"
@@ -200,3 +215,88 @@ tasks:
       - task: certs
       - tilt ci
       - task: check
+
+  # --- The shared dev cluster -----------------------------------------------------
+  # Settings in .envrc.local (never committed): VETINARI_DEV_KUBECONFIG, VETINARI_DEV_CONTEXT,
+  # VETINARI_DEV_REGISTRY, optionally VETINARI_DEV_DOMAIN (default vetinari.home.arpa) and
+  # VETINARI_DEV_INGRESS_CLASS. Everything goes into the namespace vetinari; what lives outside it
+  # is listed in platform/cluster-scoped.md, and dev:clean removes all of it.
+  #
+  # dev:deploy is the deployment (Helmsman, deploy/helmsman.yaml): it runs from this workstation
+  # and leaves nothing running here. dev:up is Tilt against the same cluster, for working on it.
+
+  dev:certs:
+    desc: Generate the mkcert wildcard certificate for the dev cluster's domain (*.vetinari.home.arpa) and trust the CA
+    env:
+      PLAYGROUND_DOMAIN: "{{.VETINARI_DEV_DOMAIN | default \"vetinari.home.arpa\"}}"
+    cmds:
+      - bash deploy/mkcert.sh
+
+  dev:images:
+    desc: "Build the playground's images and push them to the dev registry, tagged VETINARI_TAG (default: the commit, -dirty-<time> with local changes)"
+    env: &dev
+      KUBECONFIG: "{{.VETINARI_DEV_KUBECONFIG}}"
+      VETINARI_TARGET: dev
+      PLAYGROUND_DOMAIN: "{{.VETINARI_DEV_DOMAIN | default \"vetinari.home.arpa\"}}"
+      TILT_PORT: "10351"
+    preconditions: &dev-pre
+      - sh: test -n "$VETINARI_DEV_KUBECONFIG" && test -n "$VETINARI_DEV_CONTEXT" && test -n "$VETINARI_DEV_REGISTRY"
+        msg: "Set VETINARI_DEV_KUBECONFIG, VETINARI_DEV_CONTEXT and VETINARI_DEV_REGISTRY in .envrc.local"
+    cmds:
+      - bash deploy/images.sh
+
+  dev:deploy:
+    desc: "Deploy (or update) the playground on the dev cluster with Helmsman; nothing keeps running on the workstation (task dev:deploy -- --show-diff)"
+    env: *dev
+    preconditions: *dev-pre
+    cmds:
+      - task: dev:certs
+      - bash deploy/images.sh
+      - bash deploy/deploy.sh {{.CLI_ARGS}}
+
+  dev:up:
+    desc: "Tilt against the dev cluster, for working on it (task dev:up -- --only workspace)"
+    env: *dev
+    preconditions: *dev-pre
+    cmds:
+      - task: dev:certs
+      - tilt up {{.CLI_ARGS}}
+
+  dev:llm-key:
+    desc: "Put a new ANTHROPIC_API_KEY (from your environment) into the dev cluster's OpenBao (dev:deploy does it too, when the key is set)"
+    env:
+      KUBECONFIG: "{{.VETINARI_DEV_KUBECONFIG}}"
+      LLM_MODE: claude
+    preconditions: *dev-pre
+    cmds:
+      - bash platform/llm/llm-key.sh
+
+  dev:mapbox-token:
+    desc: "Put the Mapbox public token (MAPBOX_TOKEN or MAPBOX_TOKEN_FILE) into the dev cluster's OpenBao"
+    env:
+      KUBECONFIG: "{{.VETINARI_DEV_KUBECONFIG}}"
+    preconditions: *dev-pre
+    cmds:
+      - bash platform/apps/mapbox-token.sh
+
+  dev:ctl:
+    desc: "Run playgroundctl against the dev cluster (task dev:ctl -- sources)"
+    env: *dev
+    preconditions: *dev-pre
+    cmds:
+      - uv run --quiet --project platform/tools/playgroundctl playgroundctl {{.CLI_ARGS}}
+
+  dev:check:
+    desc: "Run the end-to-end check against the dev cluster (task dev:check -- --quick)"
+    env: *dev
+    preconditions: *dev-pre
+    cmds:
+      - uv run --quiet --project platform/tools/check check {{.CLI_ARGS}}
+
+  dev:clean:
+    desc: Remove the playground from the dev cluster (namespace vetinari and its cluster-wide objects); lists them and asks first
+    env: *dev
+    preconditions: *dev-pre
+    cmds:
+      - tilt down || true
+      - bash platform/tools/dev/clean.sh

@@ -26,8 +26,8 @@ from . import kube, web
 from .report import Report
 
 R = Report()
-KEY = "pgw_DemoTenantEmbedKey000001"              # demo-only (platform/widgets/Tiltfile)
-ORIGIN = "https://embed-demo.playground.localhost"
+KEY = "pgw_DemoTenantEmbedKey000001"              # demo-only (charts/vetinari-widgets values)
+ORIGIN = f"https://embed-demo.{web.DOMAIN}"
 CTL = ["uv", "run", "--quiet", "--project", "platform/tools/playgroundctl", "playgroundctl"]
 BREWING = "playground:demo-brewing"
 RUSTY = "019e725e-6607-70c7-b94e-0199184c269b"    # a Gauteng bar (in Demo Brewing's scope)
@@ -77,7 +77,7 @@ def step0_preconditions() -> None:
     except RuntimeError as e:
         READY["warehouse"] = False
         cmds = [l.strip() for l in str(e).splitlines() if "add-source" in l or "add-store" in l]
-        R.bad("OpenBao has lost outside logins (it forgets them when the cluster stops); add them again: "
+        R.bad("OpenBao has no login for some outside sources; add them again: "
               + ("; ".join(cmds) or str(e)[-200:]))
 
 
@@ -171,9 +171,9 @@ def step3_matrix(brewing: str, tenants: list[dict]) -> None:
 
 def _sql_as(role: str, sql: str) -> tuple[bool, str]:
     """Run sql in the sandbox as `role` (via the superuser socket): (worked, output or error)."""
-    pod = kube.kubectl("-n", "data", "get", "pods", "-l", "cnpg.io/cluster=sandbox,cnpg.io/instanceRole=primary",
+    pod = kube.kubectl("-n", "vetinari", "get", "pods", "-l", "cnpg.io/cluster=sandbox,cnpg.io/instanceRole=primary",
                        "-o", "jsonpath={.items[0].metadata.name}").stdout.strip()
-    p = subprocess.run(["kubectl", "-n", "data", "exec", pod, "-c", "postgres", "--", "psql", "-U", "postgres", "-d",
+    p = subprocess.run(["kubectl", "-n", "vetinari", "exec", pod, "-c", "postgres", "--", "psql", "-U", "postgres", "-d",
                         "sandbox", "-qAtX", "-v", "ON_ERROR_STOP=1", "-c", f"SET ROLE {role}", "-c", sql],
                        capture_output=True, text=True, env=kube.ENV, timeout=60)
     return p.returncode == 0, (p.stdout or p.stderr).strip()

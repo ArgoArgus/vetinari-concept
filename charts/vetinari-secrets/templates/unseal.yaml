@@ -1,0 +1,16 @@
+{{- /*
+The static seal's key: 32 random bytes, made on first install and kept as it
+is afterwards (lookup), and kept when the release is uninstalled
+(resource-policy keep): OpenBao's data can't be unsealed without it.
+*/ -}}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace "openbao-unseal" -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openbao-unseal
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+data:
+  key: {{ if $existing }}{{ index $existing.data "key" }}{{ else }}{{ randBytes 32 }}{{ end }}

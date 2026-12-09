@@ -1,0 +1,16 @@
+{{ include "vetinari.scripts" . }}
+---
+# Before Dagster: its database password (OpenBao's static credential).
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "dagster-db-secret" "script" "dagster-db-secret.sh" "when" "pre" "weight" 0) }}
+---
+{{- $pull := required "ci.registry.pull is required" .Values.ci.registry.pull }}
+{{- $push := required "ci.registry.push is required" .Values.ci.registry.push }}
+{{- $base := include "vetinari.image" (dict "ctx" . "name" "pipelineBase") }}
+# Gitea's side of CI: Actions on, the repository's variables (images as
+# BuildKit reaches them), the runner's token and the workflow file.
+{{- $args := list "bootstrap-ci"
+      "--base-image" (replace $pull $push $base)
+      "--image" (printf "%s/playground-pipelines" $push)
+      "--buildkit" (printf "tcp://buildkitd.%s.svc:1234" .Release.Namespace) }}
+{{- if .Values.ci.registry.insecure }}{{ $args = append $args "--insecure" }}{{ end }}
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "ci-config" "script" "playgroundctl.sh" "weight" 10 "args" $args) }}

@@ -9,7 +9,7 @@
    not be able to do are tried.
 2. jaco and second sign in to CloudBeaver through oauth2-proxy and query the
    sandbox with their own logins.
-3. NetworkPolicies in `data`.
+3. NetworkPolicies in the namespace.
 
 Run: uv run --project platform/tools/check python -m check.m5
 """
@@ -80,7 +80,7 @@ def tcp(host, port, timeout=5):
         return "blocked"
 out["internet 1.1.1.1:443"] = tcp("1.1.1.1", 443)
 out["internet pypi.org:443"] = tcp("pypi.org", 443)
-out["gateway"] = tcp("mlflow-gateway.local-infra.svc", 5000)
+out["gateway"] = tcp("mlflow-gateway.vetinari.svc", 5000)
 def bao(*args):
     p = subprocess.run(["bao", *args], capture_output=True, text=True)
     if p.returncode == 0: return "allowed"
@@ -119,7 +119,7 @@ print(json.dumps(out))
 def walkthrough(pod: str) -> None:
     """Run the example notebook in jaco's server and check what it made, from outside."""
     started = time.time()
-    run = kube.kubectl("-n", "data", "exec", pod, "--", "sh", "-c",
+    run = kube.kubectl("-n", "vetinari", "exec", pod, "--", "sh", "-c",
                        "cd /tmp && python /home/jovyan/examples/walkthrough.py", check=False, timeout=900)
     if not R.true("walkthrough.py (marimo notebook) ran without errors", run.returncode == 0,
                   f"{time.time() - started:.0f}s"):
@@ -128,8 +128,7 @@ def walkthrough(pod: str) -> None:
     R.section("   ...its results, checked from outside the notebook")
     token = identity.bao_login(USER, PASSWORD)
     pw = identity.bao_read(token, f"db-sandbox/static-creds/{USER}").json()["data"]["password"]
-    conn = (f"host=sandbox.{web.DOMAIN} hostaddr=127.0.0.1 port=5432 dbname=sandbox user={USER} "
-            f"sslmode=verify-full sslrootcert={web.CA}")
+    conn = (web.sandbox_dsn(USER))
 
     def tables():
         with psycopg.connect(conn, password=pw) as c:
@@ -147,7 +146,7 @@ def walkthrough(pod: str) -> None:
     def geoparquet():
         keys = identity.bao_read(token, f"kv/data/playground/s3/{USER}").json()["data"]["data"]
         with tempfile.NamedTemporaryFile(suffix=".parquet") as f:
-            subprocess.run(["curl", "-sSf", "--cacert", str(web.CA), "--resolve", f"s3.{web.DOMAIN}:443:127.0.0.1",
+            subprocess.run(["curl", "-sSf", "--cacert", str(web.CA), *web.curl_resolve(f"s3.{web.DOMAIN}"),
                             "--aws-sigv4", "aws:amz:us-east-1:s3",
                             "--user", f"{keys['access_key_id']}:{keys['secret_access_key']}",
                             "-o", f.name, web.url("s3", f"/user-{USER}/outlets.parquet")], check=True)
@@ -188,14 +187,14 @@ def step1_notebook() -> None:
     R.ok("fresh server started and ready")
     pod = f"jupyter-{USER}"
 
-    log = kube.kubectl("-n", "data", "exec", pod, "--", "cat", "/home/jovyan/.playground-start.log", check=False).stdout
+    log = kube.kubectl("-n", "vetinari", "exec", pod, "--", "cat", "/home/jovyan/.playground-start.log", check=False).stdout
     R.expect("postStart exchanged the Keycloak token for an OpenBao token", "OpenBao login ok",
              log.strip().splitlines()[-1] if log.strip() else "")
-    lookup = kube.kubectl("-n", "data", "exec", pod, "--", "bao", "token", "lookup", "-format=json", check=False)
+    lookup = kube.kubectl("-n", "vetinari", "exec", pod, "--", "bao", "token", "lookup", "-format=json", check=False)
     data = json.loads(lookup.stdout or "{}").get("data", {})
     R.expect("OpenBao token: jwt-playground, user policies", ("jwt-playground-jaco", ["playground-sources", "playground-user"]),
              (data.get("display_name"), sorted(data.get("identity_policies") or [])))
-    spec = kube.kubectl("-n", "data", "get", "pod", pod, "-o", "json").stdout
+    spec = kube.kubectl("-n", "vetinari", "get", "pod", pod, "-o", "json").stdout
     R.true("the pod has no OpenBao token in its spec (only the Keycloak token, for the exchange)",
            "hvs." not in spec and "s." + data.get("accessor", "x") not in spec)
 
@@ -211,7 +210,7 @@ def step1_notebook() -> None:
         R.ok("walkthrough.py: skipped (it reads the warehouse source, which isn't registered)")
 
     R.section("   ...and what jaco's notebook must not do")
-    res = kube.exec_python("data", pod, IN_POD_CHECKS, timeout=180)
+    res = kube.exec_python("vetinari", pod, IN_POD_CHECKS, timeout=180)
     try:
         out = json.loads(res.stdout.strip().splitlines()[-1])
     except (IndexError, ValueError):
@@ -268,7 +267,7 @@ def cb_sql(q, sql: str):
 
 
 def step2_cloudbeaver() -> None:
-    R.section("2. CloudBeaver (sql.playground.localhost), behind oauth2-proxy")
+    R.section(f"2. CloudBeaver (sql.{web.DOMAIN}), behind oauth2-proxy")
     for user, admin in ((USER, True), (OTHER, False)):
         got = R.run(f"{user}: sign in through Keycloak", lambda: cloudbeaver(user))
         if got is None:
@@ -317,11 +316,11 @@ def tcp(host, port):
     except OSError:
         return "blocked"
 print(json.dumps({
-    "sandbox": tcp("sandbox-rw.data.svc", 5432),
-    "seaweedfs": tcp("seaweedfs-s3.data.svc", 8333),
-    "gateway": tcp("mlflow-gateway.local-infra.svc", 5000),
-    "cloudbeaver": tcp("cloudbeaver.data.svc", 8978),
-    "keycloak": tcp("keycloak.data.svc", 8080),
+    "sandbox": tcp("sandbox-rw.vetinari.svc", 5432),
+    "seaweedfs": tcp("seaweedfs-s3.vetinari.svc", 8333),
+    "gateway": tcp("mlflow-gateway.vetinari.svc", 5000),
+    "cloudbeaver": tcp("cloudbeaver.vetinari.svc", 8978),
+    "keycloak": tcp("keycloak.vetinari.svc", 8080),
     "notebook": tcp("JUPYTER_IP", 8888),
     "internet": tcp("1.1.1.1", 443),
 }))
@@ -330,8 +329,8 @@ print(json.dumps({
 
 def step3_networkpolicies() -> None:
     R.section("3. NetworkPolicies in data (from a plain pod in data)")
-    ip = kube.kubectl("-n", "data", "get", "pod", f"jupyter-{USER}", "-o", "jsonpath={.status.podIP}").stdout
-    out = kube.run_pod("data", "m5-netcheck", NETCHECK.replace("JUPYTER_IP", ip))
+    ip = kube.kubectl("-n", "vetinari", "get", "pod", f"jupyter-{USER}", "-o", "jsonpath={.status.podIP}").stdout
+    out = kube.run_pod("vetinari", "m5-netcheck", NETCHECK.replace("JUPYTER_IP", ip))
     try:
         res = json.loads(out)
     except ValueError:
@@ -341,7 +340,7 @@ def step3_networkpolicies() -> None:
                          ("cloudbeaver", "blocked"), ("keycloak", "blocked"), ("notebook", "blocked"),
                          ("internet", "blocked")]:
         R.expect(f"{target}", want, res[target])
-    status = kube.kubectl("-n", "data", "get", "cluster", "sandbox", "-o", "jsonpath={.status.phase}").stdout
+    status = kube.kubectl("-n", "vetinari", "get", "cluster", "sandbox", "-o", "jsonpath={.status.phase}").stdout
     R.expect("CNPG still manages the sandbox", "Cluster in healthy state", status)
 
 

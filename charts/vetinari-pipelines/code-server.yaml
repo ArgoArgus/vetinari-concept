@@ -1,0 +1,38 @@
+# The Dagster code server: pass with --values (Tilt and Helmsman do), and set
+# the image with --set dagster.dagster-user-deployments.deployments[0].image.repository=<ci.registry.pull>/playground-pipelines
+dagster:
+  dagster-user-deployments:
+    deployments:
+      - name: pipelines
+        # The code is the image's: built from main of playground/projects on
+        # every merge, in the cluster (Gitea Actions and BuildKit, ci.* above),
+        # and pushed as :main; CI then restarts the code server, and Dagster's
+        # webserver picks the location up again. Until the first build has
+        # pushed, the code server waits for its image.
+        image:
+          repository: playground-pipelines   # <ci.registry.pull>/playground-pipelines (Tilt, Helmsman)
+          tag: main
+          pullPolicy: Always
+        codeServerArgs: ["-m", "pipelines.definitions", "-d", "/opt/dagster/app"]
+        port: 3030
+        includeConfigInLaunchedRuns:
+          enabled: true
+        envConfigMaps:
+          - name: vetinari-settings        # PLAYGROUND_DOMAIN, PLAYGROUND_NAMESPACE
+        env:
+          - {name: BAO_ADDR, value: "http://openbao.vetinari.svc:8200"}
+          - {name: MLFLOW_TRACKING_URI, value: "http://mlflow.vetinari.svc:5000"}
+          - {name: MLFLOW_DEPLOYMENTS_TARGET, value: "http://mlflow-gateway.vetinari.svc:5000"}
+          - {name: SANDBOX_HOST, value: sandbox-rw.vetinari.svc}
+          - {name: S3_ENDPOINT, value: "seaweedfs-s3.vetinari.svc:8333"}
+          - {name: PLAYGROUND_EGRESS_PROXY, value: "http://egress-proxy.vetinari.svc:3128"}
+          - {name: SSL_CERT_FILE, value: /etc/playground-ca/ca-bundle.crt}
+          - {name: REQUESTS_CA_BUNDLE, value: /etc/playground-ca/ca-bundle.crt}
+        volumes:
+          - name: playground-ca
+            configMap: {name: playground-ca}
+        volumeMounts:
+          - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
+        resources:
+          requests: {cpu: 50m, memory: 256Mi}
+          limits: {memory: 1Gi}

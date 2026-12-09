@@ -33,6 +33,5 @@ export MAPBOX_TOKEN \
   MAPBOX_STYLE_LIGHT="${MAPBOX_STYLE_LIGHT:-mapbox/light-v11}" \
   MAPBOX_STYLE_DARK="${MAPBOX_STYLE_DARK:-mapbox/dark-v11}"
 jq -n '{token: env.MAPBOX_TOKEN, style_light: env.MAPBOX_STYLE_LIGHT, style_dark: env.MAPBOX_STYLE_DARK}' \
-  | kubectl -n local-infra exec -i openbao-0 -- \
-      env BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=root bao kv put -mount=kv playground/public/mapbox - >/dev/null
+  | "$(dirname "${BASH_SOURCE[0]}")/../openbao/bao.sh" kv put -mount=kv playground/public/mapbox - >/dev/null
 echo "Mapbox token from $from is in kv/playground/public/mapbox (styles $MAPBOX_STYLE_LIGHT, $MAPBOX_STYLE_DARK)."

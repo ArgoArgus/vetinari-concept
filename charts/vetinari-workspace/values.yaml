@@ -1,0 +1,280 @@
+global:
+  domain: playground.localhost
+  images:
+    ops: vetinari-ops:dev
+
+# Given a git account in Gitea (gitea-config; idempotent).
+demoUsers: [jaco, second]
+
+# Zero to JupyterHub chart 4.4.3 (JupyterHub 6.1.0). Keys checked against the
+# chart's values.yaml. The notebook image: jupyterhub.singleuser.image.
+jupyterhub:
+
+  hub:
+    config:
+      # JupyterHub.authenticator_class: set in extraConfig (PlaygroundOAuthenticator)
+      Authenticator:
+        enable_auth_state: true          # the chart generates the crypt key
+        allowed_groups: [playground-users]
+        admin_groups: [playground-admins]
+        manage_groups: true
+      GenericOAuthenticator:
+        login_service: Keycloak
+        client_id: jupyterhub
+        # client_secret: from OAUTH_CLIENT_SECRET (Secret jupyterhub-oauth,
+        # synced from OpenBao kv/playground/clients/jupyterhub)
+        # The URLs (callback, Keycloak's endpoints) are set in extraConfig from
+        # PLAYGROUND_DOMAIN (ConfigMap vetinari-settings).
+        # offline_access: Keycloak issues an offline refresh token (30 days
+        # idle), not one tied to the browser's SSO session. The hub refreshes
+        # auth every few minutes, also for API-token requests, and rejects them
+        # once the refresh fails, so without it an MCP token (task mcp, 7 days)
+        # stopped working when the Keycloak session ended.
+        scope: [openid, profile, email, offline_access]
+        username_claim: preferred_username
+        auth_state_groups_key: oauth_user.groups
+        # Refresh the Keycloak tokens before each spawn, so the token handed to
+        # the server (and exchanged for an OpenBao token) is fresh.
+        refresh_pre_spawn: true
+    extraConfig:
+      playground: |
+        import os
+        from oauthenticator.generic import GenericOAuthenticator
+        from tornado.simple_httpclient import SimpleAsyncHTTPClient
+        from traitlets import default
+
+        class PlaygroundOAuthenticator(GenericOAuthenticator):
+            """GenericOAuthenticator (configured above as GenericOAuthenticator)
+            with Tornado's pure-Python HTTP client. JupyterHub makes libcurl the
+            default, and libcurl sends every *.localhost name to 127.0.0.1
+            without asking DNS, so it can't reach auth.playground.localhost (locally)
+            through the CoreDNS rewrite. (The Python client also trusts
+            SSL_CERT_FILE.)"""
+
+            @default("http_client")
+            def _default_http_client(self):
+                return SimpleAsyncHTTPClient(force_instance=True)
+
+        c.JupyterHub.authenticator_class = PlaygroundOAuthenticator
+        c.GenericOAuthenticator.client_secret = os.environ["OAUTH_CLIENT_SECRET"]
+
+        # The deployment's domain (vetinari-settings), for the hub and for every
+        # notebook server.
+        domain = os.environ["PLAYGROUND_DOMAIN"]
+        oidc = f"https://auth.{domain}/realms/playground/protocol/openid-connect"
+        c.GenericOAuthenticator.oauth_callback_url = f"https://hub.{domain}/hub/oauth_callback"
+        c.GenericOAuthenticator.authorize_url = f"{oidc}/auth"
+        c.GenericOAuthenticator.token_url = f"{oidc}/token"
+        c.GenericOAuthenticator.userdata_url = f"{oidc}/userinfo"
+        c.GenericOAuthenticator.logout_redirect_url = f"{oidc}/logout"
+        c.KubeSpawner.environment["PLAYGROUND_DOMAIN"] = domain
+
+        def pass_keycloak_token(spawner, auth_state):
+            """Hand the person's Keycloak access token (aud: jupyterhub) to their
+            server, where the postStart hook exchanges it for an OpenBao token."""
+            if auth_state and auth_state.get("access_token"):
+                spawner.environment["KC_ACCESS_TOKEN"] = auth_state["access_token"]
+
+        c.KubeSpawner.auth_state_hook = pass_keycloak_token
+    extraEnv:
+      PLAYGROUND_DOMAIN:
+        valueFrom:
+          configMapKeyRef: {name: vetinari-settings, key: PLAYGROUND_DOMAIN}
+      OAUTH_CLIENT_SECRET:
+        valueFrom:
+          secretKeyRef: {name: jupyterhub-oauth, key: client_secret}
+      SSL_CERT_FILE: /etc/playground-ca/ca-bundle.crt
+      REQUESTS_CA_BUNDLE: /etc/playground-ca/ca-bundle.crt
+    extraVolumes:
+      - name: playground-ca
+        configMap: {name: playground-ca}
+    extraVolumeMounts:
+      - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
+    resources:
+      requests: {cpu: 50m, memory: 256Mi}
+      limits: {memory: 512Mi}
+    db:
+      pvc:
+        storage: 1Gi
+        # Survive a `helm uninstall`: the hub's database knows which user
+        # servers are running.
+        annotations:
+          helm.sh/resource-policy: keep
+
+  proxy:
+    service:
+      type: ClusterIP                    # Traefik is the only way in
+    chp:
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 256Mi}
+
+  # No Ingress: our Traefik routes hub.<domain> to proxy-public (vetinari-base).
+  ingress:
+    enabled: false
+
+  singleuser:
+    image:
+      name: playground-notebook          # set by Tilt or Helmsman (the built image)
+      tag: dev
+    defaultUrl: /lab
+    startTimeout: 900                    # the first pull of a big image on a slow disk
+    cpu:
+      guarantee: 0.1
+      limit: 2
+    memory:
+      guarantee: 512M
+      limit: 2G
+    storage:
+      capacity: 2Gi
+      extraVolumes:
+        - name: playground-ca
+          configMap: {name: playground-ca}
+      extraVolumeMounts:
+        - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
+    extraEnv:
+      # PLAYGROUND_DOMAIN: set by the hub (extraConfig), from vetinari-settings
+      BAO_ADDR: http://openbao.vetinari.svc:8200
+      MLFLOW_TRACKING_URI: http://mlflow.vetinari.svc:5000
+      MLFLOW_DEPLOYMENTS_TARGET: http://mlflow-gateway.vetinari.svc:5000
+      MLFLOW_GATEWAY_URI: http://mlflow-gateway.vetinari.svc:5000
+      # The Anthropic SDK's standard base URL: marimo's AI features (and any Anthropic SDK use) go to the
+      # gateway's Anthropic passthrough, which adds the key. Pods can't reach Anthropic themselves.
+      ANTHROPIC_BASE_URL: http://mlflow-gateway.vetinari.svc:5000/gateway/anthropic
+      SANDBOX_HOST: sandbox-rw.vetinari.svc
+      S3_ENDPOINT: seaweedfs-s3.vetinari.svc:8333
+      SSL_CERT_FILE: /etc/playground-ca/ca-bundle.crt
+      REQUESTS_CA_BUNDLE: /etc/playground-ca/ca-bundle.crt
+      # Outside object stores (playgroundctl add-store) go through this proxy.
+      PLAYGROUND_EGRESS_PROXY: http://egress-proxy.vetinari.svc:3128
+      # marimo's admin setting: no sharing to marimo's public services (WASM links, molab) or
+      # HTML publishing; the browser could reach them even though the pod can't. Users can't undo it.
+      MARIMO_RESTRICT_SHARING: "1"
+    lifecycleHooks:
+      postStart:
+        exec:
+          command: [/usr/local/bin/playground-start.sh]
+    # The chart's privileged iptables init container isn't needed: notebooks
+    # have no internet route at all (networkPolicy below).
+    cloudMetadata:
+      blockWithIptables: false
+    networkPolicy:
+      enabled: true
+      # Only the platform's own services; no internet. The chart adds the
+      # egress to the hub itself.
+      egressAllowRules:
+        cloudMetadataServer: false
+        dnsPortsCloudMetadataServer: false
+        dnsPortsKubeSystemNamespace: true
+        dnsPortsPrivateIPs: false
+        nonPrivateIPs: false
+        privateIPs: false
+      egress:
+        - to:   # sandbox Postgres and SeaweedFS
+            - podSelector:
+                matchLabels: {cnpg.io/cluster: sandbox}
+          ports: [{port: 5432, protocol: TCP}]
+        - to:
+            - podSelector:
+                matchLabels: {app.kubernetes.io/name: seaweedfs}
+          ports: [{port: 8333, protocol: TCP}]
+        - to:   # MLflow tracking server and AI Gateway
+            - podSelector:
+                matchExpressions:
+                  - {key: app.kubernetes.io/name, operator: In, values: [mlflow, mlflow-gateway]}
+          ports: [{port: 5000, protocol: TCP}]
+        - to:   # OpenBao
+            - podSelector:
+                matchLabels: {app.kubernetes.io/name: openbao}
+          ports: [{port: 8200, protocol: TCP}]
+        - to:   # Gitea: the projects repository (git over HTTP)
+            - podSelector:
+                matchLabels: {app.kubernetes.io/name: gitea}
+          ports: [{port: 3000, protocol: TCP}]
+        - to:   # the egress proxy: outside object stores (its allow-list decides)
+            - podSelector:
+                matchLabels: {app.kubernetes.io/name: egress-proxy}
+          ports: [{port: 3128, protocol: TCP}]
+        - to:   # Keycloak and the other *.<domain> URLs, via our Traefik
+            - podSelector:
+                matchLabels: {app.kubernetes.io/name: traefik}
+          ports: [{port: 8443, protocol: TCP}, {port: 8000, protocol: TCP}]
+
+  # A small cluster: no user scheduler, placeholders or image pre-pulling.
+  scheduling:
+    userScheduler:
+      enabled: false
+    podPriority:
+      enabled: false
+    userPlaceholder:
+      enabled: false
+  prePuller:
+    hook:
+      enabled: false
+    continuous:
+      enabled: false
+
+  cull:
+    enabled: true
+    timeout: 3600                        # stop servers idle for an hour
+    every: 600
+
+# oauth2-proxy chart 10.7.1 (oauth2-proxy v7.15.5). Keys checked against the
+# chart's values.yaml.
+oauth2-proxy:
+  fullnameOverride: oauth2-proxy
+  # One instance in front of every web UI that has no Keycloak login of its own
+  # (CloudBeaver, Dagster, MLflow, marimo apps), used as a Traefik forwardAuth
+  # middleware: Traefik asks it about every request; it answers
+  # 202 for a signed-in member of playground-users, and otherwise a redirect to
+  # Keycloak, which Traefik passes to the browser. (Middlewares login and
+  # admins in vetinari-base's routes.)
+
+  config:
+    existingSecret: oauth2-proxy         # client-id, client-secret, cookie-secret (from OpenBao)
+    cookieName: _playground_auth
+    emailDomains: ["*"]
+    upstreams: ["static://202"]          # forwardAuth only: no real upstream
+
+  extraArgs:
+    # Plain oidc, not keycloak-oidc: that one also adds every realm role to the
+    # groups as "role:<name>" (default-roles-playground, offline_access, ...),
+    # and CloudBeaver makes each group a team, failing the sign-in on teams it
+    # doesn't have. Groups come only from the clients' "groups" claim.
+    provider: oidc
+    oidc-groups-claim: groups
+    provider-ca-file: /etc/playground-ca/ca.crt
+    allowed-group: playground-users
+    code-challenge-method: S256
+    # Behind Traefik: take host, scheme and URI from X-Forwarded-*, so the
+    # callback is https://<the protected host>/oauth2/callback.
+    reverse-proxy: true
+    skip-provider-button: true
+    cookie-secure: true
+    cookie-samesite: lax
+    # Identity headers for the upstream (X-Auth-Request-User, -Email, -Groups,
+    # -Preferred-Username), copied onto the request by the middleware.
+    set-xauthrequest: true
+    silence-ping-logging: true
+
+  # The deployment's domain (vetinari-settings): Keycloak's issuer and the
+  # hosts it may send people back to (Kubernetes expands $(PLAYGROUND_DOMAIN)).
+  extraEnv:
+    - name: PLAYGROUND_DOMAIN
+      valueFrom:
+        configMapKeyRef: {name: vetinari-settings, key: PLAYGROUND_DOMAIN}
+    - {name: OAUTH2_PROXY_OIDC_ISSUER_URL, value: "https://auth.$(PLAYGROUND_DOMAIN)/realms/playground"}
+    - {name: OAUTH2_PROXY_WHITELIST_DOMAINS, value: ".$(PLAYGROUND_DOMAIN)"}
+
+  extraVolumes:
+    - name: playground-ca
+      configMap: {name: playground-ca}
+  extraVolumeMounts:
+    - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
+
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+    limits: {memory: 128Mi}
+
+  podDisruptionBudget:
+    enabled: false

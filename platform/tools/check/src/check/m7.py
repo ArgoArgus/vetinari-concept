@@ -100,7 +100,7 @@ class Apps:
         host = f"apps.{web.DOMAIN}"
         cookie = "; ".join(f"{c.name}={c.value}" for c in self.s.cookies if host.endswith(c.domain.lstrip(".")))
         ctx = ssl.create_default_context(cafile=str(web.CA))
-        with socket.create_connection(("127.0.0.1", 443), 10) as raw, ctx.wrap_socket(raw, server_hostname=host) as tls:
+        with socket.create_connection((web.ingress_addr(host), 443), 10) as raw, ctx.wrap_socket(raw, server_hostname=host) as tls:
             tls.sendall((f"GET /ws?session_id=check-{uuid.uuid4().hex[:8]}&file={file} HTTP/1.1\r\nHost: {host}\r\n"
                          f"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
                          f"Sec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\n"
@@ -144,9 +144,9 @@ def text(cell: dict) -> str:
 
 
 def step1_gate(a: Apps) -> None:
-    R.section("1. apps.playground.localhost, behind oauth2-proxy")
+    R.section(f"1. apps.{web.DOMAIN}, behind oauth2-proxy")
     code, loc = a.anon
-    R.true("anonymous visitors are sent to Keycloak", code == 302 and "auth.playground.localhost" in loc,
+    R.true("anonymous visitors are sent to Keycloak", code == 302 and f"auth.{web.DOMAIN}" in loc,
            f"{code} -> {loc.split('?')[0]}")
     R.true(f"{USER} (playground-users, not admin) gets the gallery", a.home.status_code == 200 and bool(a.token),
            f"HTTP {a.home.status_code}, marimo {re.search(r'data-version=.([0-9.]+)', a.home.text).group(1)}")
@@ -231,7 +231,7 @@ def step3_personal_schema(a: Apps) -> None:
         ids = re.findall(r"An internal error occurred: ([0-9a-f-]{36})", " ".join(errs))
         R.true("the app fails, and viewers see only an error id (no details)", len(set(ids)) >= 2 and
                not any("jaco" in e for e in errs), f"{len(set(ids))} failing cells")
-        log = kube.kubectl("-n", "data", "logs", "deploy/marimo-apps", "--since=10m").stdout
+        log = kube.kubectl("-n", "vetinari", "logs", "deploy/marimo-apps", "--since=10m").stdout
         causes = dict(re.findall(r"\(error_id=([0-9a-f-]{36})\) (.+)", log))
         found = [causes.get(i, "") for i in dict.fromkeys(ids)]
         R.true("reading jaco's schema is denied (server log)",
@@ -252,13 +252,13 @@ def tcp(host, port):
     except OSError:
         return "blocked"
 print(json.dumps({
-    "sandbox": tcp("sandbox-rw.data.svc", 5432),
-    "seaweedfs": tcp("seaweedfs-s3.data.svc", 8333),
-    "openbao": tcp("openbao.local-infra.svc", 8200),
-    "gateway": tcp("mlflow-gateway.local-infra.svc", 5000),
-    "gitea": tcp("gitea.local-infra.svc", 3000),
+    "sandbox": tcp("sandbox-rw.vetinari.svc", 5432),
+    "seaweedfs": tcp("seaweedfs-s3.vetinari.svc", 8333),
+    "openbao": tcp("openbao.vetinari.svc", 8200),
+    "gateway": tcp("mlflow-gateway.vetinari.svc", 5000),
+    "gitea": tcp("gitea.vetinari.svc", 3000),
     "warehouse": tcp(*WAREHOUSE) if WAREHOUSE else "not registered",
-    "keycloak": tcp("keycloak.data.svc", 8080),
+    "keycloak": tcp("keycloak.vetinari.svc", 8080),
     "internet": tcp("1.1.1.1", 443),
 }))
 """
@@ -272,7 +272,7 @@ for _ in range(30):
         time.sleep(1)
 time.sleep(5)
 try:
-    socket.create_connection(("marimo-apps.data.svc", 80), 5).close(); r = "open"
+    socket.create_connection(("marimo-apps.vetinari.svc", 80), 5).close(); r = "open"
 except OSError:
     r = "blocked"
 print(json.dumps({"apps": r}))
@@ -281,16 +281,16 @@ print(json.dumps({"apps": r}))
 
 def step4_pod() -> None:
     R.section("5. The app server pod")
-    pod = kube.kubectl("-n", "data", "get", "pods", "-l", "app.kubernetes.io/name=marimo-apps",
+    pod = kube.kubectl("-n", "vetinari", "get", "pods", "-l", "app.kubernetes.io/name=marimo-apps",
                        "-o", "jsonpath={.items[0].metadata.name} {.items[0].spec.serviceAccountName}").stdout.split()
     R.expect("service account", "marimo-apps", pod[1] if len(pod) > 1 else None)
-    args = kube.kubectl("-n", "data", "get", "deploy", "marimo-apps",
+    args = kube.kubectl("-n", "vetinari", "get", "deploy", "marimo-apps",
                         "-o", "jsonpath={.spec.template.spec.containers[0].args[0]}").stdout
     R.true("marimo run <git-sync checkout>/apps --headless --watch --no-token", all(f in args for f in (
         "marimo run /git/repo/current/apps", "--headless", "--watch", "--no-token")))
     wh = fixture.registered().get("warehouse")
     target = repr((wh["host"], int(wh["port"]))) if wh else "None"
-    p = kube.exec_python("data", pod[0], NETCHECK.replace("import json, socket\n", f"import json, socket\nWAREHOUSE = {target}\n", 1))
+    p = kube.exec_python("vetinari", pod[0], NETCHECK.replace("import json, socket\n", f"import json, socket\nWAREHOUSE = {target}\n", 1))
     try:
         res = json.loads(p.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -302,7 +302,7 @@ def step4_pod() -> None:
             R.ok(f"from the app pod: {target}: skipped (not registered)")
         elif res:
             R.expect(f"from the app pod: {target}", want, res.get(target))
-    out = kube.run_pod("data", "m7-inbound", INBOUND)
+    out = kube.run_pod("vetinari", "m7-inbound", INBOUND)
     try:
         R.expect("a plain pod in data can't reach the app server directly", "blocked", json.loads(out)["apps"])
     except (ValueError, KeyError):

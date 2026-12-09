@@ -20,8 +20,8 @@ Databases get a NetworkPolicy for their addresses; buckets are reached
 through the egress proxy, whose allow-list gets their hosts.
 
 What the platform remembers about them (no secrets) is in ConfigMap
-data/outside-sources, so policies and the allow-list survive an OpenBao
-restart; the logins don't (dev mode), and `sources` says which to re-add.
+vetinari/outside-sources, so policies and the allow-list survive an OpenBao
+restart; the logins live only in OpenBao, and `sources --check` says which to re-add if it lost them.
 """
 
 from __future__ import annotations
@@ -39,12 +39,12 @@ from . import backends as b
 NAME = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
 DEFAULT_PORT = {"postgres": 5432, "mysql": 3306}
 LABEL = {"postgres": "PostgreSQL", "mysql": "MySQL"}
-MIRROR = ("data", "outside-sources")                 # ConfigMap: what is registered (no secrets)
-ALLOWLIST = ("local-infra", "egress-proxy-allowed")  # ConfigMap: the proxy's allowed hosts
-PROXY = "http://egress-proxy.local-infra.svc:3128"
+MIRROR = ("vetinari", "outside-sources")                 # ConfigMap: what is registered (no secrets)
+ALLOWLIST = ("vetinari", "egress-proxy-allowed")  # ConfigMap: the proxy's allowed hosts
+PROXY = "http://egress-proxy.vetinari.svc:3128"
 # Always allowed through the proxy: the platform's own SeaweedFS (DuckDB sends
 # every S3 request through the proxy once one is set).
-ALWAYS_ALLOWED = ["seaweedfs-s3.data.svc", "seaweedfs-s3.data.svc.cluster.local"]
+ALWAYS_ALLOWED = ["seaweedfs-s3.vetinari.svc", "seaweedfs-s3.vetinari.svc.cluster.local"]
 # Pods that may reach outside databases: notebook servers, Dagster runs,
 # CloudBeaver, the widget server and the probe below. (Apps read curated data only.)
 CONSUMERS = ["singleuser-server", "run_worker", "sql-editor", "widget-server", "app-server", "source-probe"]
@@ -78,7 +78,7 @@ def save_mirror(reg: dict) -> None:
 def source_policy(name: str, ips: list[str], port: int) -> dict:
     return {
         "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
-        "metadata": {"name": f"outside-source-{name}", "namespace": "data",
+        "metadata": {"name": f"outside-source-{name}", "namespace": "vetinari",
                      "labels": {"app.kubernetes.io/managed-by": "playgroundctl"}},
         "spec": {
             "podSelector": {"matchExpressions": [
@@ -126,10 +126,10 @@ def apply_allowlist(reg: dict, tile_servers: dict | None = None) -> bool:
                        "labels": {"app.kubernetes.io/managed-by": "playgroundctl"}},
           "data": {"domains": wanted}}
     b.run(["kubectl", "apply", "-f", "-"], stdin=json.dumps(cm))
-    exists = b.run(["kubectl", "-n", "local-infra", "get", "deploy", "egress-proxy"], check=False).returncode == 0
+    exists = b.run(["kubectl", "-n", "vetinari", "get", "deploy", "egress-proxy"], check=False).returncode == 0
     if exists:
-        b.run(["kubectl", "-n", "local-infra", "rollout", "restart", "deploy/egress-proxy"])
-        b.run(["kubectl", "-n", "local-infra", "rollout", "status", "deploy/egress-proxy", "--timeout=180s"])
+        b.run(["kubectl", "-n", "vetinari", "rollout", "restart", "deploy/egress-proxy"])
+        b.run(["kubectl", "-n", "vetinari", "rollout", "status", "deploy/egress-proxy", "--timeout=180s"])
     return True
 
 
@@ -240,21 +240,21 @@ print(json.dumps(out))
 def notebook_image() -> str:
     for args in (["deploy", "marimo-apps", "-o", "jsonpath={.spec.template.spec.containers[?(@.name=='marimo')].image}"],
                  ["pods", "-l", "component=singleuser-server", "-o", "jsonpath={.items[0].spec.containers[0].image}"]):
-        p = b.run(["kubectl", "-n", "data", "get", *args], check=False)
+        p = b.run(["kubectl", "-n", "vetinari", "get", *args], check=False)
         if p.returncode == 0 and p.stdout.strip():
             return p.stdout.strip()
     raise b.CommandError("no running pod with the notebook image: start a notebook server or the app server")
 
 
 def probe(code: str, stdin: str = "", image: str | None = None, args: list[str] | None = None) -> dict:
-    """Run `python -c code` in a throwaway pod in `data` (labelled as a probe,
+    """Run `python -c code` in a throwaway pod in the namespace (labelled as a probe,
     so it gets the sources' network rules); secrets only on stdin."""
     image = image or notebook_image()
     name = f"source-probe-{int(time.time() * 1000) % 100000}"
     container = {"name": "probe", "image": image, "command": ["python", "-c", code, *(args or [])],
                  "stdin": True, "stdinOnce": True, "securityContext": {"runAsUser": 1000}}
     overrides = {"metadata": {"labels": PROBE_LABELS}, "spec": {"containers": [container]}}
-    p = b.run(["kubectl", "-n", "data", "run", name, "--rm", "-i", "--quiet", "--restart=Never",
+    p = b.run(["kubectl", "-n", "vetinari", "run", name, "--rm", "-i", "--quiet", "--restart=Never",
                f"--image={image}", f"--overrides={json.dumps(overrides)}", "--pod-running-timeout=5m"],
               stdin=stdin + "\n", check=False)
     lines = [ln for ln in p.stdout.splitlines() if ln.startswith("{")]
@@ -276,7 +276,7 @@ def resolve(host: str) -> list[str]:
 def explain(error: str) -> str:
     e = error.lower()
     if "timeout" in e or "timed out" in e:
-        return ("no answer: a firewall or security group may not allow this laptop's public address, "
+        return ("no answer: a firewall or security group may not allow this workstation's public address, "
                 "or a VPN route isn't reaching Docker/WSL")
     if "password authentication failed" in e or "invalid authorization" in e or "accessdenied" in e \
             or "access denied" in e \
@@ -333,7 +333,7 @@ def cmd_add_source(a: argparse.Namespace) -> None:
     res = probe(PROBE_MYSQL if a.kind == "mysql" else PROBE_POSTGRES, json.dumps(cfg))
     if res.get("error"):
         if not a.keep_on_failure:
-            b.run(["kubectl", "-n", "data", "delete", "networkpolicy", f"outside-source-{name}", "--ignore-not-found"])
+            b.run(["kubectl", "-n", "vetinari", "delete", "networkpolicy", f"outside-source-{name}", "--ignore-not-found"])
         raise b.CommandError(f"connecting from the cluster failed: {res['error']}\n  -> {explain(res['error'])}"
                              + ("" if a.keep_on_failure else "\n  (nothing was saved)"))
     say(f"  connected in {res['connect_ms']} ms as {res['user']} ({LABEL[a.kind]} {res['version']}, "
@@ -415,7 +415,7 @@ def cmd_remove(a: argparse.Namespace, kind: str) -> None:
         b.kv_delete(f"playground/{folder}/{name}")
         say(f"kv/playground/{folder}/{name}: deleted")
     if kind == "source":
-        b.run(["kubectl", "-n", "data", "delete", "networkpolicy", f"outside-source-{name}", "--ignore-not-found"])
+        b.run(["kubectl", "-n", "vetinari", "delete", "networkpolicy", f"outside-source-{name}", "--ignore-not-found"])
         say(f"NetworkPolicy outside-source-{name}: deleted")
     save_mirror(reg)
     if kind == "store" and apply_allowlist(reg):
@@ -437,7 +437,7 @@ def readd_command(kind: str, name: str, s: dict) -> str:
 
 
 def missing_logins(reg: dict) -> list[tuple[str, str, dict]]:
-    """Sources and stores whose login or keys OpenBao doesn't have (dev mode forgets them on restart)."""
+    """Sources and stores whose login or keys OpenBao doesn't have (never stored, or lost with its data)."""
     out = [("source", n, s) for n, s in sorted(reg["sources"].items()) if b.kv_get(f"playground/sources/{n}") is None]
     out += [("store", n, s) for n, s in sorted(reg["stores"].items()) if b.kv_get(f"playground/stores/{n}") is None]
     return out
@@ -459,11 +459,11 @@ def cmd_sources(a: argparse.Namespace) -> None:
         if not missing:
             say(f"outside logins: all {len(reg['sources']) + len(reg['stores'])} present in OpenBao")
             return
-        say("OpenBao has lost these logins (it runs in dev mode and forgets them when the cluster stops).")
+        say("OpenBao has no login for these (registered, but their passwords or keys were never stored, or were lost with its data).")
         say("Notebooks, pipelines and widgets can't read them until they are added again, with the password or key:\n")
         for kind, name, s in missing:
             say("  " + readd_command(kind, name, s))
-        say("\nThen re-run this step in Tilt (outside-logins) to clear it.")
+        say("\nThen run `playgroundctl sources --check` again.")
         raise SystemExit(1)
     if not reg["sources"] and not reg["stores"]:
         say("no outside sources or stores registered (playgroundctl add-source / add-store)")

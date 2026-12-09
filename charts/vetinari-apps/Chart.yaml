@@ -1,0 +1,11 @@
+apiVersion: v2
+name: vetinari-apps
+description: >-
+  Apps: the marimo app server, serving apps/ from main of the projects
+  repository behind the login.
+type: application
+version: 0.1.0
+dependencies:
+  - name: vetinari-lib
+    version: 0.1.0
+    repository: file://../vetinari-lib

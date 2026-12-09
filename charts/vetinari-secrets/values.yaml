@@ -1,0 +1,56 @@
+global:
+  domain: playground.localhost
+  images:
+    ops: vetinari-ops:dev
+
+# OpenBao chart 0.30.4 (OpenBao v2.7.1). Keys checked against the chart's values.yaml.
+# One server with persistent storage (pebbledb on a PVC), unsealed on every
+# start by the static seal with the key in the Secret openbao-unseal
+# (templates/unseal.yaml). The setup job openbao-init initialises it once.
+openbao:
+  fullnameOverride: openbao
+  global:
+    enabled: true
+  injector:
+    enabled: false           # its webhook is cluster-wide
+  server:
+    standalone:
+      enabled: true
+      config: |
+        ui = true
+
+        listener "tcp" {
+          tls_disable = 1
+          address = "[::]:8200"
+          cluster_address = "[::]:8201"
+        }
+        storage "pebbledb" {
+          path = "/openbao/data/pebbledb"
+        }
+        seal "static" {
+          current_key_id = "vetinari-1"
+          current_key = "file:///openbao/unseal/key"
+        }
+    volumes:
+      - name: unseal
+        secret: {secretName: openbao-unseal}
+    volumeMounts:
+      - {name: unseal, mountPath: /openbao/unseal, readOnly: true}
+    dataStorage:
+      enabled: true
+      size: 1Gi
+    authDelegator:
+      enabled: true          # TokenReview for the k8s-playground auth method (cluster-wide binding)
+    # Ready while uninitialised too, so the first start isn't stuck waiting
+    # for openbao-init. Sealed stays not ready.
+    readinessProbe:
+      path: "/v1/sys/health?standbyok=true&uninitcode=200"
+    affinity: ""
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 256Mi}
+    # No Ingress: our Traefik routes bao.<domain> (vetinari-base).
+    ingress:
+      enabled: false
+  ui:
+    enabled: true

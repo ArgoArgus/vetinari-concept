@@ -1,0 +1,31 @@
+# The sandbox: one CNPG instance with pgvector, reached from pods at
+# sandbox-rw.{{ .Release.Namespace }}.svc:5432 and from the workstation through
+# `task sandbox` (kubectl port-forward to localhost:5432, sslmode=require).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: sandbox
+spec:
+  instances: 1
+  # The "standard" CNPG image ships pgvector (checked with CREATE EXTENSION in
+  # the bootstrap step).
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6-standard-trixie
+  storage: {size: 5Gi}
+  bootstrap:
+    initdb:
+      database: sandbox
+      owner: sandbox_owner
+  postgresql:
+    parameters:
+      shared_buffers: 128MB
+      max_connections: "100"
+    pg_hba:
+      # Pods (any private range: the pod CIDR depends on the cluster; the
+      # NetworkPolicies decide who gets this far) and kubectl port-forward.
+      - host all all 10.0.0.0/8 scram-sha-256
+      - host all all 172.16.0.0/12 scram-sha-256
+      - host all all 192.168.0.0/16 scram-sha-256
+      - host all all 127.0.0.1/32 scram-sha-256
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 768Mi}

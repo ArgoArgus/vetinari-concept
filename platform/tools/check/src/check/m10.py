@@ -44,8 +44,8 @@ from .report import Report
 
 R = Report()
 USER, OTHER, PASSWORD = "jaco", "second", "demo"   # demo-only password
-DEMO_KEY = "pgw_DemoOnlyEmbedKey00000001"           # demo-only (platform/widgets/Tiltfile)
-DEMO_ORIGIN = "https://embed-demo.playground.localhost"
+DEMO_KEY = "pgw_DemoOnlyEmbedKey00000001"           # demo-only (charts/vetinari-widgets values)
+DEMO_ORIGIN = f"https://embed-demo.{web.DOMAIN}"
 CTL = ["uv", "run", "--quiet", "--project", "platform/tools/playgroundctl", "playgroundctl"]
 SEEDED = ["outlet-map", "outlet-profile", "area-select", "product-breakdown", "bread-outlets"]
 RUN = uuid.uuid4().hex[:6]
@@ -100,10 +100,10 @@ def curated(sql: str) -> str:
 # --- 1. the doors ------------------------------------------------------------------------
 
 def step1_gate() -> None:
-    R.section("1. widgets.playground.localhost: two doors")
+    R.section(f"1. widgets.{web.DOMAIN}: two doors")
     anon = web.session().get(web.url("widgets", "/"), allow_redirects=False, timeout=30)
     R.true("the gallery sends anonymous visitors to Keycloak",
-           anon.status_code == 302 and "auth.playground.localhost" in anon.headers.get("location", ""))
+           anon.status_code == 302 and f"auth.{web.DOMAIN}" in anon.headers.get("location", ""))
     js = web.session().get(web.url("widgets", f"/embed.js?key={DEMO_KEY}"), timeout=30)
     R.true("embed.js loads from any page (CORS *, JavaScript)",
            js.status_code == 200 and js.headers.get("access-control-allow-origin") == "*"
@@ -198,9 +198,9 @@ def tcp(h, p):
         socket.create_connection((h, p), 5).close(); return "open"
     except OSError:
         return "blocked"
-for name, (h, p) in {"sandbox": ("sandbox-rw.data.svc", 5432), "seaweedfs": ("seaweedfs-s3.data.svc", 8333),
-                     "openbao": ("openbao.local-infra.svc", 8200), "gitea": ("gitea.local-infra.svc", 3000),
-                     "egress-proxy": ("egress-proxy.local-infra.svc", 3128), "keycloak": ("keycloak.data.svc", 8080),
+for name, (h, p) in {"sandbox": ("sandbox-rw.vetinari.svc", 5432), "seaweedfs": ("seaweedfs-s3.vetinari.svc", 8333),
+                     "openbao": ("openbao.vetinari.svc", 8200), "gitea": ("gitea.vetinari.svc", 3000),
+                     "egress-proxy": ("egress-proxy.vetinari.svc", 3128), "keycloak": ("keycloak.vetinari.svc", 8080),
                      "internet": ("1.1.1.1", 443)}.items():
     out["net:" + name] = tcp(h, p)
 def attempt(label, fn):
@@ -228,14 +228,14 @@ print(json.dumps(out))
 
 def step4_pod() -> None:
     R.section("4. The widget server pod")
-    pod = kube.kubectl("-n", "data", "get", "pods", "-l", "app.kubernetes.io/name=widgets",
+    pod = kube.kubectl("-n", "vetinari", "get", "pods", "-l", "app.kubernetes.io/name=widgets",
                        "-o", "jsonpath={.items[0].metadata.name} {.items[0].spec.serviceAccountName}").stdout.split()
     R.expect("service account", "widgets", pod[1] if len(pod) > 1 else None)
     code = POD_CHECK.replace("SOURCE", fixture.NAME).replace("TABLE", fixture.TABLE)
     with fixture.outside_source() as src:   # a throwaway source, registered like a real one
         R.true(f"add-source {src.name} (a throwaway database in the sandbox Postgres)", src.added.returncode == 0,
                (src.added.stderr or src.added.stdout).strip()[-200:])
-        p = kube.kubectl("-n", "data", "exec", "-i", pod[0], "-c", "widgets", "--", "python", "-", input=code,
+        p = kube.kubectl("-n", "vetinari", "exec", "-i", pod[0], "-c", "widgets", "--", "python", "-", input=code,
                          check=False, timeout=300)
     try:
         res = json.loads(p.stdout.strip().splitlines()[-1])
@@ -289,9 +289,7 @@ def step5_reload(bot) -> None:
 
 def step6_preview(bot) -> None:
     R.section("6. Branch previews and the pull request")
-    tok = kube.kubectl("-n", "local-infra", "exec", "openbao-0", "--", "env", "BAO_ADDR=http://127.0.0.1:8200",
-                       "BAO_TOKEN=root", "bao", "kv", "get", "-mount=kv", "-field=token",
-                       f"playground/git/{OTHER}").stdout.strip()
+    tok = kube.bao_root("kv", "get", "-mount=kv", "-field=token", f"playground/git/{OTHER}").stdout.strip()
     git = gitea.Git(tok)
     name, branch, path = f"check-pr-{RUN}", f"{OTHER}/widget-check-{RUN}", f"widgets/check_pr_{RUN}.py"
     import base64
@@ -396,12 +394,12 @@ import asyncio, json, os
 from playwright.async_api import async_playwright
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(args=["--host-resolver-rules=MAP *.playground.localhost " + os.environ["TRAEFIK"]])
+        b = await p.chromium.launch(args=["--host-resolver-rules=MAP *." + os.environ["DOMAIN"] + " " + os.environ["TRAEFIK"]])
         pg = await b.new_page(ignore_https_errors=True, viewport={"width": 1280, "height": 1000})
         errors = []
         pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
         await pg.add_init_script("window.__ev=[];for(const k of ['loaded','error']) document.addEventListener('pg-widget:'+k, e=>window.__ev.push([k, e.target.getAttribute('name'), e.detail.code||'']))")
-        await pg.goto("https://embed-demo.playground.localhost/react.html", wait_until="domcontentloaded")
+        await pg.goto("https://embed-demo." + os.environ["DOMAIN"] + "/react.html", wait_until="domcontentloaded")
         await asyncio.sleep(5)   # the React app picks the tenant's first outlet, then shows its widgets
         want = await pg.evaluate("document.querySelectorAll('pg-widget:not([hidden])').length")
         for _ in range(60):
@@ -419,16 +417,17 @@ asyncio.run(main())
 
 def step9_browser() -> None:
     R.section("9. A real browser on the embed demo")
-    traefik = kube.kubectl("-n", "kube-system", "get", "svc", "traefik", "-o", "jsonpath={.spec.clusterIP}").stdout
-    image = kube.kubectl("-n", "data", "get", "deploy", "marimo-apps",
+    traefik = kube.kubectl("-n", "vetinari", "get", "svc", "traefik", "-o", "jsonpath={.spec.clusterIP}").stdout
+    image = kube.kubectl("-n", "vetinari", "get", "deploy", "marimo-apps",
                          "-o", "jsonpath={.spec.template.spec.containers[0].image}").stdout
     pod = f"m10-browser-{RUN}"
-    kube.kubectl("-n", "data", "delete", "pod", pod, "--ignore-not-found", check=False)
+    kube.kubectl("-n", "vetinari", "delete", "pod", pod, "--ignore-not-found", check=False)
     overrides = {"spec": {"containers": [{"name": "c", "image": image, "stdin": True, "stdinOnce": True,
                                            "command": ["python", "-"],
                                            "env": [{"name": "TRAEFIK", "value": traefik},
+                                                   {"name": "DOMAIN", "value": web.DOMAIN},
                                                    {"name": "PLAYWRIGHT_BROWSERS_PATH", "value": "/opt/ms-playwright"}]}]}}
-    p = kube.kubectl("-n", "data", "run", pod, "--rm", "-i", "--restart=Never", "--quiet", f"--image={image}",
+    p = kube.kubectl("-n", "vetinari", "run", pod, "--rm", "-i", "--restart=Never", "--quiet", f"--image={image}",
                      f"--overrides={json.dumps(overrides)}", "--pod-running-timeout=5m", input=BROWSER, check=False,
                      timeout=600)
     try:
@@ -484,14 +483,14 @@ def step10_authoring(bot) -> None:
     R.section("10. Authoring in jaco's notebook")
     R.true("the build-widget skill is on main", bot.exists(".claude/skills/build-widget/SKILL.md"))
     pod = f"jupyter-{USER}"
-    if kube.kubectl("-n", "data", "get", "pod", pod, check=False).returncode != 0:
+    if kube.kubectl("-n", "vetinari", "get", "pod", pod, check=False).returncode != 0:
         R.ok(f"skipped: {USER}'s notebook server isn't running (start it in JupyterHub)")
         return
-    has = kube.kubectl("-n", "data", "exec", pod, "-c", "notebook", "--", "test", "-d",
+    has = kube.kubectl("-n", "vetinari", "exec", pod, "-c", "notebook", "--", "test", "-d",
                        "/opt/playground/templates/widget", check=False).returncode == 0
     if not has:
         R.bad(f"{USER}'s notebook server runs an image without the widget template: restart it in JupyterHub")
-    p = kube.kubectl("-n", "data", "exec", "-i", pod, "-c", "notebook", "--", "/opt/conda/bin/python", "-",
+    p = kube.kubectl("-n", "vetinari", "exec", "-i", pod, "-c", "notebook", "--", "/opt/conda/bin/python", "-",
                      input=AUTHOR, check=False, timeout=300)
     try:
         res = json.loads(p.stdout.strip().splitlines()[-1])
@@ -512,7 +511,7 @@ def step10_authoring(bot) -> None:
 
 def martin_origin() -> str:
     """The registered tile server martin's origin (scheme://host), from playgroundctl's mirror."""
-    raw = kube.kubectl("-n", "data", "get", "configmap", "tile-servers", "-o", "jsonpath={.data.servers}",
+    raw = kube.kubectl("-n", "vetinari", "get", "configmap", "tile-servers", "-o", "jsonpath={.data.servers}",
                        check=False).stdout
     url = json.loads(raw or "{}").get("martin", {}).get("url", "")
     return "{0.scheme}://{0.netloc}".format(urlsplit(url)) if url else ""

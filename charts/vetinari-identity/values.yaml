@@ -1,0 +1,8 @@
+global:
+  domain: playground.localhost
+  images:
+    ops: vetinari-ops:dev
+
+# Onboarded at every install/upgrade (idempotent). jaco is the admin
+# (playground-admins, from the realm); the second is a normal user.
+demoUsers: [jaco, second]

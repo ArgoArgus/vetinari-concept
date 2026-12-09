@@ -9,8 +9,8 @@ Data Playground demo
   Embed demo   https://embed-demo.playground.localhost (another team's page showing widgets; no login)
   Gitea        https://git.playground.localhost       (repo playground/projects; sign in with Keycloak)
   Keycloak     https://auth.playground.localhost      (admin console: realm "master")
-  OpenBao      https://bao.playground.localhost       (token: root, dev mode)
-  Sandbox      sandbox.playground.localhost:5432      (sslmode=require)
+  OpenBao      https://bao.playground.localhost       (root token: kubectl -n vetinari get secret openbao-root)
+  Sandbox      task sandbox, then localhost:5432      (sslmode=require)
 
   Demo users (demo only):  jaco   / demo   (admin)
                            second / demo

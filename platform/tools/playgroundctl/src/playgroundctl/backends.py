@@ -2,20 +2,27 @@
 
 Everything goes through `kubectl exec`, so the CLI needs only the demo
 kubeconfig: no host DNS for *.playground.localhost, no admin passwords on the
-laptop. Secrets are passed on stdin, never in argv, and never printed.
+workstation. Secrets are passed on stdin, never in argv, and never printed.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import secrets
 import string
+import os
 import subprocess
 from dataclasses import dataclass
 
 
 class CommandError(RuntimeError):
     pass
+
+
+# The playground's web domain (every UI is https://<name>.<domain>) and its
+# namespace: set by Tilt and the Taskfile for the target (local or dev).
+DOMAIN = os.environ.get("PLAYGROUND_DOMAIN", "playground.localhost")
 
 
 def run(args: list[str], stdin: str | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -32,12 +39,24 @@ def random_key(n: int, alphabet: str = string.ascii_letters + string.digits) -> 
 
 # --- OpenBao -----------------------------------------------------------------
 
-BAO = ["kubectl", "-n", "local-infra", "exec", "-i", "openbao-0", "--",
-       "env", "BAO_ADDR=http://127.0.0.1:8200", "BAO_TOKEN=root", "bao"]
+_root_token: list[str] = []
+
+
+def root_token() -> str:
+    """OpenBao's root token, kept by vetinari-secrets' openbao-init step in the Secret
+    openbao-root (DEMO ONLY), or BAO_ROOT_TOKEN."""
+    if not _root_token:
+        tok = os.environ.get("BAO_ROOT_TOKEN") or base64.b64decode(run(
+            ["kubectl", "-n", "vetinari", "get", "secret", "openbao-root", "-o", "jsonpath={.data.token}"]).stdout).decode()
+        _root_token.append(tok)
+    return _root_token[0]
 
 
 def bao(*args: str, stdin: str | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return run([*BAO, *args], stdin=stdin, check=check)
+    """The bao CLI inside the OpenBao pod, as root."""
+    return run(["kubectl", "-n", "vetinari", "exec", "-i", "openbao-0", "--",
+                "env", "BAO_ADDR=http://127.0.0.1:8200", f"BAO_TOKEN={root_token()}", "bao", *args],
+               stdin=stdin, check=check)
 
 
 def kv_get(path: str) -> dict | None:
@@ -80,7 +99,7 @@ def auth_accessor(mount: str) -> str | None:
 # --- Sandbox Postgres (superuser over the pod's local socket) ----------------
 
 def sandbox_pod() -> str:
-    out = run(["kubectl", "-n", "data", "get", "pods", "-l",
+    out = run(["kubectl", "-n", "vetinari", "get", "pods", "-l",
                "cnpg.io/cluster=sandbox,cnpg.io/instanceRole=primary",
                "-o", "jsonpath={.items[0].metadata.name}"]).stdout.strip()
     if not out:
@@ -89,7 +108,7 @@ def sandbox_pod() -> str:
 
 
 def psql(sql: str, database: str = "sandbox") -> str:
-    return run(["kubectl", "-n", "data", "exec", "-i", sandbox_pod(), "-c", "postgres", "--",
+    return run(["kubectl", "-n", "vetinari", "exec", "-i", sandbox_pod(), "-c", "postgres", "--",
                 "psql", "-U", "postgres", "-d", database, "-qAtX", "-v", "ON_ERROR_STOP=1"],
                stdin=sql).stdout.strip()
 
@@ -109,7 +128,7 @@ _KC_LOGIN = (
 
 
 def kcadm(*args: str, stdin: str | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return run(["kubectl", "-n", "data", "exec", "-i", "deploy/keycloak", "--",
+    return run(["kubectl", "-n", "vetinari", "exec", "-i", "deploy/keycloak", "--",
                 "sh", "-c", _KC_LOGIN, "kcadm", *args], stdin=stdin, check=check)
 
 
@@ -121,7 +140,7 @@ def kc_json(*args: str):
 # --- SeaweedFS (weed shell in the pod) ---------------------------------------
 
 def weed(*commands: str) -> str:
-    return run(["kubectl", "-n", "data", "exec", "-i", "deploy/seaweedfs", "--", "weed", "shell"],
+    return run(["kubectl", "-n", "vetinari", "exec", "-i", "deploy/seaweedfs", "--", "weed", "shell"],
                stdin="\n".join(commands) + "\n").stdout
 
 
@@ -196,7 +215,7 @@ def delete_bucket(name: str) -> bool:
 
 # --- Gitea (the projects repository) ---------------------------------------------
 
-GITEA = ["kubectl", "-n", "local-infra", "exec", "-i", "deploy/gitea", "--"]
+GITEA = ["kubectl", "-n", "vetinari", "exec", "-i", "deploy/gitea", "--"]
 GITEA_ADMIN = "playground-admin"
 
 # The admin password (first stdin line) and the request body (the rest) both
@@ -212,7 +231,7 @@ fi'''
 
 
 def gitea_deployed() -> bool:
-    proc = run(["kubectl", "-n", "local-infra", "get", "deploy", "gitea",
+    proc = run(["kubectl", "-n", "vetinari", "get", "deploy", "gitea",
                 "-o", "jsonpath={.status.readyReplicas}"], check=False)
     return proc.returncode == 0 and proc.stdout.strip() not in ("", "0")
 

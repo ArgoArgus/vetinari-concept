@@ -49,7 +49,7 @@ SERVICE_DB_ROLES = ("pipelines", "apps_reader", "widgets_reader", "dagster")
 # Services that take their S3 keys as environment variables (from an ExternalSecret), so a running pod keeps
 # old keys after OpenBao issues new ones: name -> (namespace, ExternalSecret = Secret, Deployment).
 # (Everything else reads its keys from OpenBao when it needs them.)
-ENV_KEY_CONSUMERS = {"mlflow": ("local-infra", "mlflow-s3", "mlflow")}
+ENV_KEY_CONSUMERS = {"mlflow": ("vetinari", "mlflow-s3", "mlflow")}
 
 
 def say(msg: str) -> None:
@@ -84,11 +84,11 @@ def static_role(name: str) -> None:
 def wait_for_synced_admin(access_key: str, timeout: int = 180) -> dict:
     """The admin identity comes from OpenBao KV through External Secrets: wait
     until the synced Secret carries the current KV value, then use that."""
-    b.run(["kubectl", "-n", "data", "annotate", "externalsecret", "seaweedfs-admin",
+    b.run(["kubectl", "-n", "vetinari", "annotate", "externalsecret", "seaweedfs-admin",
            f"force-sync={int(time.time())}", "--overwrite"])
     deadline = time.time() + timeout
     while time.time() < deadline:
-        proc = b.run(["kubectl", "-n", "data", "get", "secret", "seaweedfs-admin", "-o", "json"], check=False)
+        proc = b.run(["kubectl", "-n", "vetinari", "get", "secret", "seaweedfs-admin", "-o", "json"], check=False)
         if proc.returncode == 0:
             data = {k: base64.b64decode(v).decode() for k, v in json.loads(proc.stdout)["data"].items()}
             if data.get("access_key_id") == access_key:
@@ -145,8 +145,8 @@ def refresh_env_keys(ns: str, secret: str, deploy: str, keys: dict, timeout: int
 ORG, REPO = "playground", "projects"
 BOT = "playground-bot"           # the platform's automation: seeds the repo, runs checks
 TEAM = "data-scientists"         # everyone onboarded: write, through pull requests
-KEYCLOAK = "https://auth.playground.localhost/realms/playground/.well-known/openid-configuration"
-REPO_UNITS = ["repo.code", "repo.pulls", "repo.issues", "repo.releases", "repo.wiki"]
+KEYCLOAK = f"https://auth.{b.DOMAIN}/realms/playground/.well-known/openid-configuration"
+REPO_UNITS = ["repo.code", "repo.pulls", "repo.issues", "repo.releases", "repo.wiki", "repo.actions"]
 # main takes changes only through a pull request; only the bot may push to it
 # directly. For the demo, no approval is required: whoever opens a pull
 # request can merge it (production would require a review: set
@@ -161,7 +161,7 @@ PROTECTION = {
 def gitea_password() -> str:
     data = b.kv_get("playground/services/gitea")
     if not data:
-        raise b.CommandError("kv/playground/services/gitea missing (run platform/gitea/secrets.sh)")
+        raise b.CommandError("kv/playground/services/gitea missing (vetinari-workspace's gitea-secrets step)")
     return data["admin_password"]
 
 
@@ -215,7 +215,7 @@ def cmd_bootstrap_git(_: argparse.Namespace) -> None:
     # The local admin, used only by this tool (password from KV, via stdin).
     admins = b.gitea_cli("admin", "user", "list", "--admin").stdout.split()
     verb = "change-password" if b.GITEA_ADMIN in admins else "create"
-    extra = "" if verb == "change-password" else "--admin --email admin@playground.localhost"
+    extra = "" if verb == "change-password" else f"--admin --email admin@{b.DOMAIN}"
     b.run([*b.GITEA, "sh", "-c", f'IFS= read -r P; gitea admin user {verb} --username {b.GITEA_ADMIN} '
            f'{extra} --password "$P" --must-change-password=false >/dev/null'], stdin=pw + "\n")
     say(f"gitea admin {b.GITEA_ADMIN}: {'present' if verb == 'change-password' else 'created'}")
@@ -234,7 +234,7 @@ def cmd_bootstrap_git(_: argparse.Namespace) -> None:
           stdin=client["client_secret"] + "\n")
     say(f"gitea sign-in through Keycloak: {'updated' if existing else 'created'}")
 
-    say(f"gitea user {BOT}: {ensure_gitea_user(BOT, 'bot@playground.localhost', pw)}")
+    say(f"gitea user {BOT}: {ensure_gitea_user(BOT, f'bot@{b.DOMAIN}', pw)}")
     say(f"kv/playground/services/git ({BOT}, write): "
         f"{ensure_token('playground/services/git', BOT, 'write:repository,read:user')}")
     say(f"kv/playground/services/git-sync ({BOT}, read-only): "
@@ -258,7 +258,7 @@ def cmd_bootstrap_git(_: argparse.Namespace) -> None:
         b.gitea_api("POST", f"/orgs/{ORG}/repos", {"name": REPO, "private": True, "default_branch": "main",
                                                     "description": "Pipelines and apps (data-playground-projects)"},
                     password=pw)
-        say(f"gitea repo {ORG}/{REPO}: created (empty; platform/gitea/seed.sh fills it)")
+        say(f"gitea repo {ORG}/{REPO}: created (empty; the gitea-seed step fills it)")
     _, rules = b.gitea_api("GET", f"/repos/{ORG}/{REPO}/branch_protections", password=pw)
     if any(r["rule_name"] == "main" for r in rules):
         b.gitea_api("PATCH", f"/repos/{ORG}/{REPO}/branch_protections/main", PROTECTION, password=pw)
@@ -271,7 +271,7 @@ def cmd_bootstrap_git(_: argparse.Namespace) -> None:
 
 def onboard_git(user: str) -> None:
     pw = gitea_password()
-    say(f"gitea user {user}: {ensure_gitea_user(user, f'{user}@playground.localhost', pw)}")
+    say(f"gitea user {user}: {ensure_gitea_user(user, f'{user}@{b.DOMAIN}', pw)}")
     b.gitea_api("PUT", f"/teams/{team_id(TEAM, pw)}/members/{user}", password=pw)
     admin = any(g["name"] == "playground-admins"
                 for g in b.kc_json("get", f"users/{kc_user(user)['id']}/groups", "-r", "playground"))
@@ -302,7 +302,7 @@ def onboard_keycloak(user: str) -> str:
     created = existing is None
     if created:
         b.kcadm("create", "users", "-r", "playground", "-s", f"username={user}", "-s", "enabled=true",
-                "-s", f"email={user}@playground.localhost", "-s", "emailVerified=true",
+                "-s", f"email={user}@{b.DOMAIN}", "-s", "emailVerified=true",
                 "-s", f"firstName={user.capitalize()}", "-s", "lastName=Demo")
         b.kcadm("set-password", "-r", "playground", "--username", user, "--new-password", DEMO_PASSWORD)
         existing = kc_user(user)
@@ -456,6 +456,8 @@ def main(argv: list[str] | None = None) -> None:
     projects.add_parsers(sub)
     tenancy.add_parsers(sub)
     tiles.add_parsers(sub)
+    from . import ci   # imports this module (ORG, REPO, gitea_password)
+    ci.add_parsers(sub)
     args = p.parse_args(argv)
     try:
         args.fn(args)

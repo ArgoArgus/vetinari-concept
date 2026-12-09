@@ -1,0 +1,243 @@
+{{- /*
+CI for the projects repository's pipelines image (files/ci/): a Gitea Actions
+runner and rootless BuildKit, both in this namespace. The runner runs the ops
+image (bash, git, kubectl) with the act_runner and buildctl binaries copied in
+from their official images; it may only restart Dagster's code server.
+*/ -}}
+{{- $push := required "ci.registry.push is required" .Values.ci.registry.push }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ci
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+data:
+  {{- range $path, $_ := .Files.Glob "files/ci/*" }}
+  {{ base $path }}: |-
+{{ $.Files.Get $path | indent 4 }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: buildkitd
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+data:
+  buildkitd.toml: |
+    [worker.oci]
+      gc = true
+      maxUsedSpace = {{ .Values.ci.buildkit.maxUsedSpace | quote }}
+    {{- if .Values.ci.registry.insecure }}
+    [registry."{{ $push }}"]
+      http = true
+      insecure = true
+    {{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: buildkitd
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: {{ .Values.ci.buildkit.cacheSize }}}
+---
+# Rootless BuildKit, as its documentation runs it on Kubernetes (no
+# privileges; seccomp and AppArmor unconfined for its user namespace, no
+# process sandbox for build steps).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: buildkitd
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+    app.kubernetes.io/name: buildkitd
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: buildkitd}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: buildkitd, app.kubernetes.io/part-of: vetinari}
+      annotations:
+        checksum/config: {{ .Values.ci | toJson | sha256sum | trunc 16 | quote }}
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: buildkitd
+          image: {{ .Values.ci.buildkit.image }}
+          args:
+            - --addr
+            - tcp://0.0.0.0:1234
+            - --config
+            - /etc/buildkit/buildkitd.toml
+            - --oci-worker-no-process-sandbox
+          securityContext:
+            seccompProfile: {type: Unconfined}
+            appArmorProfile: {type: Unconfined}
+          ports:
+            - {name: buildkitd, containerPort: 1234}
+          readinessProbe:
+            exec: {command: [buildctl, debug, workers]}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 2Gi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/buildkit, readOnly: true}
+            - {name: cache, mountPath: /home/user/.local/share/buildkit}
+      volumes:
+        - name: config
+          configMap: {name: buildkitd}
+        - name: cache
+          persistentVolumeClaim: {claimName: buildkitd}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: buildkitd
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/name: buildkitd}
+  ports:
+    - {name: buildkitd, port: 1234, targetPort: buildkitd}
+---
+# Only the runner talks to BuildKit.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: buildkitd
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: buildkitd}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: act-runner}
+      ports: [{port: 1234, protocol: TCP}]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: act-runner
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: act-runner
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+rules:
+  # Restart Dagster's code server (and watch it come up): nothing else.
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [vetinari-pipelines-dagster-user-deployments-pipelines]
+    verbs: [get, patch, watch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: act-runner
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: act-runner
+subjects:
+  - kind: ServiceAccount
+    name: act-runner
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: act-runner
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: act-runner
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+    app.kubernetes.io/name: act-runner
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: act-runner}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: act-runner, app.kubernetes.io/part-of: vetinari}
+      annotations:
+        checksum/ci: {{ .Files.Glob "files/ci/*" | toString | sha256sum | trunc 16 | quote }}
+    spec:
+      serviceAccountName: act-runner
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        # The two binaries, from their official images.
+        - name: act-runner
+          image: {{ .Values.ci.runner.image }}
+          command: [cp, /usr/local/bin/act_runner, /tools/act_runner]
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: tools, mountPath: /tools}]
+        - name: buildctl
+          image: {{ .Values.ci.buildkit.image }}
+          command: [cp, /usr/bin/buildctl, /tools/buildctl]
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: tools, mountPath: /tools}]
+      containers:
+        - name: runner
+          image: {{ include "vetinari.image" (dict "ctx" $ "name" "ops") }}
+          command: [bash, /ci/runner.sh]
+          env:
+            - {name: GITEA_INSTANCE_URL, value: "http://gitea.{{ .Release.Namespace }}.svc:3000"}
+            - {name: HOME, value: /data}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: ci, mountPath: /ci, readOnly: true}
+            - {name: tools, mountPath: /tools}
+            - {name: data, mountPath: /data}
+            - {name: token, mountPath: /token, readOnly: true}
+      volumes:
+        - name: ci
+          configMap: {name: ci}
+        - name: tools
+          emptyDir: {}
+        - name: data
+          persistentVolumeClaim: {claimName: act-runner}
+        - name: token
+          secret: {secretName: act-runner-token}   # made by the setup step ci-config

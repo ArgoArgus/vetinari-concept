@@ -1,0 +1,6 @@
+# Not part of the chart
+__pycache__/
+*.pyc
+.DS_Store
+*.swp
+*~

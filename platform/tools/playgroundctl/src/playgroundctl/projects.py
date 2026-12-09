@@ -33,7 +33,7 @@ from .widgets import REPO, bot_api, tracked_files
 PLATFORM_OWNED = ("CLAUDE.md", "README.md", ".gitignore", ".claude/")
 SEED = Path("projects")
 # The bot calls Gitea from inside its pod, so Gitea's own links point at localhost: print the address people use.
-GITEA_PUBLIC = os.environ.get("GITEA_PUBLIC_URL", "https://git.playground.localhost").rstrip("/")
+GITEA_PUBLIC = os.environ.get("GITEA_PUBLIC_URL", f"https://git.{b.DOMAIN}").rstrip("/")
 
 
 def say(msg: str) -> None:
@@ -122,7 +122,7 @@ def push(token: str, seed: dict[str, bytes], main: dict[str, str], paths: list[s
                            {"files": ops, "branch": "main", "new_branch": branch,
                             "message": "Platform guidance from the platform repository: " + ", ".join(paths[:4]) +
                                        (f" and {len(paths) - 4} more" if len(paths) > 4 else ""),
-                            "author": {"name": "playground-bot", "email": "bot@playground.localhost"}})
+                            "author": {"name": "playground-bot", "email": f"bot@{b.DOMAIN}"}})
     if status != 201:
         raise b.CommandError(f"commit to {branch}: HTTP {status} {str(body)[:300]}")
     status, pr = bot_api(token, "POST", f"{REPO}/pulls", {

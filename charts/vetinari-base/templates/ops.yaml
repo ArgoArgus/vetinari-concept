@@ -1,0 +1,63 @@
+{{- /*
+The setup jobs' identity (all charts' jobs run as vetinari-ops), and what it
+may do: only in this namespace. playgroundctl, run by a person, uses their own
+kubeconfig instead.
+*/ -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vetinari-ops
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vetinari-ops
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, services, endpoints, persistentvolumeclaims, events, serviceaccounts]
+    verbs: [get, list, watch]
+  # kubectl exec into the services' pods (their admin CLIs), and the
+  # short-lived probe pods of playgroundctl sync-outside (kubectl run --rm -i).
+  - apiGroups: [""]
+    resources: [pods/exec, pods/attach]
+    verbs: [create, get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, delete]
+  - apiGroups: [""]
+    resources: [secrets, configmaps]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets, replicasets]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, watch, create, update, patch, delete]
+  - apiGroups: [external-secrets.io]
+    resources: [externalsecrets, secretstores]
+    verbs: [get, list, watch, patch]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vetinari-ops
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: vetinari-ops
+subjects:
+  - kind: ServiceAccount
+    name: vetinari-ops
+    namespace: {{ .Release.Namespace }}

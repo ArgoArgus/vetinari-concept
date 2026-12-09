@@ -51,7 +51,7 @@ URLS = [   # (layer, host, path, expected status)
 # --- 1. URLs ----------------------------------------------------------------------
 
 def check_urls(top: int) -> None:
-    R.section("1. URLs through Traefik, with a valid *.playground.localhost certificate")
+    R.section(f"1. URLs through Traefik, with a valid *.{web.DOMAIN} certificate")
     for layer, host, path, want in URLS:
         if layer > top or (host == "mlflow" and top < 2):
             continue
@@ -60,12 +60,11 @@ def check_urls(top: int) -> None:
             R.expect(f"https://{host}.{web.DOMAIN}{path}", want, r.status_code)
         except requests.exceptions.SSLError as e:
             R.bad(f"https://{host}.{web.DOMAIN}{path}: certificate: {e}")
-    # The sandbox's TLS endpoint (sandbox.playground.localhost:5432) is checked
-    # with certificate verification in step 3.
+    # The sandbox (port-forward, TLS) is checked in step 3.
 
 
 def check_home() -> None:
-    R.section("1b. The home page (home.playground.localhost), signed in")
+    R.section(f"1b. The home page (home.{web.DOMAIN}), signed in")
     import re
     for user, admin in ((USER, True), (OTHER, False)):
         html = web.open_protected(web.session(), "home", user, PASSWORD).text
@@ -101,13 +100,11 @@ def check_identity() -> str | None:
 # --- 3. Sandbox -------------------------------------------------------------------
 
 def check_sandbox(bao: str) -> None:
-    R.section(f"3. Sandbox Postgres from the laptop (sandbox.{web.DOMAIN}:5432, TLS) as {USER}")
+    R.section(f"3. Sandbox Postgres from the workstation (kubectl port-forward, TLS) as {USER}")
     pw = identity.bao_read(bao, f"db-sandbox/static-creds/{USER}").json()["data"]["password"]
     name = f"check_{uuid.uuid4().hex[:6]}"
-    with psycopg.connect(f"host=sandbox.{web.DOMAIN} hostaddr=127.0.0.1 port=5432 dbname=sandbox user={USER} "
-                         f"sslmode=verify-full sslrootcert={web.CA}", password=pw, autocommit=True) as c:
-        # TLS ends at Traefik (Postgres itself sees plain TCP), so ask the client.
-        R.expect("connected over TLS, certificate verified (verify-full)", (USER, True),
+    with psycopg.connect(web.sandbox_dsn(USER), password=pw, autocommit=True) as c:
+        R.expect("connected over TLS", (USER, True),
                  (c.execute("SELECT current_user").fetchone()[0], c.pgconn.ssl_in_use))
         c.execute(f"CREATE TABLE {USER}.{name} (x int)")
         c.execute(f"INSERT INTO {USER}.{name} VALUES (1), (2)")
@@ -132,22 +129,22 @@ def check_sandbox(bao: str) -> None:
 
 def s3(keys: dict, method: str, path: str, data: str | None = None, out: str | None = None) -> subprocess.CompletedProcess:
     args = ["curl", "-sS", "-o", out or "/dev/null", "-w", "%{http_code}", "--cacert", str(web.CA),
-            "--resolve", f"s3.{web.DOMAIN}:443:127.0.0.1", "--aws-sigv4", "aws:amz:us-east-1:s3",
+            *web.curl_resolve(f"s3.{web.DOMAIN}"), "--aws-sigv4", "aws:amz:us-east-1:s3",
             "--user", f"{keys['access_key_id']}:{keys['secret_access_key']}", "-X", method]
     if data:
         args += ["-T", data]
     return subprocess.run([*args, web.url("s3", path)], capture_output=True, text=True)
 
 
-def check_s3_from_laptop(bao: str) -> None:
+def check_s3_from_workstation(bao: str) -> None:
     """After the in-cluster step wrote s3://user-<you>/check.parquet."""
     keys = identity.bao_read(bao, f"kv/data/playground/s3/{USER}").json()["data"]["data"]
     with tempfile.NamedTemporaryFile(suffix=".parquet") as f:
         got = s3(keys, "GET", f"/user-{USER}/check.parquet", out=f.name).stdout
         head = open(f.name, "rb").read(4)
-    R.expect(f"4. read s3://user-{USER}/check.parquet from the laptop (Traefik, {USER}'s keys)", ("200", b"PAR1"),
+    R.expect(f"4. read s3://user-{USER}/check.parquet from the workstation (Traefik, {USER}'s keys)", ("200", b"PAR1"),
              (got, head))
-    R.expect(f"4. list user-{OTHER} from the laptop (denied)", "403", s3(keys, "GET", f"/user-{OTHER}/").stdout)
+    R.expect(f"4. list user-{OTHER} from the workstation (denied)", "403", s3(keys, "GET", f"/user-{OTHER}/").stdout)
 
 
 # --- 5, 7, 8: inside the cluster, with the playground helpers ----------------------
@@ -158,7 +155,7 @@ import json, os, pathlib, shutil, socket, subprocess, sys, time
 # starts; until then other pods refuse its connections. Wait that out.
 for _ in range(150):
     try:
-        socket.create_connection(("seaweedfs-s3.data.svc", 8333), timeout=1).close(); break
+        socket.create_connection(("seaweedfs-s3.vetinari.svc", 8333), timeout=1).close(); break
     except OSError:
         time.sleep(0.2)
 # What a notebook's start hook does: the OpenBao token (from stdin; no TTY, so
@@ -208,7 +205,7 @@ print(json.dumps(out))
 
 def notebook_image() -> str:
     for target in (("deploy", "marimo-apps"), ("pod", f"jupyter-{USER}")):
-        p = kube.kubectl("-n", "data", "get", *target, "-o",
+        p = kube.kubectl("-n", "vetinari", "get", *target, "-o",
                          "jsonpath={.spec.template.spec.containers[?(@.name=='marimo')].image}{.spec.containers[0].image}",
                          check=False)
         if p.returncode == 0 and p.stdout.strip():
@@ -226,9 +223,9 @@ def check_in_cluster(bao: str) -> dict:
                       src.added.returncode == 0 and "read-only: yes" in src.added.stdout,
                       (src.added.stderr or src.added.stdout).strip()[-200:]):
             return {}
-        raw = kube.run_pod("data", "check-helpers", code, image=notebook_image(), input=bao + "\n",
+        raw = kube.run_pod("vetinari", "check-helpers", code, image=notebook_image(), input=bao + "\n",
                            env={"PLAYGROUND_MODE": "notebook", "JUPYTERHUB_USER": USER,
-                                "BAO_ADDR": "http://openbao.local-infra.svc:8200"})
+                                "BAO_ADDR": "http://openbao.vetinari.svc:8200"})
     try:
         res = json.loads(raw)
     except ValueError:
@@ -250,7 +247,7 @@ def check_in_cluster(bao: str) -> dict:
 
 
 def check_pipeline_token() -> None:
-    sa = kube.kubectl("-n", "data", "create", "token", "dagster-run", "--duration=10m").stdout.strip()
+    sa = kube.kubectl("-n", "vetinari", "create", "token", "dagster-run", "--duration=10m").stdout.strip()
     r = requests.post(web.url("bao", "/v1/auth/k8s-playground/login"), json={"role": "pipelines", "jwt": sa},
                       verify=str(web.CA), timeout=30)
     if r.status_code != 200:
@@ -279,8 +276,7 @@ def check_dagster(bao: str) -> None:
         return
     R.ok(f"finished in {time.time() - started:.0f}s")
     pw = identity.bao_read(bao, f"db-sandbox/static-creds/{USER}").json()["data"]["password"]
-    with psycopg.connect(f"host=sandbox.{web.DOMAIN} hostaddr=127.0.0.1 port=5432 dbname=sandbox user={USER} "
-                         f"sslmode=verify-full sslrootcert={web.CA}", password=pw) as c:
+    with psycopg.connect(web.sandbox_dsn(USER), password=pw) as c:
         n = c.execute("SELECT count(*) FROM curated.bread_outlets").fetchone()[0]
         R.true("curated.bread_outlets has rows", n > 0, f"{n} rows")
 
@@ -355,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
             R.run("sandbox", lambda: check_sandbox(bao))
             if top >= 2:
                 R.run("in-cluster", lambda: check_in_cluster(bao))
-                R.run("s3 from the laptop", lambda: check_s3_from_laptop(bao))
+                R.run("s3 from the workstation", lambda: check_s3_from_workstation(bao))
             if top >= 3:
                 R.run("pipeline token", check_pipeline_token)
                 R.run("dagster", lambda: check_dagster(bao))

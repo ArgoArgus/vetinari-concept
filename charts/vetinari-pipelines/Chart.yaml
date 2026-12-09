@@ -1,0 +1,14 @@
+apiVersion: v2
+name: vetinari-pipelines
+description: >-
+  Pipelines: Dagster with the Kubernetes run launcher, and CI for the projects
+  repository's pipelines image (a Gitea Actions runner and rootless BuildKit).
+type: application
+version: 0.1.0
+dependencies:
+  - name: vetinari-lib
+    version: 0.1.0
+    repository: file://../vetinari-lib
+  - name: dagster
+    version: 1.13.26
+    repository: https://dagster-io.github.io/helm

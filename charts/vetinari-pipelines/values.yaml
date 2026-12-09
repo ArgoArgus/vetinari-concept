@@ -1,0 +1,114 @@
+global:
+  domain: playground.localhost
+  images:
+    ops: vetinari-ops:dev
+    # The pipeline base image (sdk/images/pipeline-base), as the cluster's
+    # nodes pull it; CI builds the pipelines image FROM it.
+    pipelineBase: playground-pipeline-base:dev
+
+# CI for the projects repository's pipelines image: Gitea Actions (an
+# act_runner in this namespace) and rootless BuildKit, on every merge to main.
+ci:
+  registry:
+    # Where the cluster's nodes pull images from (the prefix of the image
+    # references), and where pods in the cluster (BuildKit) reach the same
+    # registry. The same address unless the registry has another name inside
+    # the cluster (k3d: localhost:5005 on the node, ctlptl-registry:5000
+    # from pods).
+    pull: ""
+    push: ""
+    # Plain HTTP to the push address (a registry without TLS).
+    insecure: true
+  runner:
+    image: gitea/act_runner:0.6.1         # only its (static) act_runner binary is used
+  buildkit:
+    image: moby/buildkit:v0.35.1-rootless
+    cacheSize: 5Gi                         # its PVC
+    maxUsedSpace: 4GB                      # BuildKit's own cache limit (garbage collection), below the PVC
+
+# Dagster chart 1.13.26. Keys checked against the chart's values.yaml (and its
+# dagster-user-deployments subchart). The code image's repository is set by
+# Tilt or Helmsman (<ci.registry.pull>/playground-pipelines).
+dagster:
+  # Its objects are named after the release (vetinari-pipelines-dagster-webserver,
+  # ...-dagster-user-deployments-pipelines): the route and CI use those names.
+  telemetry:
+    enabled: false                      # no internet from the namespace
+
+  # Storage: the sandbox cluster's `dagster` database, as the `dagster` role.
+  # Its password is OpenBao's static credential, put in this Secret by the
+  # pre-install step dagster-db-secret. No Postgres of the chart's own.
+  postgresql:
+    enabled: false
+    postgresqlHost: sandbox-rw.vetinari.svc
+    postgresqlUsername: dagster
+    postgresqlDatabase: dagster
+    postgresqlParams:
+      sslmode: require
+    service:
+      port: 5432
+  generatePostgresqlPasswordSecret: false
+  global:
+    postgresqlSecretName: dagster-postgresql-secret
+
+  dagsterWebserver:
+    image:
+      repository: docker.io/dagster/dagster-celery-k8s
+      tag: 1.13.26
+      pullPolicy: IfNotPresent
+    checkDbReadyInitContainer: false    # would pull a separate postgres image
+    resources:
+      requests: {cpu: 50m, memory: 256Mi}
+      limits: {memory: 768Mi}
+
+  dagsterDaemon:
+    image:
+      repository: docker.io/dagster/dagster-celery-k8s
+      tag: 1.13.26
+      pullPolicy: IfNotPresent
+    checkDbReadyInitContainer: false
+    resources:
+      requests: {cpu: 50m, memory: 256Mi}
+      limits: {memory: 768Mi}
+    runCoordinator:
+      enabled: true
+      type: QueuedRunCoordinator
+      config:
+        queuedRunCoordinator:
+          maxConcurrentRuns: 3
+          dequeueIntervalSeconds: 5
+    # The first run on a node pulls the code image, which on a slow disk can
+    # take longer than the default 5 minutes.
+    runMonitoring:
+      enabled: true
+      startTimeoutSeconds: 900
+
+  # Runs are Kubernetes Jobs in the release's namespace. With
+  # includeConfigInLaunchedRuns they get the code server's image, environment,
+  # volumes and service account (dagster-run, which OpenBao's `pipelines` role
+  # is bound to).
+  runLauncher:
+    type: K8sRunLauncher
+    config:
+      k8sRunLauncher:
+        jobNamespace: ~                   # the release's namespace
+        # The code image is a moving tag (:main, from CI): always check it.
+        imagePullPolicy: Always
+        envConfigMaps:
+          - name: vetinari-settings       # PLAYGROUND_DOMAIN
+        resources:
+          requests: {cpu: 100m, memory: 256Mi}
+          limits: {memory: 1Gi}
+        runK8sConfig:
+          jobSpecConfig:
+            ttlSecondsAfterFinished: 3600
+
+  dagster-user-deployments:
+    serviceAccount:
+      create: true
+      name: dagster-run
+    # The code server (deployments) is in code-server.yaml, passed with
+    # --values by Tilt and Helmsman: its image is then set with --set
+    # (deployments[0].image.repository), which merges into a list from a
+    # values file but would replace one from these defaults.
+    deployments: []

@@ -32,7 +32,7 @@ COPY images/notebook/requirements.txt /tmp/requirements.txt
 RUN /usr/local/bin/uv pip install --python /opt/conda/bin/python --no-cache -r /tmp/requirements.txt
 # Pinned by date:
 # - jupyterlab-git (the git panel) and copier (the templates, sdk/templates);
-# - MCP, for agents such as Claude Code on a person's laptop: jupyter-mcp-server
+# - MCP, for agents such as Claude Code on a person's computer: jupyter-mcp-server
 #   (a Jupyter server extension at /user/<you>/mcp) and the mcp package, which
 #   marimo's own MCP endpoint needs (see marimo-mcp);
 # - plotly, for maps on a basemap in apps and notebooks (px.scatter_map; the
@@ -68,14 +68,13 @@ COPY --chmod=0755 --chown=${NB_UID}:${NB_GID} images/notebook/patch-marimo.sh /t
 RUN /tmp/patch-marimo.sh && rm /tmp/patch-marimo.sh
 
 # 5. What changes most, as small layers, last.
-# The helpers. In the demo, JupyterHub puts the live copy from sdk/helpers on
-# PYTHONPATH ahead of this one, so edits need only a kernel restart.
+# The helpers (an edit to sdk/helpers rebuilds the image).
 COPY --chown=${NB_UID}:${NB_GID} helpers /tmp/helpers
 RUN /usr/local/bin/uv pip install --python /opt/conda/bin/python --no-cache --no-deps /tmp/helpers && rm -rf /tmp/helpers
 COPY templates /opt/playground/templates
 # The credential helper fetches the person's Gitea token from OpenBao whenever
 # git needs it (never stored); marimo-mcp starts marimo's MCP endpoint; the
-# start hook is JupyterHub's postStart hook (see platform/jupyterhub/values.yaml).
+# start hook is JupyterHub's postStart hook (see charts/vetinari-workspace/values.yaml).
 COPY --chmod=0755 images/notebook/git-credential-playground images/notebook/marimo-mcp \
      images/notebook/playground-start.sh /usr/local/bin/
 # Example notebooks, copied into ~/examples by the start hook (never

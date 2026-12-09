@@ -1,0 +1,16 @@
+apiVersion: v2
+name: vetinari-secrets
+description: >-
+  OpenBao (persistent, unsealed by the static seal) and what connects it: its
+  unseal key, its first initialisation and base configuration (setup jobs),
+  and External Secrets' store. External Secrets itself is its own release
+  (it brings CRDs).
+type: application
+version: 0.1.0
+dependencies:
+  - name: vetinari-lib
+    version: 0.1.0
+    repository: file://../vetinari-lib
+  - name: openbao
+    version: 0.30.4
+    repository: https://openbao.github.io/openbao-helm

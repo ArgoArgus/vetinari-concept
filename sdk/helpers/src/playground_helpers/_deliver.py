@@ -22,11 +22,11 @@ from pathlib import Path
 
 import requests
 
-from . import _bao
+from . import _bao, _config
 
 PROJECTS = Path("~/projects")
-GITEA_API = "http://gitea.local-infra.svc:3000/api/v1/repos/playground/projects"
-GITEA_PUBLIC = "https://git.playground.localhost/playground/projects"
+GITEA_API = "http://gitea.vetinari.svc:3000/api/v1/repos/playground/projects"
+GITEA_PUBLIC = f"https://git.{_config.domain()}/playground/projects"
 
 
 @dataclass

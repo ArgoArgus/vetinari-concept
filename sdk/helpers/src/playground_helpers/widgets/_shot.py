@@ -24,9 +24,10 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
+from .. import _config
 from .._bao import PlaygroundError
 
-HOST = "widgets.playground.localhost"
+HOST = f"widgets.{_config.domain()}"
 PAGE = f"https://{HOST}/__playground_shot__"
 
 
@@ -73,7 +74,7 @@ def png(document: str, *, width: int = 720, theme: str = "light", timeout: float
         traefik = socket.gethostbyname(HOST)
     except OSError as e:
         raise PlaygroundError(f"can't resolve {HOST} from here ({e}); pictures are drawn in the notebook pods") from None
-    job = json.dumps({"document": document, "width": int(width), "theme": theme, "traefik": traefik,
+    job = json.dumps({"document": document, "width": int(width), "theme": theme, "traefik": traefik, "domain": _config.domain(),
                       "datasets": datasets or {}})
     try:
         p = subprocess.run([sys.executable, "-m", "playground_helpers.widgets._shot"], input=job.encode(),
@@ -137,7 +138,7 @@ def _draw(job: dict) -> dict:
                 errors.append(f"dataset tiles: {type(e).__name__}: {e}")       # once per problem, not per tile
                 return r.fulfill(status=500, body=b"")
         host = url.split("/")[2].split(":")[0] if "://" in url else ""
-        if not url.startswith(("http://", "https://")) or host.endswith(".playground.localhost"):
+        if not url.startswith(("http://", "https://")) or host.endswith("." + _config.domain()):
             return r.continue_()
         # Outside the platform: through the egress proxy, which passes only the registered hosts and refuses the
         # rest at once (Chromium on its own would wait for a connection that never comes).
@@ -155,7 +156,7 @@ def _draw(job: dict) -> dict:
         return r.abort()
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=[f"--host-resolver-rules=MAP *.playground.localhost {job['traefik']}",
+        browser = p.chromium.launch(args=[f"--host-resolver-rules=MAP *.{job['domain']} {job['traefik']}",
                                           "--use-gl=swiftshader", "--enable-unsafe-swiftshader"])
         try:
             page = browser.new_page(viewport={"width": job["width"] + 16, "height": 600}, device_scale_factor=2,

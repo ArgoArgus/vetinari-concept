@@ -8,7 +8,7 @@ merge rebuilds the pipelines image for https://dagster.playground.localhost.
 
 ## Where things run
 
-You run on the person's laptop; the data lives in the cluster and is only
+You run on the person's computer; the data lives in the cluster and is only
 reachable from there. Two MCP servers reach into the person's own notebook
 server, as that person:
 
@@ -137,7 +137,7 @@ git("push", "-u", "origin", "HEAD")   # prints the link to open the pull request
 git in the pod already knows the person and gets their token from OpenBao.
 To open the pull request without the browser, use Gitea's API with the same
 token (`bao kv get -mount=kv -field=token playground/git/<user>`):
-`POST http://gitea.local-infra.svc:3000/api/v1/repos/playground/projects/pulls`
+`POST http://gitea.vetinari.svc:3000/api/v1/repos/playground/projects/pulls`
 with `{"head": "<branch>", "base": "main", "title": ..., "body": ...}` and
 header `Authorization: token <token>`. In the demo no approval is needed: the
 person (or you, if they ask) can merge it with

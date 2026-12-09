@@ -1,0 +1,11 @@
+apiVersion: v2
+name: vetinari-llm
+description: >-
+  MLflow (the tracking server, a stand-in) and the LLM path: MLflow's gateway,
+  the only pod that may reach Anthropic, and the in-cluster stub.
+type: application
+version: 0.1.0
+dependencies:
+  - name: vetinari-lib
+    version: 0.1.0
+    repository: file://../vetinari-lib

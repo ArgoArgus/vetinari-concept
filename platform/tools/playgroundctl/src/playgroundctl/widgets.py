@@ -6,14 +6,14 @@ example widgets to the projects repository.
                                    (--tenant [--tenants ID ...] [--secret-to NAMESPACE/SECRET] | --unscoped)
     playgroundctl embeds                      the keys, their origins and widgets
     playgroundctl remove-embed <name>
-    playgroundctl sync-embeds                 restore OpenBao from the mirror (dev OpenBao forgets)
+    playgroundctl sync-embeds                 restore OpenBao from the mirror (should it lose its data)
     playgroundctl publish-projects <path>...  put files of projects/ on main that aren't there yet
 
 An embed key is a public identifier that goes into the consuming page
 (`embed.js?key=...`). The widget server answers it only from the key's
 origins and only for its widgets. Keys live in OpenBao KV
 (playground/widgets/embeds/<name>, which the widget server reads) and in the
-ConfigMap data/widget-embeds, from which sync-embeds restores them.
+ConfigMap vetinari/widget-embeds, from which sync-embeds restores them.
 
 Every embed says what it is: --tenant (customers' pages) or --unscoped
 (internal tools only: every widget it may show answers for any id, in any
@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -40,7 +41,7 @@ from urllib.parse import urlsplit
 from . import backends as b
 
 KV = "playground/widgets/embeds"
-MIRROR = ("data", "widget-embeds")
+MIRROR = ("vetinari", "widget-embeds")
 NAME = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
 KEY = re.compile(r"^pgw_[A-Za-z0-9]{24}$")
 REPO = "/repos/playground/projects"
@@ -77,7 +78,7 @@ def save_mirror(embeds: dict) -> None:
 
 def snippet(entry: dict) -> str:
     widget = entry["widgets"][0] if entry["widgets"] != ["*"] else "outlet-profile"
-    return (f'<script type="module" src="https://widgets.playground.localhost/embed.js?key={entry["key"]}"></script>\n'
+    return (f'<script type="module" src="https://widgets.{b.DOMAIN}/embed.js?key={entry["key"]}"></script>\n'
             f'<pg-widget name="{widget}" ...params as attributes...></pg-widget>')
 
 
@@ -264,8 +265,22 @@ def bot_api(token: str, method: str, path: str, body: dict | None = None) -> tup
         return int(code or 0), None
 
 
+SKIP = {"__pycache__", ".venv", ".pytest_cache", ".ipynb_checkpoints", ".git"}
+
+
 def tracked_files(paths: list[str]) -> list[Path]:
-    """The files git would track under projects/<path> (as on disk)."""
+    """The files git would track under projects/<path> (as on disk), as paths
+    starting with projects/. In the ops image (PLAYGROUND_SEED_ROOT, no git
+    checkout), every file of its seed copy instead (taken from git's files at build)."""
+    seed_root = os.environ.get("PLAYGROUND_SEED_ROOT")
+    if seed_root:
+        os.chdir(seed_root)
+        out = []
+        for p in paths:
+            top = Path("projects") / p
+            found = [top] if top.is_file() else sorted(top.rglob("*"))
+            out += [f for f in found if f.is_file() and not (SKIP & set(f.parts)) and f.suffix != ".pyc"]
+        return out
     out = b.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
                  *[f"projects/{p}" for p in paths]]).stdout
     return [Path(f) for f in out.split("\0") if f and Path(f).is_file()]
@@ -306,7 +321,7 @@ def cmd_publish_projects(a: argparse.Namespace) -> None:
                                {"files": ops, "branch": "main",
                                 "message": "Add " + ", ".join(rel for rel, _ in missing[:4]) +
                                            (f" and {len(missing) - 4} more" if len(missing) > 4 else ""),
-                                "author": {"name": "playground-bot", "email": "bot@playground.localhost"}})
+                                "author": {"name": "playground-bot", "email": f"bot@{b.DOMAIN}"}})
         if status == 201:
             break
         if status != 422 or "already exists" not in str(body) or attempt == 2:

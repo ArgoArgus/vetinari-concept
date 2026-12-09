@@ -23,7 +23,7 @@ from . import kube, web
 
 NAME = "check-outside"
 DB, ROLE, TABLE, ROWS = "check_outside", "check_outside_reader", "things", 50
-HOST = "sandbox-rw.data.svc"
+HOST = "sandbox-rw.vetinari.svc"
 
 
 @dataclass
@@ -34,8 +34,8 @@ class Source:
 
 
 def registered() -> dict:
-    """What `playgroundctl add-source` has registered (ConfigMap data/outside-sources; no secrets)."""
-    p = kube.kubectl("-n", "data", "get", "configmap", "outside-sources", "-o", "jsonpath={.data.registry}", check=False)
+    """What `playgroundctl add-source` has registered (ConfigMap vetinari/outside-sources; no secrets)."""
+    p = kube.kubectl("-n", "vetinari", "get", "configmap", "outside-sources", "-o", "jsonpath={.data.registry}", check=False)
     reg = json.loads(p.stdout) if p.returncode == 0 and p.stdout.strip() else {}
     return reg.get("sources", {})
 
@@ -47,13 +47,13 @@ def ctl(*args: str, stdin: str = "") -> subprocess.CompletedProcess:
 
 
 def _primary() -> str:
-    return kube.kubectl("-n", "data", "get", "pods", "-l", "cnpg.io/cluster=sandbox,cnpg.io/instanceRole=primary",
+    return kube.kubectl("-n", "vetinari", "get", "pods", "-l", "cnpg.io/cluster=sandbox,cnpg.io/instanceRole=primary",
                         "-o", "jsonpath={.items[0].metadata.name}").stdout.strip()
 
 
 def psql(sql: str, db: str = "postgres", check: bool = True) -> subprocess.CompletedProcess:
     """Run sql as the sandbox superuser, one statement at a time (stdin, so no transaction block)."""
-    return kube.kubectl("-n", "data", "exec", "-i", _primary(), "-c", "postgres", "--", "psql", "-U", "postgres",
+    return kube.kubectl("-n", "vetinari", "exec", "-i", _primary(), "-c", "postgres", "--", "psql", "-U", "postgres",
                         "-d", db, "-qAtX", "-v", "ON_ERROR_STOP=1", input=sql, check=check)
 
 

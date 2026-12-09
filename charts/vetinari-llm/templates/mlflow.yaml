@@ -1,0 +1,90 @@
+{{- $d := include "vetinari.domain" . }}
+# Stand-in for the production MLflow tracking server. Backend: SQLite on a
+# small PVC; artifacts in SeaweedFS (bucket mlflow-artifacts, MLflow's own S3
+# identity from `playgroundctl bootstrap`). At mlflow.{{ $d }}, behind the login.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  labels: {app.kubernetes.io/name: mlflow}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/name: mlflow}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: mlflow}
+    spec:
+      securityContext: {fsGroup: 1000}
+      containers:
+        - name: mlflow
+          image: {{ include "vetinari.image" (dict "ctx" $ "name" "mlflow") }}
+          command:
+            - mlflow
+            - server
+            - --host=0.0.0.0
+            - --port=5000
+            - --workers=1
+            - --backend-store-uri=sqlite:////mlflow/mlflow.db
+            - --serve-artifacts
+            - --artifacts-destination=s3://mlflow-artifacts/
+          env:
+            - {name: MLFLOW_S3_ENDPOINT_URL, value: "http://seaweedfs-s3.{{ .Release.Namespace }}.svc:8333"}
+            - {name: AWS_DEFAULT_REGION, value: us-east-1}
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom: {secretKeyRef: {name: mlflow-s3, key: access_key_id}}
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom: {secretKeyRef: {name: mlflow-s3, key: secret_access_key}}
+            # fnmatch patterns checked against the Host header.
+            - name: MLFLOW_SERVER_ALLOWED_HOSTS
+              value: "mlflow.{{ $d }},mlflow.{{ .Release.Namespace }}.svc*,mlflow.{{ .Release.Namespace }}.svc.cluster.local*,mlflow,mlflow:*,localhost*,10.*"
+            - name: MLFLOW_SERVER_CORS_ALLOWED_ORIGINS
+              value: "https://mlflow.{{ $d }}"
+            # MLflow 3.x starts huey worker processes for GenAI jobs (scorers,
+            # evaluations) by default; the demo doesn't use them and they push
+            # the pod past its memory limit at startup.
+            - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION
+              value: "false"
+          ports: [{name: http, containerPort: 5000}]
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts: [{name: data, mountPath: /mlflow}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mlflow}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+spec:
+  selector: {app.kubernetes.io/name: mlflow}
+  ports: [{name: http, port: 5000, targetPort: http}]
+---
+# MLflow's own S3 identity (Read/Write/List on mlflow-artifacts), made by
+# `playgroundctl bootstrap` (vetinari-identity).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: mlflow-s3
+spec:
+  refreshInterval: 1m
+  secretStoreRef: {kind: SecretStore, name: openbao}
+  target: {name: mlflow-s3}
+  dataFrom:
+    - extract: {key: playground/services/s3/mlflow}

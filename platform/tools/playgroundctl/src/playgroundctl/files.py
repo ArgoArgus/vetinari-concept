@@ -26,8 +26,8 @@ import json
 
 from . import backends as b
 
-NAMESPACE, SECRET, DEPLOY = "data", "sftpgo-users", "sftpgo"
-S3_ENDPOINT = "http://seaweedfs-s3.data.svc:8333"
+NAMESPACE, SECRET, DEPLOY = "vetinari", "sftpgo-users", "sftpgo"
+S3_ENDPOINT = "http://seaweedfs-s3.vetinari.svc:8333"
 DUMP_VERSION = 17               # SFTPGo 2.7's data dump format (platform/versions.yaml pins the image)
 WEB_CLIENT_OFF = ["shares-disabled", "password-change-disabled", "publickey-change-disabled", "mfa-disabled"]
 # SFTPGo sends everyone to its first-run admin setup while it has no admin, even with the admin UI off. So it

@@ -1,0 +1,121 @@
+{{- /*
+The embed demo's site (files/site/*) with the domain, the demo's embed keys
+and the tile servers' origins (for its CSP) filled in. The tile servers are
+the ones registered when the chart is installed (playgroundctl add-tiles keeps
+them in the ConfigMap tile-servers); a server added later shows up at the
+next upgrade.
+*/ -}}
+{{- define "embedDemo.site" -}}
+{{- $tiles := list -}}
+{{- with lookup "v1" "ConfigMap" .Release.Namespace "tile-servers" -}}
+{{- range $name, $s := (index .data "servers" | default "{}" | fromJson) -}}
+{{- $parts := splitList "/" ($s.url | default "") -}}
+{{- if and (gt (len $parts) 2) (index $parts 2) -}}
+{{- $tiles = append $tiles (printf "%s//%s" (index $parts 0) (index $parts 2)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $tileHosts := $tiles | uniq | sortAlpha | join " " -}}
+{{- range $path, $_ := .Files.Glob "files/site/*" }}
+{{ base $path }}: |-
+{{ include "vetinari.file" (dict "ctx" $ "path" $path)
+     | replace "__DEMO_KEY__" $.Values.embedDemo.key
+     | replace "__DEMO_TENANT_KEY__" $.Values.embedDemo.tenantKey
+     | replace "__TILE_HOSTS__" $tileHosts | indent 2 }}
+{{- end }}
+{{- end -}}
+{{- $d := include "vetinari.domain" . }}
+# The embed demo at embed-demo.{{ $d }}: a static site standing in
+# for another team's web app (think ../frontend or ../mapping-demo) that shows
+# playground widgets. Public: its visitors aren't playground users. Its pages
+# and nginx.conf are files/site/ (ConfigMap embed-demo, below), with the demo's
+# embed keys and the registered tile servers' origins filled in.
+#
+# Container `host` stands in for the web app's backend on the tenant pages: it
+# holds the tenant embed's server secret (Secret embed-demo-host, written by
+# `playgroundctl add-embed ... --tenant --secret-to vetinari/embed-demo-host`) and
+# gives the page short-lived tenant tokens (host.py). The report page's issued
+# token is in the ConfigMap embed-demo-report (the setup step embed-demo-report).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: embed-demo
+  labels: {app.kubernetes.io/name: embed-demo}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app.kubernetes.io/name: embed-demo}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: embed-demo}
+      annotations: {checksum/site: {{ include "embedDemo.site" . | sha256sum | trunc 16 | quote }}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 101, runAsGroup: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: nginx
+          image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+          ports: [{name: http, containerPort: 8080}]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe: {httpGet: {path: /healthz, port: http}, periodSeconds: 10}
+          resources:
+            requests: {cpu: 5m, memory: 8Mi}
+            limits: {memory: 32Mi}
+          volumeMounts:
+            - {name: site, mountPath: /etc/nginx/conf.d/default.conf, subPath: nginx.conf, readOnly: true}
+            - {name: site, mountPath: /usr/share/nginx/html/index.html, subPath: index.html, readOnly: true}
+            - {name: site, mountPath: /usr/share/nginx/html/react.html, subPath: react.html, readOnly: true}
+            - {name: site, mountPath: /usr/share/nginx/html/outlets.html, subPath: outlets.html, readOnly: true}
+            - {name: site, mountPath: /usr/share/nginx/html/areas.html, subPath: areas.html, readOnly: true}
+            - {name: site, mountPath: /usr/share/nginx/html/nav.js, subPath: nav.js, readOnly: true}
+            - {name: site, mountPath: /usr/share/nginx/html/tenant.js, subPath: tenant.js, readOnly: true}
+            - {name: site, mountPath: /usr/share/nginx/html/docs.html, subPath: docs.html, readOnly: true}
+            - {name: site, mountPath: /usr/share/nginx/html/demo.css, subPath: demo.css, readOnly: true}
+            - {name: site, mountPath: /usr/share/nginx/html/tenants.html, subPath: tenants.html, readOnly: true}
+            - {name: site, mountPath: /usr/share/nginx/html/report.html, subPath: report.html, readOnly: true}
+            - {name: report, mountPath: /usr/share/nginx/report, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+        - name: host
+          # Plain Python (host.py is standard library only), not the widgets image: in Tilt, that one
+          # gets the widget server's code live-synced into it.
+          image: docker.io/library/python:3.13.9-alpine3.22@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1
+          command: ["python", "/app/host.py"]
+          env:
+            - {name: WIDGETS_API, value: "http://widgets.{{ .Release.Namespace }}.svc/api/v1"}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          # Listens on 127.0.0.1 only (nginx is its one client), so the probe runs inside the container.
+          readinessProbe:
+            exec: {command: ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/healthz', timeout=2)"]}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 5m, memory: 24Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: site, mountPath: /app/host.py, subPath: host.py, readOnly: true}
+            - {name: host-secret, mountPath: /etc/embed, readOnly: true}
+      volumes:
+        - name: site
+          configMap: {name: embed-demo}
+        - name: report
+          configMap: {name: embed-demo-report, optional: true}
+        - name: host-secret
+          secret: {secretName: embed-demo-host, optional: true}
+        - name: tmp
+          emptyDir: {sizeLimit: 16Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: embed-demo
+spec:
+  selector: {app.kubernetes.io/name: embed-demo}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: embed-demo
+data:
+  {{- include "embedDemo.site" . | nindent 2 }}

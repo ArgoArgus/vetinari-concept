@@ -1,0 +1,11 @@
+global:
+  domain: playground.localhost
+  images:
+    ops: vetinari-ops:dev
+    mlflow: playground-mlflow:dev
+
+llm:
+  # stub: chat-default answers from the in-cluster stub. claude: the gateway
+  # calls Anthropic with the key in OpenBao (kv/playground/anthropic, put
+  # there by `task llm-key`; the key is never a Helm value).
+  mode: stub

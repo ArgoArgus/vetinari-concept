@@ -1,5 +1,5 @@
 #!/bin/bash
-# postStart hook of a JupyterHub user pod (see platform/jupyterhub/values.yaml), run at every server start.
+# postStart hook of a JupyterHub user pod (see charts/vetinari-workspace/values.yaml), run at every server start.
 # Never fails: a failing postStart hook would kill the server.
 log=~/.playground-start.log
 exec >>"$log" 2>&1
@@ -62,7 +62,7 @@ doc = tomlkit.parse(p.read_text()) if p.exists() else tomlkit.document()
 ai = doc.setdefault("ai", tomlkit.table())
 model = "anthropic/claude-haiku-5-5"            # cells: generate and edit
 chat = "playground/chat-marimo"                  # the chat panel
-gateway = os.environ.get("MLFLOW_GATEWAY_URI", "http://mlflow-gateway.local-infra.svc:5000").rstrip("/")
+gateway = os.environ.get("MLFLOW_GATEWAY_URI", "http://mlflow-gateway.vetinari.svc:5000").rstrip("/")
 ai["enabled"] = True
 ai["allow_provider_config"] = False
 ai["max_tokens"] = 32768
@@ -127,6 +127,7 @@ def var(name):
     return v
 
 user = identity().name
+domain = __import__("os").environ.get("PLAYGROUND_DOMAIN", "playground.localhost")
 sources, stores = names(list_sources), names(list_stores)
 
 def store_folders(name):  # a store's top-level folders, for the AI guide (what's in it, not just its name)
@@ -229,7 +230,7 @@ browser loads map tiles, so maps work (see Maps).
   the fields, e.g. admin_1="Gauteng"). Tile servers: {tiles() or "none registered"}.
 - Apps: notebooks are interactive with mo.ui elements (dropdown, slider, table, plotly); cells rerun when an element
   changes. To publish one as an app, it goes in apps/ in ~/projects (the projects repository; served at
-  https://apps.playground.localhost after a merge); ~/projects/apps/rugby_bars.py is a map example.
+  https://apps.{domain} after a merge); ~/projects/apps/rugby_bars.py is a map example.
 - Publishing rules (apps run as the app server, not as {user}): an app reads the registered sources and stores
   (read-only, live) and the curated and team schemas and buckets, and writes nothing; never {user}'s own schema or
   bucket (it fails for viewers). Data that needs shaping first goes through a pipeline asset
@@ -259,18 +260,19 @@ print(f"marimo data snippet: {len(lines) - 4} connections; ai.rules: {len(rules)
 PY
 
 # Git: the projects repository in Gitea, cloned into ~/projects once. URLs
-# copied from Gitea's pages (https://git.playground.localhost/...) are
-# rewritten to its in-cluster address: libcurl, which git uses, sends every
-# *.localhost name to 127.0.0.1. The token comes from OpenBao on each use.
-gitea=http://gitea.local-infra.svc:3000/
+# copied from Gitea's pages (https://git.<domain>/...) are rewritten to its
+# in-cluster address: libcurl, which git uses, sends every *.localhost name to
+# 127.0.0.1. The token comes from OpenBao on each use.
+domain="${PLAYGROUND_DOMAIN:-playground.localhost}"
+gitea=http://gitea.vetinari.svc:3000/
 git config --global user.name "$JUPYTERHUB_USER"
-git config --global user.email "$JUPYTERHUB_USER@playground.localhost"
+git config --global user.email "$JUPYTERHUB_USER@$domain"
 git config --global init.defaultBranch main
 git config --global pull.rebase false
-git config --global url."$gitea".insteadOf https://git.playground.localhost/
+git config --global url."$gitea".insteadOf "https://git.$domain/"
 git config --global credential."$gitea".helper playground
 if [ -s ~/.bao-token ] && [ ! -d ~/projects/.git ]; then
-  if timeout 60 git clone -q https://git.playground.localhost/playground/projects.git ~/projects; then
+  if timeout 60 git clone -q "https://git.$domain/playground/projects.git" ~/projects; then
     echo "cloned playground/projects into ~/projects"
   else
     echo "clone of playground/projects FAILED"

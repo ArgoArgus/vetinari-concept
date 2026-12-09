@@ -193,7 +193,7 @@ def sandbox_url(shared: str | None = None, *, sqlalchemy: bool = False) -> str:
     if shared == "team":
         params.append("options=" + quote("-c role=team_writer", safe=""))
     elif _bao.as_app():
-        # As the app server reads it: app_view holds exactly what apps_reader does (platform/sandbox/bootstrap.sql).
+        # As the app server reads it: app_view holds exactly what apps_reader does (charts/vetinari-identity/files/config/sandbox-bootstrap.sql).
         params.append("options=" + quote("-c role=app_view -c search_path=curated,team,public", safe=""))
     driver = "postgresql+psycopg" if sqlalchemy else "postgresql"
     return _url(driver, user, password, _config.sandbox_host(), _config.sandbox_port(),

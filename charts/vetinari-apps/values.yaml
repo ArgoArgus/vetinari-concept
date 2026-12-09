@@ -1,0 +1,5 @@
+global:
+  domain: playground.localhost
+  images:
+    # The notebook image (sdk/images/notebook) runs the apps too.
+    notebook: playground-notebook:dev

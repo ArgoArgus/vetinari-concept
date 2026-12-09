@@ -1,0 +1,29 @@
+{{- /*
+The wildcard certificate for *.<domain> (the cluster's ingress and our
+Traefik use it) and the demo CA. The ConfigMap playground-ca that pods mount
+(the CA, and a bundle of it with the system CAs) is made from these by the
+setup job ca-bundle.
+*/ -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wildcard-tls
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+type: kubernetes.io/tls
+data:
+  tls.crt: {{ required "tls.crt is required (--set-file tls.crt=...)" .Values.tls.crt | b64enc }}
+  tls.key: {{ required "tls.key is required (--set-file tls.key=...)" .Values.tls.key | b64enc }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: playground-ca-source
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+data:
+  ca.crt: {{ required "ca.crt is required (--set-file ca.crt=...)" .Values.ca.crt | b64enc }}
+---
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "ca-bundle" "script" "ca-bundle.sh" "weight" 0
+     "caOptional" true
+     "secretEnv" (list (dict "name" "DEMO_CA" "secret" "playground-ca-source" "key" "ca.crt"))) }}

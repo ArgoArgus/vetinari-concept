@@ -1,0 +1,12 @@
+apiVersion: v2
+name: vetinari-identity
+description: >-
+  Identity and storage: Keycloak (realm playground) and its database, the
+  sandbox Postgres, SeaweedFS (S3), OpenBao's platform configuration (logins,
+  database engine, groups) and the demo users' onboarding.
+type: application
+version: 0.1.0
+dependencies:
+  - name: vetinari-lib
+    version: 0.1.0
+    repository: file://../vetinari-lib

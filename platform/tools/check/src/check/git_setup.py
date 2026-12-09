@@ -1,4 +1,4 @@
-"""task git-login: let git in a laptop clone of playground/projects log in by
+"""task git-login: let git in a workstation clone of playground/projects log in by
 itself, with your Gitea token fetched from OpenBao when git needs it.
 
     task git-login                       ../playground-projects, as jaco

@@ -1,0 +1,15 @@
+# Inside the cluster, *.__DOMAIN__ resolves to our own Traefik, so pods and
+# browsers use identical URLs (Keycloak's issuer URL depends on it).
+#
+# k3s imports every *.override key of kube-system/coredns-custom into the main
+# server block of its Corefile. This is the playground's one key there:
+# applied server-side with field manager `vetinari`, so other keys in the
+# ConfigMap (other workloads') stay untouched, and removed by `task dev:clean`.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  vetinari.override: |
+    rewrite name regex (.+)\.__DOMAIN_REGEX__\.$ traefik.vetinari.svc.cluster.local. answer auto

@@ -30,10 +30,11 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from .. import _config
 from ._errors import WidgetDataTooLarge, WidgetError
 from ._scope import scope as current_scope
 
-TILE_GATEWAY = os.environ.get("PLAYGROUND_WIDGETS_URL", "https://widgets.playground.localhost").rstrip("/") + "/api/v1/tiles"
+TILE_GATEWAY = os.environ.get("PLAYGROUND_WIDGETS_URL", f"https://widgets.{_config.domain()}").rstrip("/") + "/api/v1/tiles"
 
 TABLE_ROWS = 1_000
 CHART_POINTS = 5_000

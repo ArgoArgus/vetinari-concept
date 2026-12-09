@@ -43,8 +43,7 @@ def ctl(*args: str, stdin: str = "") -> subprocess.CompletedProcess:
 
 
 def bao_root(*args: str) -> str:
-    return kube.kubectl("-n", "local-infra", "exec", "-i", "openbao-0", "--", "env",
-                        "BAO_ADDR=http://127.0.0.1:8200", "BAO_TOKEN=root", "bao", *args).stdout
+    return kube.bao_root(*args).stdout
 
 
 # --- fixtures: an "outside" database login and bucket, inside the cluster ----------
@@ -52,7 +51,7 @@ def bao_root(*args: str) -> str:
 def make_fixtures() -> tuple[str, dict]:
     pw = fixture.create()
     keys = {"access_key_id": "OUTSIDETEST" + secrets.token_hex(4).upper(), "secret_access_key": secrets.token_urlsafe(30)}
-    kube.kubectl("-n", "data", "exec", "-i", "deploy/seaweedfs", "--", "weed", "shell", input=(
+    kube.kubectl("-n", "vetinari", "exec", "-i", "deploy/seaweedfs", "--", "weed", "shell", input=(
         f"s3.bucket.create -name {BUCKET}\n"
         f"s3.configure -user {BUCKET} -access_key {keys['access_key_id']} -secret_key {keys['secret_access_key']} "
         f"-buckets {BUCKET} -actions Read,List -apply\n"))
@@ -62,12 +61,12 @@ def make_fixtures() -> tuple[str, dict]:
 import json, sys, pandas as pd, s3fs
 k = json.loads(sys.stdin.readline())
 fs = s3fs.S3FileSystem(key=k["access_key_id"], secret=k["secret_access_key"],
-                       client_kwargs={"endpoint_url": "http://seaweedfs-s3.data.svc:8333", "region_name": "us-east-1"})
+                       client_kwargs={"endpoint_url": "http://seaweedfs-s3.vetinari.svc:8333", "region_name": "us-east-1"})
 with fs.open("outside-test/exports/things.parquet", "wb") as f:
     pd.DataFrame({"id": range(1, 51), "name": [f"thing {i}" for i in range(1, 51)]}).to_parquet(f)
 print(json.dumps({"ok": fs.exists("outside-test/exports/things.parquet")}))
 """
-    out = kube.run_pod("data", "m9-fixture", write, image=notebook_image(), input=json.dumps(admin) + "\n")
+    out = kube.run_pod("vetinari", "m9-fixture", write, image=notebook_image(), input=json.dumps(admin) + "\n")
     if not json.loads(out or "{}").get("ok"):
         raise RuntimeError(f"fixture file failed: {out[:200]}")
     return pw, keys
@@ -75,12 +74,12 @@ print(json.dumps({"ok": fs.exists("outside-test/exports/things.parquet")}))
 
 def drop_fixtures() -> None:
     fixture.drop()
-    kube.kubectl("-n", "data", "exec", "-i", "deploy/seaweedfs", "--", "weed", "shell", check=False, input=(
+    kube.kubectl("-n", "vetinari", "exec", "-i", "deploy/seaweedfs", "--", "weed", "shell", check=False, input=(
         f"s3.configure -user {BUCKET} -delete -apply\ns3.bucket.delete -name {BUCKET}\n"))
 
 
 def notebook_image() -> str:
-    return kube.kubectl("-n", "data", "get", "deploy", "marimo-apps", "-o",
+    return kube.kubectl("-n", "vetinari", "get", "deploy", "marimo-apps", "-o",
                         "jsonpath={.spec.template.spec.containers[?(@.name=='marimo')].image}").stdout.strip()
 
 
@@ -93,7 +92,7 @@ def step1_register(pw: str, keys: dict) -> None:
     R.true("add-source: checked from inside the cluster and saved", p.returncode == 0 and "saved:" in p.stdout,
            p.stderr.strip()[-200:] if p.returncode else "")
     R.true("the probe found the login read-only", "read-only: yes" in p.stdout)
-    p = ctl("add-store", STORE, "--endpoint", "http://seaweedfs-s3.data.svc:8333", "--bucket", BUCKET,
+    p = ctl("add-store", STORE, "--endpoint", "http://seaweedfs-s3.vetinari.svc:8333", "--bucket", BUCKET,
             "--prefix", "exports", "--url-style", "path", "--access-key-id", keys["access_key_id"],
             "--description", "m9 check: a throwaway outside bucket", "--secret-stdin",
             stdin=keys["secret_access_key"] + "\n")
@@ -105,7 +104,7 @@ def step1_register(pw: str, keys: dict) -> None:
            and "MISSING" not in p.stdout, " | ".join(ln.split()[1] for ln in p.stdout.splitlines() if ln.strip()))
     stored = json.loads(bao_root("kv", "get", "-mount=kv", "-format=json", f"playground/sources/{SOURCE}"))
     R.true("the password is in OpenBao", stored["data"]["data"]["password"] == pw)   # never print it
-    mirror = kube.kubectl("-n", "data", "get", "configmap", "outside-sources", "-o", "jsonpath={.data.registry}").stdout
+    mirror = kube.kubectl("-n", "vetinari", "get", "configmap", "outside-sources", "-o", "jsonpath={.data.registry}").stdout
     R.true("the platform's registry ConfigMap has no secrets", pw not in mirror and keys["secret_access_key"] not in mirror)
 
 
@@ -132,7 +131,7 @@ out["own_buckets_rows"] = con.sql(f"SELECT count(*) FROM '{{own}}'").fetchone()[
 from playground_helpers import s3_filesystem
 s3_filesystem().rm(own.removeprefix("s3://"))
 import urllib.request
-proxy = urllib.request.ProxyHandler({{"https": "http://egress-proxy.local-infra.svc:3128"}})
+proxy = urllib.request.ProxyHandler({{"https": "http://egress-proxy.vetinari.svc:3128"}})
 try:
     urllib.request.build_opener(proxy).open("https://example.com/", timeout=10); out["unlisted_host"] = "allowed"
 except Exception as e:
@@ -179,7 +178,7 @@ def step2_jupyter_mcp(s, token: str) -> None:
             m.call("unuse_notebook", notebook_name="m9-check")
         except MCPError:
             pass
-        kube.kubectl("-n", "data", "exec", f"jupyter-{USER}", "--", "rm", "-f", "/home/jovyan/m9-check.ipynb",
+        kube.kubectl("-n", "vetinari", "exec", f"jupyter-{USER}", "--", "rm", "-f", "/home/jovyan/m9-check.ipynb",
                      check=False)
 
 
@@ -192,7 +191,7 @@ def step3_apps() -> None:
             f"try:\n    source_creds('{SOURCE}'); print('read')\nexcept Exception as e:\n    print('denied' if 'denied' in str(e) else e)\n"
             f"import fsspec\n"
             f"try:\n    fsspec.filesystem('playground').ls('user-{USER}'); print('own-bucket-read')\nexcept Exception:\n    print('own-bucket-refused')\n")
-    p = kube.kubectl("-n", "data", "exec", "-i", "deploy/marimo-apps", "-c", "marimo", "--", "python", "-",
+    p = kube.kubectl("-n", "vetinari", "exec", "-i", "deploy/marimo-apps", "-c", "marimo", "--", "python", "-",
                      input=code, check=False)
     R.expect("the app server listing / reading a source / a person's bucket", ["listed", "read", "own-bucket-refused"],
              p.stdout.split())
@@ -230,7 +229,7 @@ if __name__ == "__main__":
 
 def step5_pdf() -> None:
     R.section("5. marimo PDF export (Playwright and Chromium in the image)")
-    p = kube.kubectl("-n", "data", "exec", "-i", f"jupyter-{USER}", "--", "bash", "-c",
+    p = kube.kubectl("-n", "vetinari", "exec", "-i", f"jupyter-{USER}", "--", "bash", "-c",
                      "cat > /tmp/m9-pdf.py && cd /tmp && timeout 300 marimo export pdf m9-pdf.py -o m9.pdf >/tmp/m9-pdf.log 2>&1;"
                      " head -c 5 m9.pdf; echo; stat -c %s m9.pdf; tail -3 /tmp/m9-pdf.log; rm -f m9.pdf m9-pdf.py",
                      input=PDF_NOTEBOOK, check=False, timeout=400)
@@ -248,7 +247,7 @@ def main() -> int:
     try:
         R.run("register", lambda: step1_register(*fixtures))
         web.hub_login(s, USER, PASSWORD)
-        pod_image = kube.kubectl("-n", "data", "get", "pod", f"jupyter-{USER}", "-o",
+        pod_image = kube.kubectl("-n", "vetinari", "get", "pod", f"jupyter-{USER}", "-o",
                                  "jsonpath={.spec.containers[0].image}", check=False).stdout.strip()
         if pod_image != notebook_image():
             R.run(f"restart {USER}'s server on the current notebook image", lambda: fresh_server(s))

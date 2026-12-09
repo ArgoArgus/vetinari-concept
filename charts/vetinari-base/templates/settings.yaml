@@ -1,0 +1,14 @@
+{{- /*
+The deployment's settings for pods: the domain and the namespace. Our own
+pods take them with envFrom (vetinari.settingsEnvFrom); the upstream charts
+(JupyterHub, oauth2-proxy, Dagster) through their env settings.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vetinari-settings
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+data:
+  PLAYGROUND_DOMAIN: {{ include "vetinari.domain" . | quote }}
+  PLAYGROUND_NAMESPACE: {{ .Release.Namespace | quote }}

@@ -1,0 +1,26 @@
+# The pipelines image: built on every merge to main that changes the
+# pipelines, in the cluster, by the platform's runner (label vetinari) with
+# BuildKit; then Dagster's code server restarts on it. The build is the
+# platform's (its script and these variables come from charts/vetinari-pipelines
+# in the platform's repository); this file only says when.
+name: pipelines image
+on:
+  push:
+    branches: [main]
+    paths:
+      - "pipelines/**"
+      - Dockerfile
+      - .gitea/workflows/pipelines-image.yaml
+  workflow_dispatch: {}
+jobs:
+  build:
+    runs-on: vetinari
+    steps:
+      - name: Build, push and roll out
+        run: bash /ci/pipelines-image.sh "${{ gitea.sha }}"
+        env:
+          GITEA_TOKEN: ${{ gitea.token }}
+          BASE_IMAGE: ${{ vars.PIPELINE_BASE_IMAGE }}
+          IMAGE: ${{ vars.PIPELINES_IMAGE }}
+          BUILDKIT_ADDR: ${{ vars.BUILDKIT_ADDR }}
+          REGISTRY_INSECURE: ${{ vars.REGISTRY_INSECURE }}

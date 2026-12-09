@@ -14,7 +14,7 @@ registry: ctlptl-registry
 k3d:
   v1alpha5Simple:
     servers: 1
-    # One node: on a laptop a second (agent) node only duplicated every image
+    # One node: on a workstation a second (agent) node only duplicated every image
     # and made restarts fragile (pinned addresses). Folded into the server on
     # 2026-11-19 (platform/tools/move-volume.py).
     agents: 0
@@ -31,7 +31,8 @@ k3d:
       # projects from Gitea); kept so existing clusters needn't be recreated.
       - volume: __PROJECT_ROOT__/projects:/mnt/projects
         nodeFilters: [server:*]
-      # Local convenience: the helpers package, pip-installed -e in user pods.
+      # Unused since 2026-12-09 (the helpers come from the images, as on any
+      # cluster); kept so existing clusters needn't be recreated.
       - volume: __PROJECT_ROOT__/sdk/helpers:/mnt/sdk-helpers
         nodeFilters: [server:*]
     options:
@@ -50,7 +51,7 @@ k3d:
           # `task reset` rebuilds it. Never do this in production.
           - arg: --etcd-arg=unsafe-no-fsync=true
             nodeFilters: [server:*]
-          # k3s exits when a controller loses its leader lease. A busy laptop
+          # k3s exits when a controller loses its leader lease. A busy workstation
           # (here: a parallel cargo build in the same WSL VM) can stall disk
           # syncs for tens of seconds, which is longer than the default 15s
           # lease. Longer leases make a stall slow instead of fatal.

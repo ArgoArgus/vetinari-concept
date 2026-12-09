@@ -58,12 +58,12 @@ def test_apps_cannot_list_sources(app, requests_mock):
 
 
 def test_store_setup_scopes_a_duckdb_secret(pipeline, requests_mock, monkeypatch):
-    monkeypatch.setenv("PLAYGROUND_EGRESS_PROXY", "http://egress-proxy.local-infra.svc:3128")
+    monkeypatch.setenv("PLAYGROUND_EGRESS_PROXY", "http://egress-proxy.vetinari.svc:3128")
     kv(requests_mock, "playground/stores/partner", PARTNER)
     con = Con()
     assert ph.s3_setup(con, store="partner") is con
     assert con.statements[0] == "LOAD httpfs"
-    assert con.statements[1] == "SET http_proxy='egress-proxy.local-infra.svc:3128'"
+    assert con.statements[1] == "SET http_proxy='egress-proxy.vetinari.svc:3128'"
     secret = con.statements[2]
     assert secret.startswith("CREATE OR REPLACE SECRET store_partner (")
     assert "SCOPE 's3://partner-data'" in secret and "ENDPOINT 's3.eu-west-1.amazonaws.com'" in secret

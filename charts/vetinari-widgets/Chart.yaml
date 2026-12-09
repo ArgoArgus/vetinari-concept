@@ -1,0 +1,12 @@
+apiVersion: v2
+name: vetinari-widgets
+description: >-
+  Widgets: the widget server (widgets/ from main of the projects repository,
+  embeddable in other apps with embed keys) and the embed demo, a stand-in
+  for another team's web app.
+type: application
+version: 0.1.0
+dependencies:
+  - name: vetinari-lib
+    version: 0.1.0
+    repository: file://../vetinari-lib

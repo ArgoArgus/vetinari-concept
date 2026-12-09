@@ -7,6 +7,7 @@ The team's pipelines and apps. What is on `main` runs:
 - `pipelines/`: the Dagster project, at <https://dagster.playground.localhost>.
   Every merge to `main` rebuilds the pipelines image and Dagster reloads it.
 - `Dockerfile`: the pipelines image (`FROM` the platform's pipeline base).
+- `.gitea/workflows/pipelines-image.yaml`: when the pipelines image is built (every merge to main that changes the pipelines; the build itself is the platform's).
 
 `main` is protected: changes arrive through a pull request (in the demo you
 can merge your own; production would require a reviewer).

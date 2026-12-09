@@ -8,12 +8,12 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import _bao
+from .. import _bao, _config
 from ._errors import WidgetError
 from ._scope import load_scope
 from ._widget import WidgetSpec, discover, load_module, lookup, render, spec_of, widgets_in
 
-EMBED_JS = "https://widgets.playground.localhost/embed.js"
+EMBED_JS = f"https://widgets.{_config.domain()}/embed.js"
 
 
 @dataclass

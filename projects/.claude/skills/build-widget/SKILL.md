@@ -115,7 +115,7 @@ at `~/projects` on the server. Files in this local folder don't run.
    where the "Embed it" panel has snippets for plain HTML, React (mapping-demo)
    and Razor (frontend). A web app needs an embed key for its origin:
    `task ctl -- add-embed <app> --origin <https://app> --widget <widget-name> --tenant` (customers' pages; `--unscoped` only for internal tools)
-   (an admin runs it on their laptop). The embed demo page
+   (an admin runs it on their computer). The embed demo page
    https://embed-demo.playground.localhost already has a key for all widgets.
 
 ## Don'ts

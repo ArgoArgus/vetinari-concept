@@ -23,6 +23,9 @@ cli:                            # mirrors devbox.json (devbox package versions)
   awscli2: 2.35.11
   jq: 1.8.2
   yq-go: 4.54.1
+  helmsman: 4.0.5               # the dev cluster's deploy (deploy/helmsman.yaml)
+  kubeconform: 0.8.0            # task validate
+  shellcheck: 0.11.0            # task validate
 
 charts:                         # chart version (app version)
   traefik: 42.0.0               # (v3.7.14) https://traefik.github.io/charts
@@ -53,6 +56,10 @@ images:
   widgets: FROM playground-notebook                # platform/widgets/Dockerfile (server + vendored JS)
   nginx-unprivileged: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e   # home page, embed demo
   python-alpine: docker.io/library/python:3.13.9-alpine3.22@sha256:e5fa639e49b85986c4481e28faa2564b45aa8021413f31026c3856e5911618b1   # embed demo's stand-in app backend (host.py)
+  kubectl: registry.k8s.io/kubectl:v1.37.1        # kubectl binary copied into the ops image
+  ops: FROM python:3.13.16-slim-trixie             # platform/ops/Dockerfile: the charts' setup jobs, the CI runner
+  act-runner: gitea/act_runner:0.6.1               # CI runner: its static binary only, in the ops image's container
+  buildkit: moby/buildkit:v0.35.1-rootless         # CI image builds (rootless); its buildctl binary goes to the runner
   egress-proxy: ubuntu/squid:6.6-24.04_edge@sha256:8a3baed477e2c282ab8aa5edad442f69873246964f225c5c2ae8364b6610963c   # outside stores
 
 python:                         # notebook image extras: sdk/images/notebook/requirements.txt

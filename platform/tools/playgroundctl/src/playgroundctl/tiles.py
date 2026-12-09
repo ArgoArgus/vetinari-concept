@@ -4,7 +4,7 @@ notebooks, apps and widgets may draw.
     playgroundctl add-tiles <name> --url https://tiles.example.com [--ip 10.0.0.12] [--description TEXT]
     playgroundctl tiles                 what is registered, with each server's tile sources
     playgroundctl remove-tiles <name>
-    playgroundctl sync-tiles            restore OpenBao from the mirror (dev OpenBao forgets)
+    playgroundctl sync-tiles            restore OpenBao from the mirror (should it lose its data)
 
 A tile server is a kind of outside source that mostly the viewer's browser
 reads: it needs no login. The platform keeps its URL and catalog (which tile
@@ -14,8 +14,8 @@ data/tile-servers. Its host goes on the egress proxy's allow-list, so notebooks
 reach it too (pictures of map widgets, tiles read in Python), and the widget
 server's tile gateway gets a network rule for tenant maps.
 
-The catalog is read from this laptop when the server is registered. A server
-on private DNS that this laptop (WSL) can't resolve takes --ip, the address
+The catalog is read from this workstation when the server is registered. A server
+on private DNS that this workstation (WSL) can't resolve takes --ip, the address
 the office DNS gives it (browsers resolve it themselves).
 """
 
@@ -31,7 +31,7 @@ from urllib.parse import urlsplit
 from . import backends as b
 
 KV = "playground/public/tiles"
-MIRROR = ("data", "tile-servers")
+MIRROR = ("vetinari", "tile-servers")
 NAME = re.compile(r"^[a-z][a-z0-9-]{1,40}$")
 
 
@@ -73,14 +73,14 @@ def apply_gateway_policy(servers: dict) -> None:
             port = parts.port or (443 if parts.scheme == "https" else 80)
             rules.append({"to": [{"ipBlock": {"cidr": f"{s['ip']}/32"}}], "ports": [{"port": port, "protocol": "TCP"}]})
     policy = {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
-              "metadata": {"name": "tile-gateway-egress", "namespace": "data",
+              "metadata": {"name": "tile-gateway-egress", "namespace": "vetinari",
                            "labels": {"app.kubernetes.io/managed-by": "playgroundctl"}},
               "spec": {"podSelector": {"matchLabels": {"app.kubernetes.io/name": "widgets"}},
                        "policyTypes": ["Egress"], "egress": rules}}
     if rules:
         b.run(["kubectl", "apply", "-f", "-"], stdin=json.dumps(policy))
     else:
-        b.run(["kubectl", "-n", "data", "delete", "networkpolicy", "tile-gateway-egress", "--ignore-not-found"])
+        b.run(["kubectl", "-n", "vetinari", "delete", "networkpolicy", "tile-gateway-egress", "--ignore-not-found"])
 
 
 def fetch_json(url: str, ip: str | None) -> dict:
@@ -171,7 +171,7 @@ def add_parsers(sub) -> None:
     sp = sub.add_parser("add-tiles", help="register a vector tile server (Martin, TileJSON) for maps")
     sp.add_argument("name")
     sp.add_argument("--url", required=True, help="https base URL; <url>/catalog lists its sources")
-    sp.add_argument("--ip", help="the server's address, when this laptop can't resolve its name")
+    sp.add_argument("--ip", help="the server's address, when this workstation can't resolve its name")
     sp.add_argument("--description", default="")
     sp.set_defaults(fn=cmd_add_tiles)
     sp = sub.add_parser("remove-tiles", help="unregister a tile server")

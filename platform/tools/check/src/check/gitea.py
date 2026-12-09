@@ -42,6 +42,5 @@ class Git:
 
 def bot() -> Git:
     """The platform bot, which may push to main (checks, seeding)."""
-    p = kube.kubectl("-n", "local-infra", "exec", "openbao-0", "--", "env", "BAO_ADDR=http://127.0.0.1:8200",
-                     "BAO_TOKEN=root", "bao", "kv", "get", "-mount=kv", "-field=token", "playground/services/git")
+    p = kube.bao_root("kv", "get", "-mount=kv", "-field=token", "playground/services/git")
     return Git(p.stdout.strip())

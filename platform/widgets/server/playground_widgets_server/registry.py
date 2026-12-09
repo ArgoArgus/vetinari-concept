@@ -23,7 +23,7 @@ log = logging.getLogger("widgets.registry")
 
 GIT_ROOT = Path(os.environ.get("WIDGETS_GIT_ROOT", "/git/repo/current"))
 PREVIEW_ROOT = Path(os.environ.get("WIDGETS_PREVIEW_ROOT", "/previews"))
-GITEA = os.environ.get("GITEA_URL", "http://gitea.local-infra.svc:3000").rstrip("/")
+GITEA = os.environ.get("GITEA_URL", "http://gitea.vetinari.svc:3000").rstrip("/")
 REPO = os.environ.get("GITEA_REPO", "playground/projects")
 KEEP_PREVIEWS = 10
 DESCRIBE_TIMEOUT = 60.0

@@ -15,8 +15,8 @@ and `tenant-token` issues long-lived ones that are recorded and revocable.
 
 Kept in OpenBao KV playground/widgets/tenancy {signing_key, secrets (embed ->
 sha256 of its server secret), tokens (jti -> ...)}, which the widget server
-reads, and mirrored in the Secret data/widget-tenancy, from which
-sync-tenancy restores it (dev OpenBao forgets).
+reads, and mirrored in the Secret vetinari/widget-tenancy, from which
+sync-tenancy restores it (should OpenBao lose its data).
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import time
 from . import backends as b
 
 KV = "playground/widgets/tenancy"
-MIRROR = ("data", "widget-tenancy")
+MIRROR = ("vetinari", "widget-tenancy")
 
 
 def say(msg: str) -> None:

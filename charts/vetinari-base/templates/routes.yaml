@@ -1,0 +1,100 @@
+{{- /*
+Every web route of the playground, as Traefik file-provider config (mounted
+into our Traefik from this ConfigMap; Traefik reloads it on change).
+
+Routes are kept here rather than in Ingress or IngressRoute objects on purpose:
+a cluster's own ingress controller (k3s ships Traefik, watching every
+namespace) would serve those too, bypassing our Traefik and its login gate.
+The only Ingress in the namespace is the wildcard one (ingress.yaml).
+
+Login gates (middlewares):
+  login   oauth2-proxy: signed-in members of playground-users only
+  admins  after login: members of playground-admins only
+A gated host also needs its /oauth2/ callback route (router oauth2).
+*/ -}}
+{{- $d := include "vetinari.domain" . -}}
+{{- $re := $d | replace "." "\\." -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: traefik-routes
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+data:
+  routes.yaml: |
+    http:
+      middlewares:
+        login:
+          forwardAuth:
+            address: http://oauth2-proxy.{{ .Release.Namespace }}.svc.cluster.local/
+            trustForwardHeader: true
+            authResponseHeaders:
+              - X-Auth-Request-User
+              - X-Auth-Request-Email
+              - X-Auth-Request-Groups
+              - X-Auth-Request-Preferred-Username
+        # oauth2-proxy's /oauth2/auth with allowed_groups answers 202 for members of
+        # playground-admins and 403 for anyone else.
+        admins:
+          forwardAuth:
+            address: http://oauth2-proxy.{{ .Release.Namespace }}.svc.cluster.local/oauth2/auth?allowed_groups=playground-admins
+            trustForwardHeader: true
+
+      routers:
+        # --- Open: these have their own sign-in, or none ---------------------------
+        keycloak:     {rule: "Host(`auth.{{ $d }}`)", service: keycloak}
+        openbao:      {rule: "Host(`bao.{{ $d }}`)", service: openbao}
+        gitea:        {rule: "Host(`git.{{ $d }}`)", service: gitea}
+        files:        {rule: "Host(`files.{{ $d }}`)", service: sftpgo}
+        s3:           {rule: "Host(`s3.{{ $d }}`)", service: seaweedfs-s3}
+        jupyterhub:   {rule: "Host(`hub.{{ $d }}`)", service: jupyterhub}
+        # A static site standing in for another team's app: its visitors aren't
+        # playground users.
+        embed-demo:   {rule: "Host(`embed-demo.{{ $d }}`)", service: embed-demo}
+        # The widget server's public part: the web component, its assets and the
+        # key-checked API. Everything else on the host is signed in (widgets).
+        widgets-public:
+          rule: "Host(`widgets.{{ $d }}`) && (Path(`/embed.js`) || PathPrefix(`/static/`) || PathPrefix(`/api/`))"
+          service: widgets
+
+        # --- Signed in (oauth2-proxy) -----------------------------------------------
+        home:         {rule: "Host(`home.{{ $d }}`)", service: home, middlewares: [login]}
+        cloudbeaver:  {rule: "Host(`sql.{{ $d }}`)", service: cloudbeaver, middlewares: [login]}
+        dagster:      {rule: "Host(`dagster.{{ $d }}`)", service: dagster, middlewares: [login]}
+        mlflow:       {rule: "Host(`mlflow.{{ $d }}`)", service: mlflow, middlewares: [login]}
+        apps:         {rule: "Host(`apps.{{ $d }}`)", service: marimo-apps, middlewares: [login]}
+        widgets:      {rule: "Host(`widgets.{{ $d }}`)", service: widgets, middlewares: [login]}
+        # The gateway's own MLflow UI: admins only.
+        gateway:      {rule: "Host(`gateway.{{ $d }}`)", service: mlflow-gateway, middlewares: [login, admins]}
+        # /oauth2/* (callback, sign-out) on every gated host goes to oauth2-proxy.
+        oauth2:
+          rule: 'HostRegexp(`^(home|sql|dagster|mlflow|apps|widgets|gateway)\.{{ $re }}$`) && PathPrefix(`/oauth2/`)'
+          service: oauth2-proxy
+          priority: 1000
+
+      services:
+        keycloak:       {loadBalancer: {servers: [{url: "http://keycloak.{{ .Release.Namespace }}.svc:8080"}]}}
+        openbao:        {loadBalancer: {servers: [{url: "http://openbao.{{ .Release.Namespace }}.svc:8200"}]}}
+        gitea:          {loadBalancer: {servers: [{url: "http://gitea.{{ .Release.Namespace }}.svc:3000"}]}}
+        sftpgo:         {loadBalancer: {servers: [{url: "http://sftpgo.{{ .Release.Namespace }}.svc:8080"}]}}
+        seaweedfs-s3:   {loadBalancer: {servers: [{url: "http://seaweedfs-s3.{{ .Release.Namespace }}.svc:8333"}]}}
+        jupyterhub:     {loadBalancer: {servers: [{url: "http://proxy-public.{{ .Release.Namespace }}.svc:80"}]}}
+        embed-demo:     {loadBalancer: {servers: [{url: "http://embed-demo.{{ .Release.Namespace }}.svc:80"}]}}
+        widgets:        {loadBalancer: {servers: [{url: "http://widgets.{{ .Release.Namespace }}.svc:80"}]}}
+        home:           {loadBalancer: {servers: [{url: "http://home.{{ .Release.Namespace }}.svc:80"}]}}
+        cloudbeaver:    {loadBalancer: {servers: [{url: "http://cloudbeaver.{{ .Release.Namespace }}.svc:8978"}]}}
+        dagster:        {loadBalancer: {servers: [{url: "http://vetinari-pipelines-dagster-webserver.{{ .Release.Namespace }}.svc:80"}]}}
+        mlflow:         {loadBalancer: {servers: [{url: "http://mlflow.{{ .Release.Namespace }}.svc:5000"}]}}
+        marimo-apps:    {loadBalancer: {servers: [{url: "http://marimo-apps.{{ .Release.Namespace }}.svc:80"}]}}
+        mlflow-gateway: {loadBalancer: {servers: [{url: "http://mlflow-gateway.{{ .Release.Namespace }}.svc:5000"}]}}
+        oauth2-proxy:   {loadBalancer: {servers: [{url: "http://oauth2-proxy.{{ .Release.Namespace }}.svc:80"}]}}
+
+    # The wildcard certificate (Secret wildcard-tls, mounted at /certs) for every
+    # router on the websecure entrypoint: in-cluster callers reach this Traefik
+    # directly (CoreDNS rewrites *.{{ $d }} to it).
+    tls:
+      stores:
+        default:
+          defaultCertificate:
+            certFile: /certs/tls.crt
+            keyFile: /certs/tls.key
