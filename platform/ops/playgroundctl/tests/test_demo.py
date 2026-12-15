@@ -112,3 +112,22 @@ def test_the_demo_files_are_published_from_their_own_root(tmp_path, monkeypatch)
     assert a.paths == ["pipelines", "widgets"] and a.update and a.src == str(tmp_path / "demo" / "projects")
     monkeypatch.delenv("PLAYGROUND_SEED_ROOT")
     assert str(demo.files_root()) == "demo/projects"
+
+
+def test_the_automation_sensor_is_started_once_it_exists(monkeypatch):
+    states = iter([{"__typename": "SensorNotFoundError"}, {"__typename": "Sensor", "sensorState": {"status": "STOPPED"}}])
+    calls = []
+
+    def gql(query, **v):
+        calls.append(query.split("(")[0].strip())
+        if query.startswith("mutation"):
+            return {"startSensor": {"__typename": "Sensor", "sensorState": {"status": "RUNNING"}}}
+        return {"sensorOrError": next(states)}
+
+    monkeypatch.setattr(demo, "dagster_gql", gql)
+    monkeypatch.setattr(demo.time, "sleep", lambda s: None)
+    assert demo.start_automation() == "started"
+    assert calls == ["query", "query", "mutation"]
+    monkeypatch.setattr(demo, "dagster_gql", lambda q, **v: {"sensorOrError": {"__typename": "Sensor",
+                                                                                 "sensorState": {"status": "RUNNING"}}})
+    assert demo.start_automation() == "running"

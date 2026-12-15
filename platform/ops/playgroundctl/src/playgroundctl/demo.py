@@ -241,13 +241,59 @@ def cmd_demo_setup(_: argparse.Namespace) -> None:
     say("demo: set up (its data comes from the seed job; docs/demo-plan.md)")
 
 
+# Dagster's automation sensor: it evaluates assets' automation conditions (the demo asset's "when missing, and
+# nightly") and exists once a deployed asset has one, but starts STOPPED.
+SENSOR = {"repositoryLocationName": "pipelines", "repositoryName": "__repository__",
+          "sensorName": "default_automation_condition_sensor"}
+_GQL = r"""
+import json, sys, urllib.request
+body = sys.stdin.read().encode()
+req = urllib.request.Request("http://localhost:80/graphql", data=body, headers={"Content-Type": "application/json"})
+print(urllib.request.urlopen(req, timeout=30).read().decode())
+"""
+START_SENSOR = """mutation($s: SensorSelector!) { startSensor(sensorSelector: $s) {
+  __typename ... on Sensor { sensorState { status } } ... on PythonError { message } } }"""
+SENSOR_STATE = """query($s: SensorSelector!) { sensorOrError(sensorSelector: $s) {
+  __typename ... on Sensor { sensorState { status } } } }"""
+
+
+def dagster_gql(query: str, **variables) -> dict:
+    """GraphQL on Dagster's webserver, from inside its pod (it takes connections from Traefik only)."""
+    out = b.run(["kubectl", "-n", "vetinari", "exec", "-i", "deploy/vetinari-pipelines-dagster-webserver", "-c",
+                 "dagster", "--", "python", "-c", _GQL], stdin=json.dumps({"query": query, "variables": variables}))
+    return json.loads(out.stdout)["data"]
+
+
+def start_automation(timeout: int = 720) -> str:
+    """Start the automation sensor, waiting for it to exist (CI is building the image with the demo asset)."""
+    deadline = time.time() + timeout
+    while True:
+        state = dagster_gql(SENSOR_STATE, s=SENSOR)["sensorOrError"]
+        if state["__typename"] == "Sensor":
+            if state["sensorState"]["status"] == "RUNNING":
+                return "running"
+            res = dagster_gql(START_SENSOR, s=SENSOR)["startSensor"]
+            if res["__typename"] != "Sensor":
+                raise b.CommandError(f"starting {SENSOR['sensorName']}: {res}")
+            return "started"
+        if time.time() > deadline:
+            return "not there yet"
+        time.sleep(20)
+
+
 def cmd_demo_publish(_: argparse.Namespace) -> None:
-    """After the seed: the pipeline (and the widgets) onto main. CI builds the pipelines image, and Dagster's
-    automation sensor materialises the demo asset once it's deployed (it's missing then)."""
+    """After the seed: the pipeline (and the widgets) onto main. CI builds the pipelines image; once Dagster has
+    the demo asset, its automation sensor (started here) materialises it, because it's missing."""
     root = files_root()
     if not root.is_dir():
         raise b.CommandError(f"no {root} here (run from the repository's root, or in the ops image)")
     widgets.cmd_publish_projects(publish_args(root))
+    state = start_automation()
+    if state == "not there yet":
+        say(f"demo: Dagster has no {SENSOR['sensorName']} yet (CI still building?): run playgroundctl demo-publish "
+            "again later, or start it in Dagster (Automation)")
+    else:
+        say(f"demo: Dagster's {SENSOR['sensorName']}: {state} (it materialises demo_location_measurement)")
 
 
 def cmd_demo_remove(a: argparse.Namespace) -> None:

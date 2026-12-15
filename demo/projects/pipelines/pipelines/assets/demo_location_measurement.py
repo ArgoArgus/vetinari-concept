@@ -10,8 +10,9 @@ Reads the source `demo` (the locations and their monthly survey indices, on demo
   visit; days without visits count 0 (from the day a location opened).
 - origin 'survey', per month: sophistication_index and size_index, copied from the source.
 
-Materialised when it's missing and every night at 03:00 (Africa/Johannesburg), by Dagster's
-automation sensor; part of the demo set, removed with it (playgroundctl demo-remove).
+Materialised by Dagster's automation sensor (default_automation_condition_sensor) while it's missing
+(not again after a failed run: that waits for the next night), and every night at 03:00
+(Africa/Johannesburg). Part of the demo set, removed with it (playgroundctl demo-remove).
 """
 
 import dagster as dg
@@ -79,7 +80,10 @@ SELECT location_id::UUID, 'month', period_start, metric, value::DOUBLE, origin F
     group_name="demo",
     kinds={"duckdb", "parquet", "postgres"},
     tags={"demo": "true"},
-    automation_condition=dg.AutomationCondition.on_missing()
+    # Not on_missing(): that fires only when an asset *becomes* missing, and this one is missing from the
+    # start (the sensor's first look at it).
+    automation_condition=(dg.AutomationCondition.missing() & ~dg.AutomationCondition.in_progress()
+                          & ~dg.AutomationCondition.execution_failed())
     | dg.AutomationCondition.on_cron("0 3 * * *", cron_timezone="Africa/Johannesburg"),
     description="DEMO: visits per location per day from the demo movement pings, with the monthly survey "
                 "indices (demo.location_measurement)",
