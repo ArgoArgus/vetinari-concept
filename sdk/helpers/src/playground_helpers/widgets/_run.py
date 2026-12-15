@@ -118,10 +118,12 @@ def _resolve(target, name: str | None) -> WidgetSpec:
                 raise WidgetError(f"{found.problems[0]['file']}: {found.problems[0]['error']}")
             specs = list(found.widgets.values())
         else:
-            for helper in ("datasets.py", "scopes.py"):   # the team's dataset(...)s and scope_kind(...)s
-                sibling = path.with_name(helper)
-                if sibling.is_file() and sibling.resolve() != path.resolve():
-                    load_module(sibling)
+            # The team's dataset(...)s and scope_kind(...)s: datasets.py and scopes.py, and the
+            # datasets_*.py / scopes_*.py of a self-contained set (the demo's scopes_demo.py).
+            for pattern in ("datasets.py", "datasets_*.py", "scopes.py", "scopes_*.py"):
+                for sibling in sorted(path.parent.glob(pattern)):
+                    if sibling.is_file() and sibling.resolve() != path.resolve():
+                        load_module(sibling)
             specs = widgets_in(load_module(path), path.name)
         if name:
             specs = [s for s in specs if s.name == name]

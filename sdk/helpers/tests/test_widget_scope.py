@@ -191,3 +191,23 @@ def test_discovery_finds_declarations_assigned_or_not(tmp_path):
     assert set(d.scope_kinds) == {"line"} and set(d.tile_scopes) == {"tiles/sites"}
     assert [p["error"] for p in d.problems] == [
         "card-b: scope kind 'depot' isn't declared: add scope_kind(...) to widgets/scopes.py"]
+
+
+def test_run_on_one_file_loads_the_sets_scopes_and_datasets(tmp_path, notebook, no_basemap):
+    """run(file) loads datasets_*.py and scopes_*.py next to it, as well as datasets.py and scopes.py
+    (a self-contained set, like the demo's, keeps its declarations in its own files)."""
+    (tmp_path / "datasets_demo.py").write_text(
+        "from playground_helpers.widgets import dataset\n"
+        "dataset('demo_run_sites', 'demo/sites.parquet', id='site_id', lat='lat', lon='lon')\n")
+    (tmp_path / "scopes_demo.py").write_text(
+        "from playground_helpers.widgets import scope_kind\n"
+        "scope_kind('demo_run_region', dimension='region')\n")
+    (tmp_path / "demo_map.py").write_text(
+        "from playground_helpers.widgets import Map, Tiles, widget\n"
+        "@widget(title='Sites', name='demo-run-map', params={})\n"
+        "def demo_run_map():\n    return Map(overlays=[Tiles('curated', 'demo_run_sites')])\n")
+    result = w.run(str(tmp_path / "demo_map.py"), quiet=True)
+    overlay = result.blocks[0]["overlays"][0]
+    assert overlay["server"] == "curated" and "/tiles/curated/demo_run_sites/" in overlay["tiles"][0]
+    d = w.discover(tmp_path, prefix="t_demo")
+    assert "demo_run_region" in d.scope_kinds and "demo_run_sites" in d.datasets and not d.problems

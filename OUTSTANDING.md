@@ -27,9 +27,19 @@ and the wildcard Ingress.
 
 ## 2. Content on the clean base
 
-- [ ] The optional demo set: a step that seeds example data, pipelines, apps,
-      widgets and tenants. The old demo material is at the git tag
-      `demo-set-source` (local only, not pushed).
+- [ ] The optional demo set, planned in `docs/demo-plan.md`: fake data in
+      Centurion (its own PostGIS database and bucket, registered as a source
+      and a store), a movement-to-measurement pipeline, five widgets, two
+      demo tenants, an optional Martin. In order:
+  - [ ] Step 1: the chart `vetinari-demo` (opt-in) and the seed job.
+  - [ ] Steps 2–3: the data and the pipeline.
+  - [ ] Steps 4–5: widgets, scopes, tenants, embeds.
+  - [ ] Martin (`demo.martin.enabled`).
+  - [ ] Step 6: `task demo:remove` and the `demo` check layer; DEMO.md and
+        README.
+
+  The old demo material isn't at the tag `demo-set-source` in this clone
+  (it was local only); `9362c60^` has most of it.
 - [ ] Examples to build on real data: a dlt load, GeoParquet in `curated` with
       an app map on it, `llm_embed` with pgvector in a pipeline, a per-source
       run limit in Dagster, and an end-to-end check of a MySQL source

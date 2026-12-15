@@ -156,6 +156,11 @@ tasks:
           printf "%s" "$lines"
         fi
 
+  mapbox-token:
+    desc: "Put the Mapbox public token (MAPBOX_TOKEN or MAPBOX_TOKEN_FILE) into OpenBao; no Tilt restart needed (task mapbox-token)"
+    cmds:
+      - bash deploy/mapbox-token.sh
+
   onboard:
     desc: Onboard a user (task onboard USER=carol)
     requires:

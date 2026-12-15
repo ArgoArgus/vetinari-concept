@@ -34,6 +34,7 @@
   },
   "shell": {
     "init_hook": [
+      "bash deploy/duckdb-extensions.sh",
       "echo 'Data Playground demo shell. OpenBao root token (demo only): kubectl -n vetinari get secret openbao-root -o jsonpath={.data.token} | base64 -d' >&2"
     ],
     "scripts": {

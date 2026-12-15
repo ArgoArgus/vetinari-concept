@@ -8,6 +8,9 @@ example widgets to the projects repository.
     playgroundctl remove-embed <name>
     playgroundctl sync-embeds                 restore OpenBao from the mirror (should it lose its data)
     playgroundctl publish-projects <path>...  put files of projects/ on main that aren't there yet
+        [--from DIR] [--update]                (a set laid out like projects/, e.g. the demo's; --update
+                                               also replaces files of the set that differ on main)
+    playgroundctl unpublish-projects --from DIR <path>...  remove that set's files from main
 
 An embed key is a public identifier that goes into the consuming page
 (`embed.js?key=...`). The widget server answers it only from the key's
@@ -274,59 +277,126 @@ def tracked_files(paths: list[str]) -> list[Path]:
     seed_root = os.environ.get("PLAYGROUND_SEED_ROOT")
     if seed_root:
         os.chdir(seed_root)
-        out = []
-        for p in paths:
-            top = Path("projects") / p
-            found = [top] if top.is_file() else sorted(top.rglob("*"))
-            out += [f for f in found if f.is_file() and not (SKIP & set(f.parts)) and f.suffix != ".pyc"]
-        return out
+        return files_under(Path("projects"), paths, relative=False)
     out = b.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
                  *[f"projects/{p}" for p in paths]]).stdout
     return [Path(f) for f in out.split("\0") if f and Path(f).is_file()]
 
 
-def cmd_publish_projects(a: argparse.Namespace) -> None:
+def files_under(root: Path, paths: list[str], relative: bool = True) -> list[Path]:
+    """Every file under root/<path> (a file or a folder), skipping caches."""
+    out = []
+    for p in paths:
+        top = root / p
+        found = [top] if top.is_file() else sorted(top.rglob("*"))
+        out += [f for f in found if f.is_file() and not (SKIP & set(f.parts)) and f.suffix != ".pyc"]
+    return out
+
+
+def project_files(a: argparse.Namespace) -> list[tuple[str, Path]]:
+    """(path in the repository, file here) for the paths asked for: from projects/ (the team's seed), or
+    with --from from a set laid out the same way (the demo's demo/projects)."""
+    if getattr(a, "src", None):
+        root = Path(a.src)
+        if not root.is_dir():
+            raise b.CommandError(f"--from {root}: no such folder")
+        return [(f.relative_to(root).as_posix(), f) for f in files_under(root, a.paths)]
+    return [(f.relative_to("projects").as_posix(), f) for f in tracked_files(a.paths)]
+
+
+def _bot_token() -> str:
     creds = b.kv_get("playground/services/git")
     if not creds or not b.gitea_deployed():
         raise b.CommandError("Gitea or the bot's token isn't ready yet")
     token = creds["token"]
-    files = tracked_files(a.paths)
-    if not files:
-        say(f"nothing under projects/{', projects/'.join(a.paths)}")
-        return
     status, _ = bot_api(token, "GET", f"{REPO}/branches/main")
     if status != 200:
         raise b.CommandError("playground/projects has no main yet (gitea-seed runs first)")
-    def missing_files():
-        out = []
-        for f in files:
-            rel = f.relative_to("projects").as_posix()
-            status, _ = bot_api(token, "GET", f"{REPO}/contents/{rel}?ref=main")
-            if status == 404:
-                out.append((rel, f))
-        return out
+    return token
 
-    # Someone else (another run, a person's merge) may add the same files
+
+def _on_main(token: str, rel: str) -> dict | None:
+    """The file on main (its contents entry: sha and base64 content), or None."""
+    status, body = bot_api(token, "GET", f"{REPO}/contents/{rel}?ref=main")
+    return body if status == 200 and isinstance(body, dict) else None
+
+
+def _commit(token: str, ops: list[dict], message: str) -> tuple[int, object]:
+    return bot_api(token, "POST", f"{REPO}/contents",
+                   {"files": ops, "branch": "main", "message": message,
+                    "author": {"name": "playground-bot", "email": f"bot@{b.DOMAIN}"}})
+
+
+def _summary(verb: str, rels: list[str]) -> str:
+    return f"{verb} " + ", ".join(rels[:4]) + (f" and {len(rels) - 4} more" if len(rels) > 4 else "")
+
+
+def cmd_publish_projects(a: argparse.Namespace) -> None:
+    # Called from other commands too (bootstrap-ci) with only paths: the options default off.
+    a.src, a.update = getattr(a, "src", None), getattr(a, "update", False)
+    if a.update and not a.src:
+        raise b.CommandError("--update is for a set the platform owns (--from DIR); the team's files change "
+                             "through pull requests")
+    files = project_files(a)
+    where = a.src or "projects"
+    if not files:
+        say(f"nothing under {where}/{f', {where}/'.join(a.paths)}")
+        return
+    token = _bot_token()
+
+    def changes():
+        ops = []
+        for rel, f in files:
+            have = _on_main(token, rel)
+            data = f.read_bytes()
+            if have is None:
+                ops.append({"operation": "create", "path": rel, "content": base64.b64encode(data).decode()})
+            elif a.update and base64.b64decode(have.get("content") or "") != data:
+                ops.append({"operation": "update", "path": rel, "sha": have["sha"],
+                            "content": base64.b64encode(data).decode()})
+        return ops
+
+    # Someone else (another run, a person's merge) may change the same files
     # between our check and our commit: Gitea then refuses the whole commit
-    # (422 "already exists"), so look again and commit only what's still missing.
+    # (422 "already exists", 409/422 for a stale sha), so look again and commit only what's still needed.
     for attempt in range(3):
-        missing = missing_files()
-        if not missing:
-            say(f"projects: all {len(files)} file(s) already on main (changes go through pull requests)")
+        ops = changes()
+        if not ops:
+            say(f"projects: all {len(files)} file(s) already on main"
+                + ("" if a.update else " (changes go through pull requests)"))
             return
-        ops = [{"operation": "create", "path": rel, "content": base64.b64encode(f.read_bytes()).decode()}
-               for rel, f in missing]
-        status, body = bot_api(token, "POST", f"{REPO}/contents",
-                               {"files": ops, "branch": "main",
-                                "message": "Add " + ", ".join(rel for rel, _ in missing[:4]) +
-                                           (f" and {len(missing) - 4} more" if len(missing) > 4 else ""),
-                                "author": {"name": "playground-bot", "email": f"bot@{b.DOMAIN}"}})
+        added = [o["path"] for o in ops if o["operation"] == "create"]
+        updated = [o["path"] for o in ops if o["operation"] == "update"]
+        message = "; ".join(m for m in (_summary("Add", added) if added else "",
+                                        _summary("Update", updated) if updated else "") if m)
+        status, body = _commit(token, ops, message)
         if status == 201:
             break
-        if status != 422 or "already exists" not in str(body) or attempt == 2:
+        if status not in (409, 422) or attempt == 2:
             raise b.CommandError(f"commit to main: HTTP {status} {str(body)[:300]}")
-    say(f"projects: added {len(missing)} file(s) to main ({body['commit']['sha'][:8]}): "
-        + ", ".join(rel for rel, _ in missing))
+    say(f"projects: {message} on main ({body['commit']['sha'][:8]})")
+
+
+def cmd_unpublish_projects(a: argparse.Namespace) -> None:
+    """Remove a set's files (--from DIR) from main: only the paths the set has, never anything else."""
+    files = project_files(a)
+    if not files:
+        say(f"nothing under {a.src}/{f', {a.src}/'.join(a.paths)}")
+        return
+    token = _bot_token()
+    for attempt in range(3):
+        ops = [{"operation": "delete", "path": rel, "sha": have["sha"]}
+               for rel, _ in files if (have := _on_main(token, rel))]
+        if not ops:
+            say(f"projects: none of the {len(files)} file(s) is on main")
+            return
+        status, body = _commit(token, ops, _summary("Remove", [o["path"] for o in ops]))
+        if status == 201:
+            break
+        if status not in (409, 422) or attempt == 2:
+            raise b.CommandError(f"commit to main: HTTP {status} {str(body)[:300]}")
+    say(f"projects: removed {len(ops)} file(s) from main ({body['commit']['sha'][:8]}): "
+        + ", ".join(o["path"] for o in ops))
 
 
 def add_parsers(sub) -> None:
@@ -361,5 +431,13 @@ def add_parsers(sub) -> None:
     sub.add_parser("sync-embeds", help="restore embed keys to OpenBao from the mirror").set_defaults(fn=cmd_sync_embeds)
     sp = sub.add_parser("publish-projects", help="add files of projects/<path> that main doesn't have yet")
     sp.add_argument("paths", nargs="+")
+    sp.add_argument("--from", dest="src", metavar="DIR",
+                    help="a set laid out like projects/ (e.g. the demo's), instead of projects/")
+    sp.add_argument("--update", action="store_true",
+                    help="with --from: also replace the set's files that differ on main")
     sp.set_defaults(fn=cmd_publish_projects)
+    sp = sub.add_parser("unpublish-projects", help="remove a set's files (--from DIR) from main")
+    sp.add_argument("paths", nargs="+")
+    sp.add_argument("--from", dest="src", metavar="DIR", required=True)
+    sp.set_defaults(fn=cmd_unpublish_projects)
 

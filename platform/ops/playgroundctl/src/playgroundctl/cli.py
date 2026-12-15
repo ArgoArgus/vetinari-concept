@@ -32,7 +32,7 @@ SHARED_BUCKETS = ("team", "curated", "mlflow-artifacts")
 
 # Names that would collide with platform roles, schemas or KV paths.
 RESERVED = {
-    "admin", "apps", "apps_reader", "curated", "dagster", "mlflow", "openbao_admin",
+    "admin", "apps", "apps_reader", "curated", "dagster", "demo", "mlflow", "openbao_admin",
     "pipelines", "postgres", "public", "sandbox_owner", "services", "streaming_replica",
     "team", "team_reader", "team_writer", "widgets", "widgets_reader", "curated_reader",
 }

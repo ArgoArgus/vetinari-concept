@@ -12,7 +12,16 @@
 # runs what has to come from this machine: certificates, the CoreDNS key, and
 # the Anthropic and Mapbox keys from your environment.
 
-load('ext://helm_resource', 'helm_resource')
+load('ext://helm_resource', _helm_resource='helm_resource')
+
+def helm_resource(*args, **kwargs):
+    """The extension's helm_resource, but Tilt never uninstalls: a manual trigger (`tilt trigger`, or
+    the UI's trigger button) is a force update, which runs the delete command (`helm uninstall`) before
+    installing again, and that deletes the release's volumes and databases. `--dry-run` makes the
+    delete a no-op, so a trigger is a plain upgrade. task down deletes the whole cluster, and
+    deploy/clean.sh (task dev:clean) uninstalls the releases itself."""
+    kwargs['uninstall_flags'] = ['--dry-run']
+    _helm_resource(*args, **kwargs)
 load('./deploy/settings.Tiltfile', 'NAMESPACE', 'TARGET', 'CONTEXT', 'REGISTRY', 'DOMAIN', 'INGRESS_CLASS', 'ENV')
 
 # Only the target's own cluster, never whatever context happens to be current.
