@@ -10,7 +10,7 @@ by Tilt, and on the shared dev cluster by Helmsman (below). `DEMO.md` has the
 It starts clean: no sources, data, pipelines, apps or widgets. The team adds
 them through the projects repository (`projects/` seeds it) and
 `task ctl -- add-source`; a demo set to seed example data and widgets is
-for later.
+for later. `OUTSTANDING.md` lists what is still open.
 
 ## Prerequisites
 
