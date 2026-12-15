@@ -1,0 +1,27 @@
+# Martin, the demo's private tile server: three function sources in demo-db that filter in the database
+# (playgroundctl demo-setup makes them). Only these, not every table (auto_publish off).
+listen_addresses: 0.0.0.0:3000
+cache_size_mb: 64
+postgres:
+  connection_string: ${DATABASE_URL}
+  pool_size: 4
+  auto_publish: false
+  functions:
+    demo_locations:
+      schema: public
+      function: demo_locations
+      minzoom: 0
+      maxzoom: 22
+      bounds: [28.08, -25.95, 28.26, -25.78]
+    demo_movement:
+      schema: public
+      function: demo_movement
+      minzoom: 0
+      maxzoom: 22
+      bounds: [28.08, -25.95, 28.26, -25.78]
+    demo_wards:
+      schema: public
+      function: demo_wards
+      minzoom: 0
+      maxzoom: 22
+      bounds: [28.08, -25.95, 28.26, -25.78]

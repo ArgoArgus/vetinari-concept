@@ -48,6 +48,9 @@ done
 # minutes and sends you to the login page once the session is gone. 4 hours
 # idle, 12 hours at most (as in realm-playground.json).
 kc update realms/playground -s ssoSessionIdleTimeout=14400 -s ssoSessionMaxLifespan=43200 >/dev/null
+# The name on the sign-in page (the realm's import only runs on a first install).
+kc update realms/playground -s 'displayName=Vetinari (demo)' \
+  -s 'displayNameHtml=<span style="font-weight:700">Vetinari</span> <span style="opacity:.6">demo</span>' >/dev/null
 echo "sessions: 4h idle, 12h max"
 
 # Keycloak redirect URIs allow a wildcard only at

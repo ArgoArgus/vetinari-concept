@@ -113,3 +113,12 @@ def test_movement_density_counts_pings_and_devices_per_cell_with_its_region(locs
     assert set(d.region) <= set(S.REGIONS) and S.in_bbox(d.lat, d.lon).mean() > 0.95
     assert list(d.columns) == ["day", "lat", "lon", "region", "pings", "devices"]
     assert S.density_day(pings.iloc[0:0], day).empty
+
+
+def test_ward_seeds_tile_centurion_with_names_and_regions():
+    w = S.make_ward_seeds(7)
+    assert len(w) == 24 and w.ward_id.is_unique and list(w.name[:2]) == ["Ward 1", "Ward 2"]
+    assert S.in_bbox(w.lat, w.lon).all() and set(w.region) <= set(S.REGIONS) and len(set(w.region)) >= 4
+    assert list(w.fid) == list(range(1, 25))
+    assert w.equals(S.make_ward_seeds(7))
+    assert "not the City of Tshwane" in S.WARDS_SQL

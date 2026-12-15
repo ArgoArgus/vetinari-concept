@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboards - M360 (demo)</title>
+<link rel="icon" type="image/png" href="arrow-blue.png">
+<link rel="stylesheet" href="m360.css">
+<script>
+  // M360's theme: dark unless the viewer chose light (as ../frontend's layout).
+  try { if (localStorage.getItem("theme") === "light") document.documentElement.classList.replace("dark", "light"); } catch (e) {}
+</script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="nav">
+  <a class="logo" href="/">
+    <img class="blue" src="arrow-blue.png" alt="">
+    <img class="white" src="arrow-white.png" alt="">
+    <b>M360</b>
+  </a>
+  <span class="badge" title="A stand-in for M360, embedding Vetinari widgets">Demo</span>
+  <div class="right">
+    <label class="tenant">Viewing as <select id="tenant" aria-label="Customer"></select></label>
+    <button class="icon-btn" id="theme" type="button" aria-label="Light or dark">☀</button>
+    <span class="avatar" id="avatar" title="">HF</span>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist" aria-label="Dashboards">
+  <a role="tab" href="#market-explorer" data-tab="market-explorer">Market Explorer</a>
+  <a role="tab" href="#movement" data-tab="movement">Movement</a>
+</nav>
+
+<!-- Market Explorer: the locations map; filters on the left, the selection's widgets in the sidebar on the right.
+     A widget only gets its name (and so renders) when it's shown: data-widget holds it until then. -->
+<section class="board" id="market-explorer" hidden>
+  <pg-widget id="map" data-widget="demo-location-map" class="map-fill" fill frameless header="none"
+             map-controls="bottom-left"></pg-widget>
+
+  <aside class="filters" aria-label="Filters">
+    <div class="filter-head">Filters</div>
+    <div class="filter-group"><span>Type</span><div class="chips" id="f-type"></div></div>
+    <div class="filter-group"><span>Region</span><div class="chips" id="f-region"></div></div>
+    <p class="tip">Click a location or a ward, or draw an area with the pencil.</p>
+  </aside>
+
+  <aside class="panel" aria-label="Selection">
+    <div id="overview">
+      <div class="panel-head"><h2>Centurion</h2><span class="muted">your locations</span></div>
+      <pg-widget id="summary" data-widget="demo-region-summary" frameless header="none"></pg-widget>
+      <div class="hint"><b>Select something</b>Click one of your locations or a ward on the map, or draw an area
+        with the pencil at the top of the map.</div>
+    </div>
+    <div id="location" hidden>
+      <div class="panel-head"><button class="back" type="button" data-back>← Centurion</button></div>
+      <pg-widget id="card" data-widget="demo-location-card" follow="#map, #selection" frameless header="none"></pg-widget>
+      <pg-widget id="trend" data-widget="demo-visits-trend" follow="#map, #selection" frameless></pg-widget>
+    </div>
+    <div id="area" hidden>
+      <div class="panel-head"><button class="back" type="button" data-back>← Centurion</button></div>
+      <pg-widget id="selection" data-widget="demo-area-summary" follow="#map" frameless header="none"></pg-widget>
+    </div>
+  </aside>
+</section>
+
+<!-- Movement: where people are, over the days chosen. -->
+<section class="board" id="movement" hidden>
+  <pg-widget id="heat" data-widget="demo-movement-heatmap" class="map-fill" fill frameless header="none" days="7"
+             map-controls="bottom-left"></pg-widget>
+  <aside class="filters" aria-label="Filters">
+    <div class="filter-head">Movement</div>
+    <div class="filter-group"><span>Over the last</span><div class="chips" id="f-days"></div></div>
+    <p class="tip">Device pings around Centurion, as a heatmap, with your locations over it.</p>
+  </aside>
+</section>
+
+<p class="not-granted" id="not-granted" hidden>This dashboard isn't part of your subscription.</p>
+
+<footer class="foot">A demo: M360 dashboards with Vetinari widgets embedded (<code>&lt;pg-widget&gt;</code>, a tenant
+  embed). The customers and wards are made up; each customer sees only its own regions and location types. M360's
+  backend gives the page a short-lived token for the signed-in customer; here "Viewing as" stands in for that sign-in.</footer>
+</body>
+</html>

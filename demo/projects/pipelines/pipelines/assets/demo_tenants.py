@@ -25,7 +25,7 @@ TENANTS = {
         "name": "Harbor Foods (demo)",
         "grants": {"region": ["north", "central"], "location_type": ["shop", "kiosk"],
                    "widget": ["demo-location-map", "demo-location-card", "demo-visits-trend",
-                              "demo-movement-heatmap"]},
+                              "demo-movement-heatmap", "demo-area-summary"]},
     },
     "demo:summit-logistics": {
         "name": "Summit Logistics (demo)",

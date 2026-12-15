@@ -1,32 +1,37 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Widgets{% endblock %} · Data Playground</title>
+<title>{% block title %}Widgets{% endblock %} · Vetinari</title>
+<link rel="icon" type="image/png" href="/static/brand/favicon.png">
+<link rel="stylesheet" href="/static/brand/vetinari.css">
 <link rel="stylesheet" href="/static/gallery.css">
+<script src="/static/brand/vetinari.js"></script>
 <script type="module" src="/embed.js"></script>
 <script type="module" src="/static/gallery.js"></script>
-<script>
-  try { const t = localStorage.getItem("pg-gallery-theme"); const d = t === "dark" || (!t && matchMedia("(prefers-color-scheme: dark)").matches); document.documentElement.classList.add(d ? "dark" : "light"); } catch (e) {}
-</script>
 </head>
-<body data-page="{{ page }}" data-ref="{{ ref }}" data-public-url="{{ public_url }}"{% block bodyattrs %}{% endblock %}>
-<header class="top">
-  <a class="brand" href="/"><span class="logo">▦</span> Widgets <span class="sub">Data Playground</span></a>
-  <nav>
+<body class="vt" data-page="{{ page }}" data-ref="{{ ref }}" data-public-url="{{ public_url }}"{% block bodyattrs %}{% endblock %}>
+<header class="vt-top">
+  <a class="vt-brand" href="/">
+    <img class="vt-mark-light" src="/static/brand/arrow-blue.png" alt="">
+    <img class="vt-mark-dark" src="/static/brand/arrow-white.png" alt="">
+    <span class="vt-wordmark">Vetinari</span>
+  </a>
+  <span class="vt-section">Widgets</span>
+  <nav class="vt-nav">
     <a href="/" {% if page == 'index' %}aria-current="page"{% endif %}>Gallery</a>
     <a href="/tenants" {% if page == 'tenants' %}aria-current="page"{% endif %}>Tenants</a>
-    <a href="/docs" {% if page == 'docs' %}aria-current="page"{% endif %}>Authoring docs</a>
-    <a href="/static/integration.html" target="_blank" rel="noopener">Integration docs ↗</a>
+    <a href="/docs" {% if page == 'docs' %}aria-current="page"{% endif %}>Writing widgets</a>
+    <a href="/static/integration.html">Integration</a>
   </nav>
-  <div class="tools">
+  <div class="vt-tools">
     <label class="ref">Branch <select id="ref" aria-label="Branch or pull request"><option value="main">main</option></select></label>
-    <button id="theme" type="button" title="Light or dark">◐</button>
-    <span class="user">{{ user }}</span>
+    <button class="ghost" type="button" data-vt-theme aria-label="Switch theme">☀</button>
+    <span class="vt-user">{{ user }}</span>
   </div>
 </header>
-<main>
+<main class="vt-main{% block mainclass %}{% endblock %}">
 {% block main %}{% endblock %}
 </main>
 </body>

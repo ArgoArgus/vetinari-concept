@@ -1,33 +1,44 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Integration docs · Widgets</title>
+<title>Integration · Widgets · Vetinari</title>
+<link rel="icon" type="image/png" href="/static/brand/favicon.png">
+<link rel="stylesheet" href="/static/brand/vetinari.css">
+<script src="/static/brand/vetinari.js"></script>
 <style>
-  :root { color-scheme: light dark; --ink: #1d2433; --muted: #5b6475; --line: #dfe3ea; --code: #f3f5f8; --link: #0a6fae; }
-  @media (prefers-color-scheme: dark) { :root { --ink: #e6e9ef; --muted: #a3abba; --line: #333a46; --code: #1b2029; --link: #6cb6ec; } }
-  body { margin: 0; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); }
-  main { max-width: 860px; margin: 0 auto; padding: 28px 20px 64px; }
-  a { color: var(--link); }
-  h1 { font-size: 26px; } h2 { margin-top: 2em; font-size: 19px; } h3 { font-size: 16px; }
-  pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
-  code { font-size: 0.92em; }
-  table { border-collapse: collapse; width: 100%; margin: 12px 0; }
-  td, th { border-top: 1px solid var(--line); padding: 7px 8px; vertical-align: top; text-align: left; }
-  .muted { color: var(--muted); }
+  .vt-main table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  .vt-main td, .vt-main th { border-top: 1px solid var(--vt-line); padding: 8px 10px; vertical-align: top; text-align: left; }
+  .vt-main th { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--vt-muted); }
+  .vt-main pre code { background: none; padding: 0; }
+  .vt-main h2 { margin-top: 2em; }
 </style>
 </head>
-<body>
-<main>
-<h1>Showing playground widgets in your app</h1>
-<p>Widgets are small views on the Data Playground's data, written by the data team in Python and hosted at
+<body class="vt">
+<header class="vt-top">
+  <a class="vt-brand" href="/">
+    <img class="vt-mark-light" src="/static/brand/arrow-blue.png" alt="">
+    <img class="vt-mark-dark" src="/static/brand/arrow-white.png" alt="">
+    <span class="vt-wordmark">Vetinari</span>
+  </a>
+  <span class="vt-section">Widgets</span>
+  <nav class="vt-nav">
+    <a href="/">Gallery</a>
+    <a href="/docs">Writing widgets</a>
+    <a href="/static/integration.html" aria-current="page">Integration</a>
+  </nav>
+  <div class="vt-tools"><button class="ghost" type="button" data-vt-theme aria-label="Switch theme">☀</button></div>
+</header>
+<main class="vt-main narrow">
+<h1>Showing Vetinari widgets in your app</h1>
+<p class="vt-lede">Widgets are small, live views on the data team's data, written in Python and hosted by Vetinari at
 <code><span class="host">https://widgets.&lt;domain&gt;</span></code>. You browse them, try their parameters and copy snippets in the <a href="/">widget gallery</a>
-(playground sign-in). This page is for developers of the apps that show them; the data team's side is in the
+(Vetinari sign-in). This page is for developers of the apps that show them, such as M360; the data team's side is in the
 gallery's <a href="/docs">authoring docs</a>.</p>
 
 <h2>1. Get an embed key for your app</h2>
-<p>A playground admin registers your app's origin(s) and the widgets it may show:</p>
+<p>A Vetinari admin registers your app's origin(s) and the widgets it may show:</p>
 <pre><code>task ctl -- add-embed station-console --origin https://console.example.com --origin http://localhost:5173 \
     --widget station-map --widget station-card --tenant --secret-to my-ns/station-console-widgets</code></pre>
 <p>Every key says what it is for: <code>--tenant</code> for pages that show customers (tenants) their own data
@@ -63,6 +74,8 @@ there an unknown name is an error.</p>
 <tr><td><code>loading="lazy"</code></td><td>render when scrolled into view</td></tr>
 <tr><td><code>header="none"</code></td><td>hide the widget's title</td></tr>
 <tr><td><code>frameless</code></td><td>no border or background around the widget</td></tr>
+<tr><td><code>fill</code></td><td>the widget takes the element's height (give the element one with CSS); a map stretches to fill it, e.g. a full-screen map behind a sidebar, and zooms with the wheel without Ctrl</td></tr>
+<tr><td><code>map-controls</code></td><td>where a map's zoom and full-screen buttons go: <code>top-left</code>, <code>top-right</code> (default), <code>bottom-left</code> or <code>bottom-right</code>, away from your own panels</td></tr>
 <tr><td><code>embed-key</code></td><td>a key for this element only (else the script's <code>?key=</code>)</td></tr>
 <tr><td><code>follow</code></td><td>CSS selector(s) of widgets whose selections set this widget's parameters (below)</td></tr>
 <tr><td><code>empty="hide"</code></td><td>take no space when the widget has nothing to show (it draws its "nothing here" message otherwise)</td></tr>
@@ -100,9 +113,11 @@ ancestor. They also pick up common Tailwind theme variables (<code>--color-surfa
 <p>Widgets switch as soon as the page does; nothing needs reloading.</p>
 
 <h2>Maps with vector tiles</h2>
-<p>Map widgets can draw vector tiles from a tile server the playground has registered (<code>task ctl -- tiles</code>
-lists them). The viewer's browser fetches them through this host's tile gateway or directly from the server, so they
-show only where the browser can reach it. Clicking a feature fires <code>pg-widget:select</code> with its
+<p>Map widgets can draw vector tiles from a tile server Vetinari has registered (<code>task ctl -- tiles</code>
+lists them). A private tile server (one inside Vetinari, such as its Martin) has no address of its own: the browser
+gets its tiles from this host, which checks the embed key and, for a tenant, its grants, so your page needs no other
+host in its CSP. A public tile server's tiles come from the server itself (tenants' still through this host), so
+add its host to <code>connect-src</code>. Clicking a feature fires <code>pg-widget:select</code> with its
 properties, which you can pass to another widget:</p>
 <pre><code>&lt;pg-widget name="station-map" region="north"&gt;&lt;/pg-widget&gt;
 &lt;pg-widget name="station-card"&gt;&lt;/pg-widget&gt;
@@ -178,7 +193,7 @@ imports its module from the widget host).</p>
 <h2>Showing customers their own data (tenants)</h2>
 <p>When the people using your app are customers (tenants), use a <b>tenant embed</b>. Every call then needs a tenant
 token, and every render, name search and map tile is scoped to that tenant's grants, which the data team keeps in
-the playground (what a grant means, a region or a product line, is theirs to define). An id outside the tenant's
+Vetinari (what a grant means, a region or a product line, is theirs to define). An id outside the tenant's
 grants answers "not found", like one that doesn't exist. Ask the data team for the tenant ids your users map to;
 <code>GET /api/v1/tenants</code> (with the key and secret below) lists the active ones your embed may use.</p>
 <pre><code>task ctl -- add-embed my-app --origin https://app.example --all-widgets --tenant --secret-to my-ns/my-app-widgets</code></pre>

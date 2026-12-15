@@ -1,6 +1,6 @@
 {
   "realm": "playground",
-  "displayName": "Data Playground (demo)",
+  "displayName": "Vetinari (demo)",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

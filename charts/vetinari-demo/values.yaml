@@ -14,11 +14,17 @@ demo:
   martin:
     enabled: true
     image: ghcr.io/maplibre/martin:1.16.1
+  # The demo M360 page at demo.<domain> (files/site): an M360 screen embedding Vetinari widgets for the demo
+  # tenants, with a small backend that holds the tenant embed's secret. Pinned as in platform/versions.yaml.
+  site:
+    enabled: true
+    nginxImage: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+    pythonImage: python:3.13.16-slim-trixie
   # The fake data (files/seed/demo_seed.py). The seed job makes it once; change
   # version (or any number here) to make it again. Same seed, same data; the
   # movement window ends yesterday.
   seed:
-    version: "2"   # 2: movement_density for Martin's heatmap
+    version: "3"   # 2: movement_density for Martin's heatmap; 3: made-up wards
     seed: 2026
     locations: 500
     devices: 5000

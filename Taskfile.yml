@@ -142,7 +142,7 @@ tasks:
   hosts:
     desc: Print (or with INSTALL=1, append) /etc/hosts lines for *.playground.localhost
     vars:
-      HOSTS: home auth hub sql dagster mlflow apps widgets git files s3 bao gateway
+      HOSTS: home auth hub sql dagster mlflow apps widgets git files s3 bao gateway demo
     cmds:
       - |
         lines=""

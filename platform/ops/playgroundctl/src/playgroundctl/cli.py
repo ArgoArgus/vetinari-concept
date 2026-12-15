@@ -1,4 +1,4 @@
-"""playgroundctl: onboard, offboard and inspect Data Playground users.
+"""playgroundctl: onboard, offboard and inspect Vetinari users (the code's names are still playground's).
 
     playgroundctl onboard <user>    idempotent
     playgroundctl offboard <user>   removes everything onboard created
@@ -31,6 +31,8 @@ STATIC_ROTATION = "2160h"  # 90 days
 SHARED_BUCKETS = ("team", "curated", "mlflow-artifacts")
 
 # Names that would collide with platform roles, schemas or KV paths.
+ORG_TITLE = "Vetinari"   # the Gitea organisation playground/ as people see it
+
 RESERVED = {
     "admin", "apps", "apps_reader", "curated", "dagster", "demo", "mlflow", "openbao_admin",
     "pipelines", "postgres", "public", "sandbox_owner", "services", "streaming_replica",
@@ -241,9 +243,11 @@ def cmd_bootstrap_git(_: argparse.Namespace) -> None:
         f"{ensure_token('playground/services/git-sync', BOT, 'read:repository')}")
 
     if b.gitea_api("GET", f"/orgs/{ORG}", password=pw, ok=(200, 404))[0] == 404:
-        b.gitea_api("POST", "/orgs", {"username": ORG, "full_name": "Data Playground", "visibility": "private"},
+        b.gitea_api("POST", "/orgs", {"username": ORG, "full_name": ORG_TITLE, "visibility": "private"},
                     password=pw)
         say(f"gitea org {ORG}: created")
+    else:   # the name people see, kept current on an existing org
+        b.gitea_api("PATCH", f"/orgs/{ORG}", {"full_name": ORG_TITLE}, password=pw)
     _, teams = b.gitea_api("GET", f"/orgs/{ORG}/teams", password=pw)
     for name, desc in ((TEAM, "Everyone onboarded: changes through pull requests"),
                        ("automation", "The platform's bot")):

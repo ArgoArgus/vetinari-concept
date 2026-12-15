@@ -32,7 +32,8 @@ def test_the_reader_login_is_read_only():
     assert privileges == {"CONNECT", "USAGE", "SELECT"}
     # ... and Martin's two functions, which only read and filter in the database
     assert "GRANT EXECUTE ON FUNCTION public.demo_locations" in sql and "TO demo_reader;" in sql
-    assert "auto_publish" not in sql and sql.count("RETURNS bytea") == 2
+    assert "auto_publish" not in sql and sql.count("RETURNS bytea") == 3
+    assert "w.region = r" in sql and "'fid'" in sql
     assert "l.region = r" in sql and "l.location_type = t" in sql and "m.region = r" in sql
     assert "CREATE EXTENSION IF NOT EXISTS postgis" in sql
 

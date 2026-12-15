@@ -403,7 +403,7 @@ def step8_gallery() -> None:
     R.section("8. The gallery, signed in")
     s = web.session()
     page = web.open_protected(s, "widgets", OTHER, PASSWORD)
-    R.true(f"{OTHER} gets the gallery", page.status_code == 200 and "Widgets you can drop into any web app" in page.text)
+    R.true(f"{OTHER} gets the gallery", page.status_code == 200 and "Live views of the team's data" in page.text)
     w = s.get(web.url("widgets", f"/w/{CARD}"), timeout=30)
     R.true("a widget's page", w.status_code == 200 and f'data-widget="{CARD}"' in w.text)
     docs = s.get(web.url("widgets", "/docs"), timeout=30)

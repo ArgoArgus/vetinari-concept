@@ -38,11 +38,7 @@ function withRef(url) {
 
 // --- header: theme and branch menu ---------------------------------------------------
 
-document.getElementById("theme")?.addEventListener("click", () => {
-  const dark = document.documentElement.classList.toggle("dark");
-  document.documentElement.classList.toggle("light", !dark);   // widgets on theme="auto" follow an explicit light
-  try { localStorage.setItem("pg-gallery-theme", dark ? "dark" : "light"); } catch (e) { /* private mode */ }
-});
+// The theme switch is the brand kit's (/static/brand/vetinari.js), the same on every Vetinari page.
 
 (async () => {
   const sel = document.getElementById("ref");
@@ -136,8 +132,9 @@ async function index() {
     return h("section", {class: "category", "data-category": c},
       h("div", {class: "category-head"},
         h("h2", {text: c || "Uncategorised"}),
-        h("p", {class: "muted", text: c ? (data.categories || {})[c] || "Not one of the curated categories." :
-          "Widgets that don't say what they are about yet (@widget(category=...))."}),
+        ...((c ? (data.categories || {})[c] : "Widgets that don't say what they are about yet (@widget(category=...)).")
+          ? [h("p", {class: "muted", text: c ? data.categories[c] : "Widgets that don't say what they are about yet (@widget(category=...))."})]
+          : []),
         h("span", {class: "count", text: `${ws.length}`})),
       h("div", {class: "cards"}, ...ws.map((w) => card(w, data))));
   });

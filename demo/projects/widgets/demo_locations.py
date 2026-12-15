@@ -42,6 +42,16 @@ def layers(**asked) -> list[dict]:
     return [{k: v for k, v in zip(asked, combo) if v} for combo in product(*choices)]
 
 
+REGION_COLOURS = {"north": "#1EAFFB", "south": "#03DAC5", "east": "#FF8007", "west": "#A4E83A", "central": "#FF3902"}
+
+
+def ward_layers(region=None) -> list[Tiles]:
+    """The made-up wards, one layer per granted region: outlines tinted by region; click one to select it."""
+    return [Tiles(TILES, "demo_wards", kind="fill", filters=f, color="region", colors=REGION_COLOURS, opacity=0.16,
+                  label="name", popup=["region"], emit={"ward_id": "ward_id"})
+            for f in layers(region=region)]
+
+
 def location_layers(location_type=None, region=None, **style) -> list[Tiles]:
     return [Tiles(TILES, "demo_locations", filters=f, color="location_type", colors=TYPE_COLOURS, label="name",
                   popup=["location_type", "region"], emit={"location_id": "location_id"}, **style)
@@ -87,15 +97,89 @@ def visits_7d() -> "dict[str, float]":
 
 
 @widget(title="Demo locations map", category=CATEGORY, kind="picker", tags=["demo", "map"], tenant=True,
-        emits=["location_id"], columns=1, params={
+        emits=["location_id", "ward_id", "area"], columns=1, params={
             "location_type": Param(str, label="Type", required=False, choices=TYPES),
             "region": Param(str, label="Region", required=False, choices=REGIONS)})
 def demo_location_map(location_type=None, region=None):
-    """The demo locations in Centurion, coloured by type, as vector tiles from Martin; click one to pick it."""
+    """The demo locations in Centurion, coloured by type, over made-up wards, as vector tiles from Martin. Click a
+    location to pick it, click a ward to select it, or draw an area (the pencil) to select what's inside."""
     overlays = location_layers(location_type, region)
     if not overlays:
         return Empty("No demo locations to show.")
-    return Map(overlays=overlays, center=CENTURION, zoom=11.5, height=420, span="full")
+    return Map(overlays=[*ward_layers(region), *overlays], center=CENTURION, zoom=11.5, height=420, draw="area",
+               span="full")
+
+
+def pick_ward(q: str, limit: int):
+    """Made-up wards whose name matches (a tenant's list is kept to its scope)."""
+    return query("demo", """select ward_id as value, name || ' · ' || region as label from wards
+                            where name ilike %(q)s order by fid limit %(n)s""", q=f"%{q}%", n=limit)
+
+
+def area_wkt(area: str) -> str:
+    """A drawn area ("lon lat,lon lat,...", as the map emits it) as a closed WKT polygon; ValueError if it isn't."""
+    pts = [tuple(float(v) for v in p.split()) for p in area.split(",") if p.strip()]
+    if len(pts) < 3 or any(len(p) != 2 or not (-180 <= p[0] <= 180 and -90 <= p[1] <= 90) for p in pts):
+        raise ValueError("an area is at least three 'lon lat' points")
+    if pts[0] != pts[-1]:
+        pts.append(pts[0])
+    return "POLYGON((" + ", ".join(f"{lon} {lat}" for lon, lat in pts) + "))"
+
+
+@widget(title="Demo selection", category=CATEGORY, kind="summary", tags=["demo", "map", "selection"], tenant=True,
+        emits=["location_id"], columns=1, params={
+            "ward_id": Param(str, label="Ward", required=False, lookup=pick_ward, scope="demo_ward",
+                             help="A made-up ward (W01 to W24)"),
+            "area": Param(str, label="Area", required=False, max_length=4000,
+                          help="An area drawn on the map: lon lat,lon lat,..."),
+        })
+def demo_area_summary(ward_id=None, area=None):
+    """What is in a selection on the map, a ward or a drawn area, within your locations: how many of each type,
+    their visits and sophistication, and the busiest ones (click one to pick it)."""
+    w, p = within()
+    if ward_id:
+        title = query("demo", "select name || ' · ' || region as t, round((ST_Area(geom::geography) / 1e6)::numeric, 1)"
+                              " as km2 from wards where ward_id = %(w)s", w=ward_id)
+        if title.empty:
+            return Empty("No such ward.")
+        where, p = "ST_Contains((select geom from wards where ward_id = %(sel)s), l.geom)", {**p, "sel": ward_id}
+        heading = f"**{title.t.iat[0]}** · {title.km2.iat[0]} km² (a made-up ward)"
+    elif area:
+        try:
+            wkt = area_wkt(area)
+        except ValueError:
+            return Empty("That drawn area can't be read; draw it again.")
+        where, p = "ST_Contains(ST_GeomFromText(%(sel)s, 4326), l.geom)", {**p, "sel": wkt}
+        km2 = query("demo", "select round((ST_Area(ST_GeomFromText(%(a)s, 4326)::geography) / 1e6)::numeric, 1) as k",
+                    a=wkt).k.iat[0]
+        heading = f"**The area you drew** · {km2} km²"
+    else:
+        return Empty("Select a ward or draw an area on the map.")
+    locs = query("demo", f"""select l.location_id::text as location_id, l.name, l.location_type
+                             from locations l where {where}{w}""", **p)
+    if locs.empty:
+        return [Text(heading), Empty("None of your locations is in it.")]
+    ids = list(locs.location_id)
+    m = query("curated", """
+        select location_id::text as location_id,
+               sum(value) filter (where metric = 'visits' and period = 'day' and period_start >
+                   (select max(period_start) from demo.location_measurement where period = 'day') - 7) as visits,
+               avg(value) filter (where metric = 'sophistication_index' and period = 'month' and period_start =
+                   (select max(period_start) from demo.location_measurement where period = 'month')) as sophistication
+        from demo.location_measurement where location_id::text = any(%(ids)s) group by 1""", ids=ids)
+    df = locs.merge(m, on="location_id", how="left").fillna({"visits": 0})
+    by_type = df.groupby("location_type", as_index=False).agg(locations=("location_id", "size"))
+    top = df.sort_values("visits", ascending=False).head(8)
+    return [
+        Text(heading),
+        Kpi({"n": len(df), "visits": df.visits.sum(), "soph": df.sophistication.mean()}, value=["n", "visits", "soph"],
+            label=["Locations", "Visits (7 days)", "Sophistication"], caption=[None, None, "average, of 10"],
+            format=["int", "int", "decimal:1"]),
+        Chart(by_type, kind="bar", x="location_type", y="locations", title="Locations by type", height=180),
+        Table(top[["name", "location_type", "visits", "location_id"]],
+              columns={"name": "Busiest", "location_type": "Type", "visits": "Visits"}, format={"visits": "int"},
+              emit={"location_id": "location_id"}, title="Busiest, last 7 days", page_size=8),
+    ]
 
 
 @widget(title="Demo movement heatmap", category=CATEGORY, kind="summary", tags=["demo", "movement", "map"],
@@ -139,12 +223,12 @@ def demo_location_card(location_id):
     details.columns = ["field", "value"]
     details["field"] = details.field.str.replace("_", " ").str.capitalize()
     return [
-        Text(f"## {r['name']}\n{r['location_type'].capitalize()} in the {r['region']} of Centurion "
-             "(made-up demo data)", span="full"),
+        Text(f"**{r['name']}** · {r['location_type']} in the {r['region']} of Centurion (made-up demo data)",
+             span="full"),
         Carousel(pics, src="url", caption="caption", height=260, fit="contain", span=1) if not pics.empty
         else Empty("No pictures."),
-        Kpi(figures, value=list(figures), label=["Visits, last 7 days", "Sophistication (0-10)", "Size (0-10)"],
-            format=["0,0", "0.0", "0.0"], span=1),
+        Kpi(figures, value=list(figures), label=["Visits (7 days)", "Sophistication", "Size"],
+            caption=[None, "of 10", "of 10"], format=["int", "decimal:1", "decimal:1"], span=1),
         Table(details, columns={"field": "Survey", "value": ""}, span="full", page_size=12),
     ]
 
@@ -200,7 +284,8 @@ def demo_region_summary():
     return [
         Kpi({"locations": len(locs), "visits": r.this_week, "change": change, "sophistication": r.sophistication},
             value=["locations", "visits", "change", "sophistication"],
-            label=["Locations", "Visits, last 7 days", "Against the 7 before", "Average sophistication"],
-            format=["0,0", "0,0", "+0.0%", "0.0"], span="full"),
+            label=["Locations", "Visits (7 days)", "Week on week", "Sophistication"],
+            caption=[None, None, None, "average, of 10"], format=["int", "int", "percent:1", "decimal:1"],
+            span="full"),
         Chart(by_type, kind="bar", x="location_type", y="visits", title="Visits by type, last 30 days", span="full"),
     ]

@@ -68,7 +68,7 @@ def check_home() -> None:
     import re
     for user, admin in ((USER, True), (OTHER, False)):
         html = web.open_protected(web.session(), "home", user, PASSWORD).text
-        shown = re.search(r"Signed in as <b>([^<]*)</b>", html)
+        shown = re.search(r"Signed in as <span class=\"vt-user\">([^<]*)</span>", html)
         R.expect(f"as {user}: greets them by name", user, shown and shown.group(1))
         hidden = re.search(r'<section class="admin"\s*(hidden)?\s*>', html)
         R.expect(f"as {user}: admin links {'shown' if admin else 'hidden'}", admin,

@@ -261,19 +261,29 @@ async function pointOf(o, id, ctx) {
   }
 }
 
+// "location_type" -> "Location type": popup fields read as labels, not column names.
+const labelOf = (k) => { const s = String(k).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+
 function popupContent(f) {
   const div = document.createElement("div");
   if (f.properties.label !== null && f.properties.label !== undefined) {
-    const t = document.createElement("strong");
+    const t = document.createElement("div");
+    t.className = "pop-title";
     t.textContent = String(f.properties.label);
     div.append(t);
   }
   let popup = f.properties.popup;
   if (typeof popup === "string") { try { popup = JSON.parse(popup); } catch (e) { popup = []; } }
-  for (const [k, v] of popup || []) {
-    const row = document.createElement("div");
-    row.textContent = `${k}: ${v ?? "—"}`;
-    div.append(row);
+  if (popup && popup.length) {
+    const dl = document.createElement("dl");
+    for (const [k, v] of popup) {
+      const dt = document.createElement("dt");
+      dt.textContent = labelOf(k);
+      const dd = document.createElement("dd");
+      dd.textContent = v ?? "—";
+      dl.append(dt, dd);
+    }
+    div.append(dl);
   }
   return div;
 }
@@ -295,15 +305,20 @@ export async function mount(box, b, ctx) {
       if (url.includes("/gallery-api/v1/tiles/")) return {url, credentials: "include"};
       const headers = ctx.auth && ctx.auth(url); return headers ? {url, headers} : undefined;
     },
-    cooperativeGestures: true, maxZoom: 18,
+    // A map in a scrolling page needs Ctrl to zoom with the wheel; one filling its element (fill) is the page.
+    cooperativeGestures: !ctx.host.hasAttribute("fill"), maxZoom: 18,
     ...(b.bounds ? {bounds: b.bounds, fitBoundsOptions: {padding: 16}}
       : {center: b.center || [24, -29], zoom: b.center ? (b.zoom ?? 6) : 4})});
-  map.addControl(new maplibregl.NavigationControl({showCompass: false}), "top-right");
+  // Where the zoom and full-screen buttons go: map-controls="top-left|top-right|bottom-left|bottom-right" on the
+  // element (a host page with its own panels moves them out of the way); top right by default.
+  const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"];
+  const corner = CORNERS.includes(ctx.host.getAttribute("map-controls")) ? ctx.host.getAttribute("map-controls") : "top-right";
+  map.addControl(new maplibregl.NavigationControl({showCompass: false}), corner);
   if (b.fullscreen !== false) {
     // The map alone on the whole screen; Esc (or the button) returns. Full screen, the wheel zooms without Ctrl:
     // there is no page around the map to scroll.
     const full = new maplibregl.FullscreenControl({container: box});
-    map.addControl(full, "top-right");
+    map.addControl(full, corner);
     full.on("fullscreenstart", () => map.cooperativeGestures.disable());
     full.on("fullscreenend", () => map.cooperativeGestures.enable());
   }
@@ -330,7 +345,7 @@ export async function mount(box, b, ctx) {
     const note = document.createElement("div");
     note.textContent = "Some map layers couldn't load: their tile server isn't reachable right now.";
     Object.assign(note.style, {position: "absolute", left: "8px", bottom: "8px", zIndex: 2, padding: "4px 8px",
-      font: "12px system-ui, sans-serif", borderRadius: "6px", background: "rgba(0,0,0,.65)", color: "#fff"});
+      font: "12px var(--_font, system-ui, sans-serif)", borderRadius: "6px", background: "rgba(0,0,0,.65)", color: "#fff"});
     box.append(note);
   });
   if (hexOverlays.length) {

@@ -111,7 +111,7 @@ def test_the_demo_tenants_have_different_scopes_and_only_demo_ids():
     assert "owner_contact" in summit["column"] and "column" not in harbor
     assert set(summit["dataset"]) == {"visits_export"}
     widgets = {"demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary",
-               "demo-movement-heatmap"}
+               "demo-movement-heatmap", "demo-area-summary"}
     assert set(harbor["widget"]) < widgets and "widget" not in summit     # no widget grants: every tenant-safe one
 
 

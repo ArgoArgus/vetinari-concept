@@ -77,7 +77,7 @@ def register_tiles(timeout: int = 600) -> None:
 # The demo's embeds (fixed DEMO-ONLY keys, so a demo page's snippet keeps working): one for the team, unscoped;
 # one for the demo tenants (a tenant token per call), its server secret in the Secret demo-tenants-embed.
 TENANT_WIDGETS = ["demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary",
-                  "demo-movement-heatmap"]
+                  "demo-movement-heatmap", "demo-area-summary"]
 EMBEDS = {
     "demo-internal": {"key": "pgw_DemoInternal000000000000", "widgets": TENANT_WIDGETS + ["demo-locations-admin"],
                       "tenant": False},
@@ -219,12 +219,30 @@ END $f$;
 COMMENT ON FUNCTION public.demo_movement(integer, integer, integer, json) IS
   '{"description": "DEMO: movement density, pings per ~100 m cell over the last days (region and days filter it)", "vector_layers": [{"id": "demo_movement", "fields": {"pings": "Number", "devices": "Number"}}]}';
 
+CREATE OR REPLACE FUNCTION public.demo_wards(z integer, x integer, y integer, query_params json)
+RETURNS bytea LANGUAGE plpgsql STABLE PARALLEL SAFE AS $f$
+DECLARE r text := nullif(query_params->>'region', ''); mvt bytea;
+BEGIN
+  SELECT ST_AsMVT(q, 'demo_wards', 4096, 'geom', 'fid') INTO mvt FROM (
+    SELECT ST_AsMVTGeom(ST_Transform(w.geom, 3857), ST_TileEnvelope(z, x, y), 4096, 64, true) AS geom,
+           w.fid, w.ward_id, w.name, w.region
+    FROM public.wards w
+    WHERE w.geom && ST_Transform(ST_TileEnvelope(z, x, y, margin => 64.0 / 4096), 4326)
+      AND (r IS NULL OR w.region = r)) q;
+  RETURN mvt;
+END $f$;
+COMMENT ON FUNCTION public.demo_wards(integer, integer, integer, json) IS
+  '{"description": "DEMO: made-up wards over Centurion (region filters them)", "vector_layers": [{"id": "demo_wards", "fields": {"ward_id": "String", "name": "String", "region": "String"}}]}';
+
 ALTER FUNCTION public.demo_locations(integer, integer, integer, json) OWNER TO demo_owner;
+ALTER FUNCTION public.demo_wards(integer, integer, integer, json) OWNER TO demo_owner;
 ALTER FUNCTION public.demo_movement(integer, integer, integer, json) OWNER TO demo_owner;
 REVOKE ALL ON FUNCTION public.demo_locations(integer, integer, integer, json),
-                       public.demo_movement(integer, integer, integer, json) FROM PUBLIC;
+                       public.demo_movement(integer, integer, integer, json),
+                       public.demo_wards(integer, integer, integer, json) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.demo_locations(integer, integer, integer, json),
-                          public.demo_movement(integer, integer, integer, json) TO demo_reader;
+                          public.demo_movement(integer, integer, integer, json),
+                          public.demo_wards(integer, integer, integer, json) TO demo_reader;
 """
 
 

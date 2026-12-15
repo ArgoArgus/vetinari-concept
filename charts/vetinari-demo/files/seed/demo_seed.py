@@ -218,6 +218,38 @@ def movement_day(seed: int, locs: pd.DataFrame, devices: pd.DataFrame, day: dt.d
     return out.sort_values(["device_id", "ts"], ignore_index=True)
 
 
+# --- wards: made-up boundaries over Centurion (not the City of Tshwane's real wards) ---------
+
+def make_ward_seeds(seed: int, n: int = 24) -> pd.DataFrame:
+    """A seed point per ward on a jittered grid over the box (PostGIS cuts the Voronoi cells around them), named
+    Ward 1..n from north-west to south-east, each with the compass region of its point."""
+    rng = np.random.default_rng([seed, 7])
+    cols = 6
+    rows = -(-n // cols)
+    dlat = (BBOX["north"] - BBOX["south"]) / rows
+    dlon = (BBOX["east"] - BBOX["west"]) / cols
+    pts = [(BBOX["north"] - (r + 0.5 + rng.uniform(-0.3, 0.3)) * dlat, BBOX["west"] + (c + 0.5 + rng.uniform(-0.3, 0.3)) * dlon)
+           for r in range(rows) for c in range(cols)][:n]
+    lat = np.round([p[0] for p in pts], 6)
+    lon = np.round([p[1] for p in pts], 6)
+    return pd.DataFrame({"fid": range(1, n + 1), "ward_id": [f"W{i:02d}" for i in range(1, n + 1)],
+                         "name": [f"Ward {i}" for i in range(1, n + 1)], "region": region_of(lat, lon),
+                         "lat": lat, "lon": lon})
+
+
+WARDS_SQL = f"""
+CREATE TABLE wards AS
+WITH env AS (SELECT ST_MakeEnvelope({BBOX['west']}, {BBOX['south']}, {BBOX['east']}, {BBOX['north']}, 4326) AS g),
+cells AS (SELECT (ST_Dump(ST_VoronoiPolygons(ST_Collect(geom), 0, (SELECT g FROM env)))).geom AS g FROM ward_seeds)
+SELECT s.fid, s.ward_id, s.name, s.region,
+       ST_Multi(ST_Intersection(c.g, (SELECT g FROM env)))::geometry(MultiPolygon, 4326) AS geom
+FROM cells c JOIN ward_seeds s ON ST_Contains(c.g, s.geom);
+ALTER TABLE wards ADD PRIMARY KEY (ward_id);
+CREATE INDEX wards_geom ON wards USING gist (geom);
+COMMENT ON TABLE wards IS 'DEMO: made-up wards over Centurion (Voronoi cells; not the City of Tshwane''s real wards)';
+"""
+
+
 # --- pictures: placeholders, one or two per location ----------------------------------------
 
 TYPE_COLOUR = {"shop": "#2f7d5b", "kiosk": "#d97706", "depot": "#475569", "station": "#b91c1c"}
@@ -293,8 +325,8 @@ def make_images(seed: int, locs: pd.DataFrame, base_url: str, per_location: int 
 # --- writing it (the seed job) ---------------------------------------------------------------
 
 SCHEMA_SQL = """
-DROP TABLE IF EXISTS movement_density, location_images, location_measurement, location_features, locations,
-  demo_meta CASCADE;
+DROP TABLE IF EXISTS wards, ward_seeds, movement_density, location_images, location_measurement, location_features,
+  locations, demo_meta CASCADE;
 CREATE TABLE locations (
   location_id uuid PRIMARY KEY, name text NOT NULL, location_type text NOT NULL, region text NOT NULL,
   lat double precision NOT NULL, lon double precision NOT NULL,
@@ -318,6 +350,9 @@ CREATE TABLE movement_density (
 CREATE INDEX movement_density_geom ON movement_density USING gist (geom);
 CREATE INDEX movement_density_day ON movement_density (day);
 COMMENT ON TABLE movement_density IS 'DEMO: pings and devices per ~100 m cell per day (Martin: demo_movement)';
+CREATE TABLE ward_seeds (
+  fid int, ward_id text PRIMARY KEY, name text, region text, lat double precision, lon double precision,
+  geom geometry(Point, 4326) GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(lon, lat), 4326)) STORED);
 CREATE TABLE demo_meta (key text PRIMARY KEY, value text);
 COMMENT ON TABLE location_images IS 'DEMO: placeholder pictures (SVG) in the public-read bucket demo-images';
 COMMENT ON TABLE locations IS 'DEMO: made-up locations in Centurion (docs/demo-plan.md)';
@@ -356,6 +391,7 @@ def settings() -> dict:
             "devices": int(os.environ.get("DEMO_DEVICES", "3000")), "days": int(os.environ.get("DEMO_DAYS", "90")),
             "months": int(os.environ.get("DEMO_MONTHS", "24")),
             "images": int(os.environ.get("DEMO_IMAGES", "2")),
+            "wards": int(os.environ.get("DEMO_WARDS", "24")),
             "image_base": os.environ.get("DEMO_IMAGE_BASE", "")}
 
 
@@ -398,6 +434,11 @@ def main() -> None:
             copy(cur, "location_features", feats)
             copy(cur, "location_measurement", idx)
         print("demo data: tables locations, location_features, location_measurement in demo-db", flush=True)
+        with conn.transaction(), conn.cursor() as cur:
+            copy(cur, "ward_seeds", make_ward_seeds(cfg["seed"], cfg["wards"]))
+            cur.execute(WARDS_SQL)
+        n_wards = conn.execute("SELECT count(*) FROM wards").fetchone()[0]
+        print(f"demo data: {n_wards} made-up wards (Voronoi cells over Centurion)", flush=True)
 
         images_bucket = os.environ["S3_IMAGES_BUCKET"]
         pics, svgs = make_images(cfg["seed"], locs, cfg["image_base"], cfg["images"])

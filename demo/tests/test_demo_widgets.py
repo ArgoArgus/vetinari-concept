@@ -42,7 +42,7 @@ class FakeQuery:
                                  "seven_day_average": [float(i) for i in range(10)]})
         if "this_week" in sql:
             return pd.DataFrame([{"this_week": 110.0, "last_week": 100.0, "sophistication": 5.5}])
-        if "group by 1" in sql and "sum(value)" in sql:
+        if "group by 1" in sql and "sum(value)" in sql and "sophistication" not in sql:
             return pd.DataFrame({"location_id": [LOC], "visits": [42.0]})
         if "lat, l.lon" in sql:
             return pd.DataFrame([{"location_id": LOC, "name": "Protea Store", "location_type": "shop",
@@ -53,13 +53,24 @@ class FakeQuery:
             return pd.DataFrame([{"value": LOC, "label": "Protea Store · shop, north"}])
         if "as id, region, location_type" in sql:
             return pd.DataFrame([{"id": LOC, "region": "north", "location_type": "shop"}])
+        if "ward_id as id, region" in sql:
+            return pd.DataFrame([{"id": params["ids"][0], "region": "north"}])
+        if "as t, round" in sql:
+            return pd.DataFrame([{"t": "Ward 3 · north", "km2": 12.5}])
+        if "as k" in sql:
+            return pd.DataFrame([{"k": 3.2}])
+        if "l.name, l.location_type" in sql and "ST_Contains" in sql:
+            return pd.DataFrame([{"location_id": LOC, "name": "Protea Store", "location_type": "shop"}])
+        if "as sophistication" in sql and "group by 1" in sql:
+            return pd.DataFrame([{"location_id": LOC, "visits": 42.0, "sophistication": 6.0}])
         raise AssertionError(f"unexpected query: {sql[:120]}")
 
 
 DEMO_TILES = {"demo-tiles": {"url": "", "upstream": "http://martin-demo.vetinari.svc:3000", "private": True,
                               "sources": {"demo_locations": {"layers": ["demo_locations"],
                                                              "fields": ["location_id", "location_type", "name", "region"]},
-                                          "demo_movement": {"layers": ["demo_movement"], "fields": ["devices", "pings"]}}}}
+                                          "demo_movement": {"layers": ["demo_movement"], "fields": ["devices", "pings"]},
+                                          "demo_wards": {"layers": ["demo_wards"], "fields": ["name", "region", "ward_id"]}}}}
 
 
 @pytest.fixture
@@ -78,18 +89,20 @@ def fake(found, monkeypatch):
 def test_five_widgets_and_the_scope_kind_load_without_problems(found):
     assert not found.problems, found.problems
     assert set(found.widgets) == {"demo-location-map", "demo-location-card", "demo-visits-trend",
-                                  "demo-region-summary", "demo-locations-admin", "demo-movement-heatmap"}
-    assert set(found.tile_scopes) == {"demo-tiles/demo_locations", "demo-tiles/demo_movement"}
+                                  "demo-region-summary", "demo-locations-admin", "demo-movement-heatmap",
+                                  "demo-area-summary"}
+    assert set(found.tile_scopes) == {"demo-tiles/demo_locations", "demo-tiles/demo_movement", "demo-tiles/demo_wards"}
+    assert {"demo_location", "demo_ward"} <= set(found.scope_kinds)
     assert "demo_location" in found.scope_kinds
     tenant_safe = {n for n, s in found.widgets.items() if s.tenant}
     assert tenant_safe == {"demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary",
-                           "demo-movement-heatmap"}
+                           "demo-movement-heatmap", "demo-area-summary"}
     assert {s.category for s in found.widgets.values()} == {"Demo"}
 
 
 def test_each_widget_renders_its_blocks(found, fake):
     kinds = {name: [b["type"] for b in w.render(spec, {**({"location_id": LOC} if "location_id" in spec.params else {})})["blocks"]]
-             for name, spec in found.widgets.items()}
+             for name, spec in found.widgets.items() if name != "demo-area-summary"}
     assert kinds["demo-location-map"] == ["map"]
     assert kinds["demo-location-card"] == ["text", "carousel", "kpi", "table"]
     assert kinds["demo-visits-trend"] == ["chart"]
@@ -110,18 +123,21 @@ SUMMIT = _scope.Scope(tenant="demo:summit-logistics", version="1",
 
 
 def test_martin_tiles_come_only_through_the_widget_server_one_layer_per_granted_pair(found, fake):
+    locs = lambda o: [x for x in o if x[0] == "demo_locations"]
     team = overlays(found, "demo-location-map")
-    assert len(team) == 1 and team[0][2] == {"w": "demo-location-map"}
+    assert len(locs(team)) == 1 and locs(team)[0][2] == {"w": "demo-location-map"}
     harbor = overlays(found, "demo-location-map", HARBOR)
-    assert sorted((q["region"], q["location_type"]) for _, _, q, _ in harbor) == [
+    assert sorted((q["region"], q["location_type"]) for _, _, q, _ in locs(harbor)) == [
         ("central", "kiosk"), ("central", "shop"), ("north", "kiosk"), ("north", "shop")]
+    assert sorted(q["region"] for s, k, q, _ in harbor if s == "demo_wards") == ["central", "north"]
+    assert all(k == "fill" for s, k, _, _ in harbor if s == "demo_wards")
     summit = overlays(found, "demo-location-map", SUMMIT)
-    assert sorted(q["location_type"] for _, _, q, _ in summit) == ["depot", "station"]
+    assert sorted(q["location_type"] for _, _, q, _ in locs(summit)) == ["depot", "station"]
     assert all("region" not in q for _, _, q, _ in summit)            # every region: no filter needed
     not_harbors = w.render(found.widgets["demo-location-map"], {"location_type": "depot"}, scope=HARBOR)
     assert [b["type"] for b in not_harbors["blocks"]] == ["empty"]       # not Harbor's type: no tiles asked for
     for _, _, _, url in team + harbor + summit:
-        assert "/api/v1/tiles/demo-tiles/demo_locations/" in url and "martin-demo" not in url
+        assert "/api/v1/tiles/demo-tiles/" in url and "martin-demo" not in url
 
 
 def test_the_heatmap_is_movement_in_the_tenant_s_regions(found, fake):
@@ -162,3 +178,28 @@ def test_a_location_outside_the_tenant_s_scope_is_not_found(found, fake, monkeyp
     with pytest.raises(_scope.NotInScope) as e:
         w.render(card, {"location_id": depot}, scope=HARBOR)
     assert e.value.code == "not_found"
+
+
+
+def module(found, name):
+    return sys.modules[[m for m in sys.modules if m.startswith("demo_t_") and m.endswith(name)][0]]
+
+
+def test_a_drawn_area_becomes_a_closed_polygon_or_is_refused(found):
+    wkt = module(found, "demo_locations").area_wkt
+    assert wkt("28.1 -25.8,28.2 -25.8,28.2 -25.9") == "POLYGON((28.1 -25.8, 28.2 -25.8, 28.2 -25.9, 28.1 -25.8))"
+    for bad in ("28.1 -25.8,28.2 -25.8", "x y,1 2,3 4", "28.1 -25.8 1,28.2 -25.8,28.2 -25.9", "500 1,1 1,2 2"):
+        with pytest.raises(ValueError):
+            wkt(bad)
+
+
+def test_the_selection_summarises_a_ward_or_a_drawn_area(found, fake):
+    spec = found.widgets["demo-area-summary"]
+    assert [b["type"] for b in w.render(spec, {})["blocks"]] == ["empty"]
+    ward = w.render(spec, {"ward_id": "W03"})["blocks"]
+    assert [b["type"] for b in ward] == ["text", "kpi", "chart", "table"] and "Ward 3" in ward[0]["markdown"]
+    drawn = w.render(spec, {"area": "28.1 -25.8,28.2 -25.8,28.2 -25.9"})["blocks"]
+    assert "you drew" in drawn[0]["markdown"] and drawn[1]["items"][0]["value"] == 1
+    assert [b["type"] for b in w.render(spec, {"area": "nonsense"})["blocks"]] == ["empty"]
+    harbor = w.render(spec, {"ward_id": "W03"}, scope=HARBOR)["blocks"]      # a north ward: Harbor's
+    assert harbor[1]["items"][0]["value"] == 1

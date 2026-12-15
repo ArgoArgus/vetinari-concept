@@ -54,7 +54,7 @@ spec:
             - {name: SFTPGO_HTTPD__BINDINGS__0__OIDC__CLIENT_SECRET_FILE, value: /etc/sftpgo-oidc/client_secret}
             - {name: SFTPGO_HTTPD__BINDINGS__0__OIDC__REDIRECT_BASE_URL, value: "https://files.{{ $d }}"}
             - {name: SFTPGO_HTTPD__BINDINGS__0__OIDC__USERNAME_FIELD, value: preferred_username}
-            - {name: SFTPGO_HTTPD__BINDINGS__0__BRANDING__WEB_CLIENT__NAME, value: "Playground files"}
+            - {name: SFTPGO_HTTPD__BINDINGS__0__BRANDING__WEB_CLIENT__NAME, value: "Vetinari files"}
             - {name: SFTPGO_HTTPD__BINDINGS__0__BRANDING__WEB_CLIENT__SHORT_NAME, value: "Files"}
             # Keycloak's discovery document is served over HTTPS with the demo CA.
             - {name: SSL_CERT_FILE, value: /etc/playground-ca/ca-bundle.crt}

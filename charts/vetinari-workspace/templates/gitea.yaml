@@ -51,6 +51,7 @@ spec:
         - name: gitea
           image: gitea/gitea:28.2.0-rootless
           env:
+            - {name: GITEA__DEFAULT__APP_NAME, value: "Vetinari code"}
             - {name: GITEA__database__DB_TYPE, value: sqlite3}
             - {name: GITEA__database__PATH, value: /var/lib/gitea/data/gitea.db}
             - {name: GITEA__server__DOMAIN, value: git.{{ $d }}}

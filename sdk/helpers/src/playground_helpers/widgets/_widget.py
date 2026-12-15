@@ -46,7 +46,7 @@ RESERVED_PARAMS = {"name", "theme", "key", "embed_key", "api", "ref", "params", 
 # the two): a parameter with one of these attribute names could never be set from a host page.
 HOST_ATTRIBUTES = {"name", "theme", "embed-key", "api", "ref", "params", "loading", "header", "follow",
                    "class", "style", "id", "slot", "hidden", "title", "lang", "dir", "tabindex", "part", "is",
-                   "classname", "htmlfor", "key", "frameless", "empty", "errors"}
+                   "classname", "htmlfor", "key", "frameless", "fill", "map-controls", "empty", "errors"}
 
 
 def _not_settable(name: str) -> bool:

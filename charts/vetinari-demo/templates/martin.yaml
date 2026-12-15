@@ -14,27 +14,8 @@ metadata:
   labels:
     {{- include "vetinari.labels" . | nindent 4 }}
 data:
-  config.yaml: |
-    listen_addresses: 0.0.0.0:3000
-    cache_size_mb: 64
-    postgres:
-      connection_string: ${DATABASE_URL}
-      pool_size: 4
-      # Only the two function sources, not every table: they keep to their filters.
-      auto_publish: false
-      functions:
-        demo_locations:
-          schema: public
-          function: demo_locations
-          minzoom: 0
-          maxzoom: 22
-          bounds: [28.08, -25.95, 28.26, -25.78]
-        demo_movement:
-          schema: public
-          function: demo_movement
-          minzoom: 0
-          maxzoom: 22
-          bounds: [28.08, -25.95, 28.26, -25.78]
+  config.yaml: |-
+{{ .Files.Get "files/martin/config.yaml" | indent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -51,7 +32,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: martin-demo, app.kubernetes.io/part-of: vetinari}
       annotations:
-        checksum/config: {{ .Values.demo.martin | toJson | sha256sum | trunc 16 }}
+        checksum/config: {{ print (.Values.demo.martin | toJson) (.Files.Get "files/martin/config.yaml") | sha256sum | trunc 16 }}
     spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, seccompProfile: {type: RuntimeDefault}}

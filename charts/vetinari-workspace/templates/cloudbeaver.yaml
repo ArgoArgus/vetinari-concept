@@ -45,7 +45,7 @@ spec:
           env:
             # Skips the first-run wizard. A local admin for break-glass use;
             # people sign in through Keycloak (playground-admins are admins).
-            - {name: CB_SERVER_NAME, value: Data Playground SQL}
+            - {name: CB_SERVER_NAME, value: Vetinari SQL}
             - {name: CB_SERVER_URL, value: "https://sql.{{ $d }}"}
             - {name: CB_ADMIN_NAME, value: cbadmin}
             - name: CB_ADMIN_PASSWORD

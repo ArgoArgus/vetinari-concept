@@ -1,5 +1,5 @@
 /*
- * <pg-widget>: Data Playground widgets in any web page.
+ * <pg-widget>: Vetinari widgets in any web page.
  *
  *   <script type="module" src="https://widgets.<domain>/embed.js?key=pgw_..."></script>
  *   <pg-widget name="station-card" station-id="42" theme="auto"></pg-widget>
@@ -9,7 +9,8 @@
  * all at once: params='{"station_id": "42"}'.
  *
  * Reserved: name, theme (auto | light | dark | class), embed-key, api, ref,
- * params, loading (lazy), header (none), follow, data-layout. A widget with the
+ * params, loading (lazy), header (none), follow, fill (take the element's height), map-controls
+ * (top-left|top-right|bottom-left|bottom-right), data-layout. A widget with the
  * `hidden` attribute doesn't fetch until it is shown.
  *   theme="auto"   dark when <html> has class "dark" or data-theme="dark",
  *                  light for "light", else the OS setting
@@ -146,7 +147,7 @@ function tokenError(e) {
 const RESERVED = new Set(["name", "theme", "embed-key", "api", "ref", "params", "loading", "header", "follow",
   "class", "style", "id", "slot", "hidden", "title", "lang", "dir", "tabindex", "part", "is",
   // what frameworks put on custom elements (React 18 writes className as "classname")
-  "classname", "htmlfor", "key", "frameless", "empty", "errors"]);
+  "classname", "htmlfor", "key", "frameless", "fill", "map-controls", "empty", "errors"]);
 // (playground_helpers.widgets._widget.HOST_ATTRIBUTES mirrors this list: a test compares them.)
 
 const CSS = `
@@ -183,6 +184,14 @@ const CSS = `
 .frame { background: var(--_surface); border: 1px solid var(--_line); border-radius: var(--_radius);
   padding: calc(var(--_gap) + 2px); }
 :host([frameless]) .frame { background: transparent; border: 0; padding: 0; }
+/* fill: the widget takes its element's height (the host sizes it, e.g. a full-screen map); a map block stretches. */
+:host([fill]) { display: block; height: 100%; }
+:host([fill]) .pg, :host([fill]) .frame { height: 100%; }
+:host([fill]) .frame { display: flex; flex-direction: column; box-sizing: border-box; }
+:host([fill]) .grid { flex: 1 1 auto; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
+:host([fill]) .block-map { display: flex; flex-direction: column; min-height: 0; }
+:host([fill]) .block-map .map { flex: 1 1 auto; height: auto !important; min-height: 200px; }
+:host([fill][frameless]) .block-map { padding: 0; border: 0; border-radius: 0; background: transparent; }
 .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 var(--_gap); }
 .head h2 { font-size: 15px; font-weight: 700; margin: 0; color: var(--_ink); letter-spacing: -0.01em; }
 .head .meta { font-size: 11px; color: var(--_muted); white-space: nowrap; }
@@ -242,7 +251,22 @@ button:disabled { opacity: .4; cursor: default; }
 .notice .msg { font-size: 13px; } .notice .id { font-size: 11px; color: var(--_muted); margin-top: 2px; }
 .notice pre { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; color: var(--_muted); }
 .warn { font-size: 11px; color: var(--_muted); margin-top: 8px; }
-.maplibregl-popup-content { font: 12px var(--_font); color: #171717; }
+/* Map popups, in the widget's own colours. ".pg" first: MapLibre's stylesheet is adopted after this one, and its
+   white popup would otherwise win (dark text on white in light mode, white on white in dark). */
+.pg .maplibregl-popup-content { font: 12px/1.4 var(--_font); color: var(--_ink); background: var(--_surface);
+  border: 1px solid var(--_line); border-radius: calc(var(--_radius) - 2px); padding: 10px 12px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.28); }
+.pg .maplibregl-popup-content .pop-title { font-size: 13px; font-weight: 700; margin: 0 0 4px; color: var(--_ink); }
+.pg .maplibregl-popup-content dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+.pg .maplibregl-popup-content dt { color: var(--_muted); }
+.pg .maplibregl-popup-content dd { margin: 0; font-weight: 600; }
+.pg .maplibregl-popup-close-button { color: var(--_muted); }
+.pg .maplibregl-popup-anchor-bottom .maplibregl-popup-tip, .pg .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+  .pg .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color: var(--_surface); }
+.pg .maplibregl-popup-anchor-top .maplibregl-popup-tip, .pg .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+  .pg .maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: var(--_surface); }
+.pg .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--_surface); }
+.pg .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--_surface); }
 .carousel .stage { position: relative; overflow: hidden; border-radius: calc(var(--_radius) - 4px); outline: none;
   background: color-mix(in srgb, var(--_ink) 7%, var(--_surface)); touch-action: pan-y; }
 .carousel .stage:focus-visible { box-shadow: 0 0 0 2px var(--_primary); }
@@ -774,7 +798,7 @@ class PgWidget extends HTMLElement {
     if (!drawOwn || this.getAttribute("errors") === "hide") { this.root.replaceChildren(); return; }
     const unavailable = err.code === "source_unavailable";
     const message = unavailable
-      ? `Data source ${err.source ? `"${err.source}"` : ""} isn't connected to the playground right now.`
+      ? `Data source ${err.source ? `"${err.source}"` : ""} isn't available right now.`
       : setup ? `${setup.title}: ${err.message || err.code}` : err.message || "Something went wrong.";
     this.root.replaceChildren(this.frame(el("div", {class: `notice ${unavailable ? "" : "error"}`, role: "status"},
       el("div", {class: "icon", text: unavailable ? "i" : "!"}),

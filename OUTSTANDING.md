@@ -105,6 +105,10 @@ Maintainers:
 - [ ] Each widget block declares its type and hooks, with a test that every
       block has a renderer in `embed.js`.
 - [ ] Tests for the registry and for `embed.js` itself.
+- [ ] Tilt builds `vetinari-ops` once per chart (eight copies, built at different times) behind one
+      shared image map, so a chart re-applying with an old copy can point the others at it: the demo's
+      `demo-publish` failed twice on an ops image older than its script. Build the ops image in one
+      place (one resource, or a content-hash tag), so every chart uses the current one.
 - [ ] Tilt doesn't rebuild the widget server for SDK edits: its image is `FROM
       playground-notebook`, and its live update syncs only the server's own code,
       so a change to `sdk/helpers` reaches the widget server only after
