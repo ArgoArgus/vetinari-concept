@@ -42,6 +42,7 @@ images:
   python-base: python:3.13.16-slim-trixie
   cloudbeaver: dbeaver/cloudbeaver:26.2.3
   sandbox-postgres: ghcr.io/cloudnative-pg/postgresql:18.6-standard-trixie
+  demo-postgres: ghcr.io/cloudnative-pg/postgis:18.6-3.7.0-standard-trixie   # vetinari-demo (PostGIS 3.7.0)
   notebook-base: quay.io/jupyter/scipy-notebook:2026-10-19   # Python 3.13.16, JupyterLab 4.6.4, jupyterhub 6.1.0
   bao-cli: quay.io/openbao/openbao:2.7.1           # bao binary copied into the notebook image
   uv: ghcr.io/astral-sh/uv:0.12.22                 # build-time installer in the notebook image

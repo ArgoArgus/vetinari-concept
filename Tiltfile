@@ -48,6 +48,8 @@ CHECK_LAYER = {'base': '0-stand-ins', 'secrets': '0-stand-ins', 'identity': '1-i
                'apps': '4-apps', 'widgets': '5-widgets'}
 
 config.define_string_list('only')
+# The demo set (docs/demo-plan.md), opt-in: `tilt up -- --demo`, or `task demo` on a running Tilt.
+config.define_bool('demo')
 cfg = config.parse()
 only = cfg.get('only', [])
 for o in only:
@@ -55,6 +57,9 @@ for o in only:
         fail('--only must be among %s, got %s' % (CHARTS, o))
 last = max([CHARTS.index(o) for o in only]) if only else len(CHARTS) - 1
 enabled = CHARTS[:last + 1]
+DEMO = cfg.get('demo', False)
+if DEMO and only:
+    fail('--demo needs every chart (it uses the pipelines, apps and widgets): leave out --only')
 
 def sh(cmd):
     """A command's output, or '' when it fails (e.g. the cluster isn't up yet)."""
@@ -136,6 +141,7 @@ IMAGES = {   # chart: [(image, values key of its full reference)]
     'pipelines': [('vetinari-ops', 'global.images.ops'), ('playground-pipeline-base', 'global.images.pipelineBase')],
     'apps': [('playground-notebook', 'global.images.notebook')],
     'widgets': [('vetinari-ops', 'global.images.ops'), ('playground-widgets', 'global.images.widgets')],
+    'demo': [('vetinari-ops', 'global.images.ops')],
 }
 # Steps from this machine that a chart needs first.
 local_resource('llm-key', cmd='bash deploy/llm-key.sh', labels=['llm'],
@@ -162,10 +168,11 @@ EXTRA = {   # chart: (flags, resource deps)
         []),
     'apps': ([], ['mapbox-token']),
     'widgets': ([], []),
+    'demo': ([], []),
 }
 
 previous = None
-for c in enabled:
+for c in enabled + (['demo'] if DEMO else []):
     flags, deps = EXTRA[c]
     images = IMAGES[c]
     helm_resource(

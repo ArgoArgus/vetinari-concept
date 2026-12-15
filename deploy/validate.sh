@@ -17,7 +17,7 @@ fail() { printf '  FAIL  %s\n' "$1"; fails=$((fails + 1)); }
 run()  { local what=$1; shift; if out=$("$@" 2>&1); then ok "$what"; else fail "$what"; printf '%s\n' "$out" | tail -20 | sed 's/^/        /'; fi; }
 
 printf 'X\n' > "$work/pem"
-CHARTS=(base secrets identity llm workspace pipelines apps widgets)
+CHARTS=(base secrets identity llm workspace pipelines apps widgets demo)
 values() {  # <chart> <domain>
   local c=$1 d=$2
   echo --set global.domain="$d"
@@ -80,7 +80,7 @@ run "dev target" env KUBECONFIG="$work/kubeconfig" VETINARI_TARGET=dev VETINARI_
   VETINARI_DEV_REGISTRY=reg.example:5000 tilt alpha tiltfile-result
 
 echo "== Helmsman"
-run "deploy/helmsman.yaml parses" yq -e '.apps | length == 9' deploy/helmsman.yaml
+run "deploy/helmsman.yaml parses" yq -e '.apps | length == 10' deploy/helmsman.yaml
 for c in "${CHARTS[@]}"; do
   v=$(yq ".apps.\"vetinari-$c\".version" deploy/helmsman.yaml)
   cv=$(yq .version "charts/vetinari-$c/Chart.yaml")

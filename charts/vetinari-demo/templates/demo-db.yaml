@@ -1,0 +1,33 @@
+# The demo's own Postgres server, apart from the sandbox: PostGIS for the
+# demo's locations (and the optional Martin), its data written by the seed
+# job as demo_owner and read through demo_reader (the source `demo`).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: demo-db
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+    vetinari/demo: "true"
+spec:
+  instances: 1
+  imageName: {{ .Values.demo.db.image }}
+  storage: {size: {{ .Values.demo.db.storage }}}
+  bootstrap:
+    initdb:
+      database: demo
+      owner: demo_owner
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS postgis
+  postgresql:
+    parameters:
+      shared_buffers: 64MB
+      max_connections: "50"
+    pg_hba:
+      # As the sandbox: pods (the NetworkPolicies below decide who gets this far).
+      - host all all 10.0.0.0/8 scram-sha-256
+      - host all all 172.16.0.0/12 scram-sha-256
+      - host all all 192.168.0.0/16 scram-sha-256
+      - host all all 127.0.0.1/32 scram-sha-256
+  resources:
+    requests: {cpu: 50m, memory: 192Mi}
+    limits: {memory: 512Mi}

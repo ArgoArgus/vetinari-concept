@@ -24,7 +24,7 @@ import sys
 import time
 
 from . import backends as b
-from . import files, outside, projects, tenancy, tiles, widgets
+from . import demo, files, outside, projects, tenancy, tiles, widgets
 
 DEMO_PASSWORD = "demo"  # DEMO-ONLY: every onboarded demo user gets this password.
 STATIC_ROTATION = "2160h"  # 90 days
@@ -456,6 +456,7 @@ def main(argv: list[str] | None = None) -> None:
     projects.add_parsers(sub)
     tenancy.add_parsers(sub)
     tiles.add_parsers(sub)
+    demo.add_parsers(sub)
     from . import ci   # imports this module (ORG, REPO, gitea_password)
     ci.add_parsers(sub)
     args = p.parse_args(argv)

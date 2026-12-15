@@ -1,0 +1,10 @@
+global:
+  domain: playground.localhost
+  images:
+    ops: vetinari-ops:dev
+
+demo:
+  db:
+    # Postgres 18.6 (as the sandbox) with PostGIS 3.7.0: platform/versions.yaml.
+    image: ghcr.io/cloudnative-pg/postgis:18.6-3.7.0-standard-trixie
+    storage: 2Gi

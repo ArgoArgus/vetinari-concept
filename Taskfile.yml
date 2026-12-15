@@ -156,6 +156,11 @@ tasks:
           printf "%s" "$lines"
         fi
 
+  demo:
+    desc: "Add the demo set (docs/demo-plan.md) to the running Tilt: tilt args -- --demo (keeps the cluster; DEMO-ONLY)"
+    cmds:
+      - tilt args -- --demo
+
   mapbox-token:
     desc: "Put the Mapbox public token (MAPBOX_TOKEN or MAPBOX_TOKEN_FILE) into OpenBao; no Tilt restart needed (task mapbox-token)"
     cmds:

@@ -163,3 +163,17 @@ apps:
       global.domain: $PLAYGROUND_DOMAIN
       global.images.ops: $VETINARI_DEV_REGISTRY/vetinari-ops:$VETINARI_TAG
       global.images.widgets: $VETINARI_DEV_REGISTRY/playground-widgets:$VETINARI_TAG
+
+  # The demo set (docs/demo-plan.md), DEMO-ONLY and off by default: enable it
+  # here (or with Helmsman's --target vetinari-demo) to deploy it after the rest.
+  vetinari-demo:
+    namespace: vetinari
+    chart: ../charts/vetinari-demo
+    version: 0.1.0
+    enabled: false
+    priority: -5
+    timeout: 1800
+    wait: false
+    set:
+      global.domain: $PLAYGROUND_DOMAIN
+      global.images.ops: $VETINARI_DEV_REGISTRY/vetinari-ops:$VETINARI_TAG

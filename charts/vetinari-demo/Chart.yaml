@@ -1,0 +1,12 @@
+apiVersion: v2
+name: vetinari-demo
+description: >-
+  The demo set (optional, DEMO-ONLY): fake data in places of its own, a
+  Postgres server with PostGIS (demo-db), the bucket demo and the sandbox
+  schema demo, registered as the source and store demo. docs/demo-plan.md.
+type: application
+version: 0.1.0
+dependencies:
+  - name: vetinari-lib
+    version: 0.1.0
+    repository: file://../vetinari-lib

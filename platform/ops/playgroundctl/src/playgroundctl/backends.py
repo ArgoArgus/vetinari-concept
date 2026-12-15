@@ -98,17 +98,19 @@ def auth_accessor(mount: str) -> str | None:
 
 # --- Sandbox Postgres (superuser over the pod's local socket) ----------------
 
-def sandbox_pod() -> str:
+def sandbox_pod(cluster: str = "sandbox") -> str:
+    """The primary pod of a CNPG cluster in the namespace (the sandbox unless named)."""
     out = run(["kubectl", "-n", "vetinari", "get", "pods", "-l",
-               "cnpg.io/cluster=sandbox,cnpg.io/instanceRole=primary",
-               "-o", "jsonpath={.items[0].metadata.name}"]).stdout.strip()
+               f"cnpg.io/cluster={cluster},cnpg.io/instanceRole=primary",
+               "-o", "jsonpath={.items[0].metadata.name}"], check=False).stdout.strip()
     if not out:
-        raise CommandError("sandbox primary pod not found")
+        raise CommandError(f"{cluster} primary pod not found")
     return out
 
 
-def psql(sql: str, database: str = "sandbox") -> str:
-    return run(["kubectl", "-n", "vetinari", "exec", "-i", sandbox_pod(), "-c", "postgres", "--",
+def psql(sql: str, database: str = "sandbox", cluster: str = "sandbox") -> str:
+    """SQL as the postgres superuser over the primary's local socket (no password stored)."""
+    return run(["kubectl", "-n", "vetinari", "exec", "-i", sandbox_pod(cluster), "-c", "postgres", "--",
                 "psql", "-U", "postgres", "-d", database, "-qAtX", "-v", "ON_ERROR_STOP=1"],
                stdin=sql).stdout.strip()
 

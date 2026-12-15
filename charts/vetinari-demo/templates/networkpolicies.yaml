@@ -1,0 +1,53 @@
+{{- /*
+Who reaches demo-db. Every pod's ingress is denied by default (vetinari-base),
+and the widget server, the app server and notebooks have egress allow-lists of
+their own; these add demo-db to both sides, as vetinari-base does for the
+sandbox. NetworkPolicies add up, so removing this chart takes exactly this away.
+*/ -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: demo-db-clients
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: demo-db}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports: [{port: 5432, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: demo-db-from-services
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [widgets, marimo-apps]}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: demo-db}
+      ports: [{port: 5432, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: demo-db-from-notebooks
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {component: singleuser-server}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {cnpg.io/cluster: demo-db}
+      ports: [{port: 5432, protocol: TCP}]

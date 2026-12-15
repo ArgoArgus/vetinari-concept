@@ -1,0 +1,4 @@
+{{ include "vetinari.scripts" . }}
+---
+# The demo's places and their registration; waits for demo-db (the first start pulls PostGIS).
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "demo-setup" "script" "demo-setup.sh" "weight" 10) }}
