@@ -60,8 +60,8 @@ tasks:
           echo "There is no k3d cluster 'playground' yet: create it with task up." >&2
           exit 1
         fi
-        # The server's address is pinned (README, "If the cluster won't start"), but Docker only reserves an address
-        # while its container runs. `k3d cluster start` starts its helper container (k3d-playground-tools) first,
+        # The server's address must not change (README, "If the cluster won't start"), but Docker only reserves an
+        # address while its container runs. `k3d cluster start` starts its helper container (k3d-playground-tools) first,
         # and the helper can take a node's address ("Address already in use"). So start the containers ourselves,
         # the server first, and leave the helper stopped.
         docker stop k3d-playground-tools >/dev/null 2>&1 || true

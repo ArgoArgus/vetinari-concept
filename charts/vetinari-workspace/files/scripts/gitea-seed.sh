@@ -10,11 +10,13 @@ root="${PLAYGROUND_SEED_ROOT:?the seed copy of projects/}"
 
 bao() { bao-root "$@"; }
 token=$(bao kv get -mount=kv -field=token playground/services/git)
-url=https://git.${domain}/playground/projects.git
+# Gitea's in-cluster address, not https://git.<domain>: libcurl, which git
+# uses, sends every *.localhost name to 127.0.0.1 without asking DNS, and in
+# a pod that is the pod itself (the notebook start script does the same).
+url=http://gitea.${PLAYGROUND_NAMESPACE:?}.svc:3000/playground/projects.git
 
 # The token goes in through git's environment config, never argv or a file.
-export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: token $token"
-export GIT_CONFIG_KEY_1=http.sslCAInfo GIT_CONFIG_VALUE_1="$PLAYGROUND_CA"
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: token $token"
 
 if [[ -n "$(git ls-remote "$url" refs/heads/main)" ]]; then
   echo "playground/projects: main exists, nothing to seed"

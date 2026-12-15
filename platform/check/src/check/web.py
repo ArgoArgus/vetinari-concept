@@ -46,14 +46,15 @@ def curl_resolve(host: str) -> list[str]:
     return ["--resolve", f"{host}:443:127.0.0.1"] if LOCAL else []
 
 
-_forward: dict[str, int] = {}
+_forward: dict = {}
 
 
 def sandbox_dsn(user: str) -> str:
     """A libpq connection string for the sandbox from this machine, through
-    `kubectl port-forward` (started once, stopped at exit). TLS is CNPG's own
-    certificate, so sslmode=require."""
-    if "port" not in _forward:
+    `kubectl port-forward` (started on first use, stopped at exit). kubectl
+    exits after one failed stream (a refused login, a reset), so a forward that
+    has gone is started again. TLS is CNPG's own certificate, so sslmode=require."""
+    if "proc" not in _forward or _forward["proc"].poll() is not None:
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -66,7 +67,7 @@ def sandbox_dsn(user: str) -> str:
                 break
             except OSError:
                 time.sleep(0.2)
-        _forward["port"] = port
+        _forward["port"], _forward["proc"] = port, proc
     return f"host=127.0.0.1 port={_forward['port']} dbname=sandbox user={user} sslmode=require"
 
 

@@ -5,29 +5,23 @@ done; `README.md` and `DEMO.md` describe what exists.
 
 ## 1. The first install (to do together)
 
-Nothing since the move to Helm charts in one namespace (`vetinari`) has run
-on a cluster. What passes offline: `task validate` (chart lint and render for
-both targets, schemas, Tiltfile, Helmsman file, shellcheck, Python compile),
-`task test` (158 unit tests), the templates render, `marimo check` on the
-walkthrough, and the bootstrap SQL parses with Postgres's own parser.
+The playground came up locally on k3d on 15 December 2026, from a new
+cluster, with every chart installing first time, and `task check` passes
+(149 checks, about 3 minutes). That covers the sandbox bootstrap and the
+`entitlements` contract, Dagster's `__ASSET_JOB` (the workflow materialises
+through it), the browser check's fake origin, the embed keys m11 reads,
+External Secrets, Gitea Actions with rootless BuildKit, the CoreDNS override
+and the wildcard Ingress.
 
-- [ ] Install k3d and bring the playground up locally (`task up` the first
-      time only; `task start` / `task stop` after that).
-- [ ] Run `task check` and fix what fails. Never run so far: milestones m5 to
-      m11, the projects workflow and `task skill-eval`.
-- [ ] Check the assumptions most likely to be wrong:
-  - the sandbox bootstrap runs, with the `entitlements` contract
-    (`tenants`, `grants`, `governed_columns`, owned by `pipelines`);
-  - Dagster accepts an asset selection on its built-in asset job
-    (`__ASSET_JOB`; m6 and the workflow check materialise through it);
-  - the browser check serves its host page at a fake origin with
-    Playwright's `page.route`, so requests carry the `Origin` header the API
-    needs;
-  - `add-embed --secret-to vetinari/<name>` writes the keys `embed-key` and
-    `embed-secret` that the tenant check (m11) reads;
-  - OpenBao keeps its data across restarts (static seal, pebbledb), and
-    External Secrets, Gitea Actions with rootless BuildKit, the CoreDNS
-    override and the wildcard Ingress work as rendered.
+- [ ] OpenBao keeps its data across restarts (static seal, pebbledb): try
+      `task stop` / `task start`, then `task check`.
+- [ ] A node address that survives restarts: nothing fixes it today (Docker
+      assigns one), and etcd breaks if it changes (README, "If the cluster
+      won't start"). Try a k3d-managed subnet in `deploy/local/cluster.yaml`
+      (`subnet: auto`), which should give the node a fixed address; needs a
+      new cluster, then a stop/start round trip (with the OpenBao item above).
+- [ ] Run what `task check` doesn't: milestones m5, m6, m8 and m9 on their
+      own, m10's full set (`python -m check.m10`), and `task skill-eval`.
 - [ ] Deploy to the shared dev cluster with Helmsman (`task dev:…`; settings
       in `.envrc.local` only).
 
@@ -61,6 +55,11 @@ Developers and widget authors:
       document the limit.
 - [ ] A public read-only widget catalogue with a schema per widget, and
       documented event payloads.
+- [ ] Chrome's Local Network Access: a page on a public origin that embeds
+      widgets from a private address (the dev cluster's
+      `widgets.vetinari.home.arpa`) makes Chrome ask the viewer first. The
+      browser check turns the check off (`m10.py`); document it for
+      developers, or serve widgets from a public address.
 
 Data engineers:
 - [ ] Deploy feedback on the pull request (a required Dagster definitions
@@ -95,6 +94,10 @@ Maintainers:
 - [ ] Each widget block declares its type and hooks, with a test that every
       block has a renderer in `embed.js`.
 - [ ] Tests for the registry and for `embed.js` itself.
+- [ ] The workflow check runs the new app before its asset is materialised,
+      so the app stops at "doesn't exist yet" and "runs without errors"
+      doesn't show it reading `curated`: run the app again after the
+      materialisation.
 - [ ] A drift line for `projects/` against Gitea in `task check`.
 - [ ] A `MAINTAINERS.md`: the two-repository model, the change checklists,
       how to test, live mount versus image.

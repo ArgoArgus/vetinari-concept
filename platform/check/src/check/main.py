@@ -301,6 +301,29 @@ def check_mlflow() -> None:
     R.section("10. MLflow: runs created during this check")
     m = web.session()
     web.open_protected(m, "mlflow", USER, PASSWORD)
+    # The base starts clean (no demo pipeline logs to MLflow), so the check logs its own run, as a notebook
+    # would, through oauth2-proxy; the search below must find it. Deleted again at the end.
+    api = web.url("mlflow", "/ajax-api/2.0/mlflow")
+    exp = m.get(f"{api}/experiments/get-by-name", params={"experiment_name": "check"}, timeout=60)
+    exp_id = (exp.json()["experiment"]["experiment_id"] if exp.status_code == 200 else
+              m.post(f"{api}/experiments/create", json={"name": "check"}, timeout=60).json().get("experiment_id"))
+    made = m.post(f"{api}/runs/create", json={"experiment_id": exp_id, "start_time": int(time.time() * 1000),
+                                              "run_name": "task-check"}, timeout=60)
+    run_id = made.json().get("run", {}).get("info", {}).get("run_id") if made.status_code == 200 else None
+    if not R.true("log a run as a person", bool(run_id),
+                  run_id[:8] if run_id else f"HTTP {made.status_code}: {made.text[:160]}"):
+        return
+    m.post(f"{api}/runs/log-metric", json={"run_id": run_id, "key": "check", "value": 1,
+                                           "timestamp": int(time.time() * 1000)}, timeout=60)
+    m.post(f"{api}/runs/update", json={"run_id": run_id, "status": "FINISHED",
+                                       "end_time": int(time.time() * 1000)}, timeout=60)
+    try:
+        _search_runs(m)
+    finally:
+        m.post(f"{api}/runs/delete", json={"run_id": run_id}, timeout=60)
+
+
+def _search_runs(m) -> None:
     exps = m.post(web.url("mlflow", "/ajax-api/2.0/mlflow/experiments/search"), json={"max_results": 100},
                   timeout=60).json().get("experiments", [])
     runs = m.post(web.url("mlflow", "/ajax-api/2.0/mlflow/runs/search"), timeout=60, json={

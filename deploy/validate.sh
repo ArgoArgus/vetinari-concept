@@ -62,6 +62,11 @@ for c in "${CHARTS[@]}"; do
 done
 
 echo "== Tiltfile"
+# Its own Tilt instance (named after the port): tilt writes the kubeconfig it
+# hands to commands under /run/user/<uid>/tilt-dev/<instance>/, so evaluating
+# as the default instance overwrites a running `tilt up`'s copy, and that
+# Tilt's next helm upgrade goes to the throwaway cluster below.
+export TILT_PORT=10399
 run "local target" tilt alpha tiltfile-result
 cat > "$work/kubeconfig" <<'YAML'
 apiVersion: v1

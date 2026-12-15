@@ -176,7 +176,8 @@ metadata:
   name: dagster-code-server
 spec:
   podSelector:
-    matchLabels: {app.kubernetes.io/instance: dagster, component: user-deployments}
+    # Not app.kubernetes.io/instance: that is the release's name (vetinari-pipelines).
+    matchLabels: {app.kubernetes.io/name: dagster-user-deployments, component: user-deployments}
   policyTypes: [Ingress]
   ingress:
     - from:

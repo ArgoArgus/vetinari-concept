@@ -131,8 +131,10 @@ class Apps:
                 if out:
                     cell["output"] = out
                     if out.get("channel") == "marimo-error":
+                        # A cell below an mo.stop isn't run, and marimo reports that as an
+                        # "ancestor-stopped" error: the app stopping on purpose, not failing.
                         cell["errors"] = [e.get("msg") or e.get("exception_message") or json.dumps(e)[:300]
-                                          for e in (out.get("data") or [])]
+                                          for e in (out.get("data") or []) if e.get("type") != "ancestor-stopped"]
                 for c in (d.get("console") or []) if isinstance(d.get("console"), list) else [d.get("console")]:
                     if c and c.get("channel") == "stderr":
                         cell["console"] += str(c.get("data", ""))

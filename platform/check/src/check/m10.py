@@ -424,10 +424,17 @@ import asyncio, json, os
 from playwright.async_api import async_playwright
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(args=["--host-resolver-rules=MAP *." + os.environ["DOMAIN"] + " " + os.environ["TRAEFIK"]])
+        # The widget host resolves to a private address here (Traefik's ClusterIP); Chrome's Local Network
+        # Access would ask the viewer before a public origin's page may load from it, and nobody answers.
+        b = await p.chromium.launch(args=["--host-resolver-rules=MAP *." + os.environ["DOMAIN"] + " " + os.environ["TRAEFIK"],
+                                          "--disable-features=LocalNetworkAccessChecks"])
         pg = await b.new_page(ignore_https_errors=True, viewport={"width": 1280, "height": 1000})
-        errors = []
+        errors, diag = [], []
         pg.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        # What the browser saw go wrong, for the report when nothing renders.
+        pg.on("console", lambda m: m.type == "error" and diag.append("console: " + m.text[:200]))
+        pg.on("requestfailed", lambda r: diag.append("request failed: " + r.url[:120] + " " + (r.failure or "")))
+        pg.on("response", lambda r: r.status >= 400 and diag.append(f"HTTP {r.status}: {r.url[:120]}"))
         await pg.add_init_script("window.__ev=[];for(const k of ['loaded','error']) document.addEventListener('pg-widget:'+k, e=>window.__ev.push([k, e.target.getAttribute('name'), e.detail.code||'']))")
         # A host page as a developer would write it (the script once, then elements), served by the browser
         # itself at the key's origin, so its calls to the widget host are cross-origin like any app's.
@@ -442,10 +449,10 @@ async def main():
             if len(await pg.evaluate("window.__ev")) >= want: break
             await pg.evaluate("window.scrollBy(0, 500)"); await asyncio.sleep(1)
         await asyncio.sleep(3)
-        drawn = await pg.evaluate("[...document.querySelectorAll('pg-widget')].map(w=>[w.getAttribute('name'), w.shadowRoot.querySelectorAll('canvas').length, !!w.shadowRoot.querySelector('.maplibregl-map')])")
+        drawn = await pg.evaluate("[...document.querySelectorAll('pg-widget')].map(w=>[w.getAttribute('name'), w.shadowRoot ? w.shadowRoot.querySelectorAll('canvas').length : -1, !!w.shadowRoot?.querySelector('.maplibregl-map')])")
         await pg.evaluate("document.documentElement.classList.add('dark')"); await asyncio.sleep(1)
-        dark = await pg.evaluate("[...document.querySelectorAll('pg-widget')].every(w=>w.shadowRoot.querySelector('.pg').classList.contains('dark'))")
-        print(json.dumps({"want": want, "events": await pg.evaluate("window.__ev"), "drawn": drawn, "dark": dark, "errors": errors}))
+        dark = await pg.evaluate("[...document.querySelectorAll('pg-widget')].every(w=>w.shadowRoot?.querySelector('.pg')?.classList.contains('dark'))")
+        print(json.dumps({"want": want, "events": await pg.evaluate("window.__ev"), "drawn": drawn, "dark": dark, "errors": errors, "diag": diag}))
         await b.close()
 asyncio.run(main())
 """
@@ -475,8 +482,9 @@ def step9_browser() -> None:
         return
     loaded = {n for k, n, _ in res["events"] if k == "loaded"}
     failed = [(n, c) for k, n, c in res["events"] if k == "error"]
-    R.true(f"both widgets on the page load ({len(loaded)} of {res['want']})", not failed and len(loaded) >= res["want"],
-           str(failed))
+    all_loaded = not failed and len(loaded) >= res["want"]
+    R.true(f"both widgets on the page load ({len(loaded)} of {res['want']})", all_loaded,
+           "" if all_loaded else str(failed or res.get("diag", []))[-600:])
     charts = {n: c for n, c, _ in res["drawn"]}
     maps = {n: m for n, _, m in res["drawn"]}
     R.true(f"the chart draws (canvas): {CARD}", charts.get(CARD, 0) >= 1, str(charts))

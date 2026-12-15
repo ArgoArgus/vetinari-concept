@@ -23,6 +23,15 @@ git -C "$work/src" fetch -q --depth 1 "http://gitea.$ns.svc:3000/playground/proj
 git -C "$work/src" checkout -q FETCH_HEAD
 echo "building $IMAGE from ${sha:0:8} on $BASE_IMAGE"
 
+# BuildKit starts with the runner (same chart), and the runner takes queued jobs
+# (the seed commit's) the moment it registers: wait for BuildKit, up to 5 min.
+for i in $(seq 1 60); do
+  /tools/buildctl --addr "$BUILDKIT_ADDR" debug workers >/dev/null 2>&1 && break
+  (( i == 60 )) && { echo "BuildKit at $BUILDKIT_ADDR doesn't answer" >&2; exit 1; }
+  (( i == 1 )) && echo "waiting for BuildKit at $BUILDKIT_ADDR"
+  sleep 5
+done
+
 out="type=image,\"name=$IMAGE:main,$IMAGE:$sha\",push=true"
 [[ ${REGISTRY_INSECURE:-false} == true ]] && out+=",registry.insecure=true"
 /tools/buildctl --addr "$BUILDKIT_ADDR" build \

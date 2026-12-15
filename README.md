@@ -42,15 +42,18 @@ bring the same cluster back (it never creates or recreates one).
 
 ### If the cluster won't start
 
-The cluster is one k3d node, `k3d-playground-server-0`, with a fixed address
-on the `k3d-playground` Docker network (`172.18.0.4`), because k3s's
-embedded etcd and the Node object remember it. Docker only holds an address
-while its container runs, so:
+The cluster is one k3d node, `k3d-playground-server-0`, on the
+`k3d-playground` Docker network. Nothing sets its address: Docker assigns
+one when the cluster is made (`docker inspect k3d-playground-server-0`
+shows it), so it differs between machines. But it must not change
+afterwards, because k3s's embedded etcd and the Node object remember it, and
+Docker only holds an address while its container runs. So:
 
-- **"Address already in use" when the node starts**: another container took
-  its address while it was stopped (typically k3d's helper
-  `k3d-playground-tools`, which `k3d cluster start` starts first). `task
-  start` avoids this by starting the node itself; by hand:
+- **"Address already in use" when the node starts**: the node has a fixed
+  address (set by the `docker network connect --ip` recovery below), and
+  another container took it while the node was stopped (typically k3d's
+  helper `k3d-playground-tools`, which `k3d cluster start` starts first).
+  `task start` avoids this by starting the node itself; by hand:
   `docker stop k3d-playground-tools`, then start the node.
 - **The API answers EOF or connection refused**: the load balancer still
   has an old address; `docker restart k3d-playground-serverlb`.
@@ -61,11 +64,13 @@ while its container runs, so:
   file out with `docker cp`, delete those lines, copy it back and start the
   container. Remove nodes with `k3d node delete`, which updates the list.
 - **The server container is up but k3s exits** ("this server is not a member
-  of the etcd cluster"): after a Docker restart the node came back with
-  another address. Run k3s once with its usual arguments plus `--cluster-reset`
-  in the server container, reconnect it to the network with
-  `docker network connect --ip <its address>`, and patch the Node's
-  `status.addresses` to that address while the API is up.
+  of the etcd cluster"): the node came back with another address (Docker gave
+  its old one to another container, or a Docker restart reshuffled them). Run
+  k3s once with its usual arguments plus `--cluster-reset` in the server
+  container, reconnect it to the network with
+  `docker network connect --ip <its address>` (which fixes the address from
+  then on), and patch the Node's `status.addresses` to that address while the
+  API is up.
 
 None of these needs `task up` or `task reset`, which can recreate the
 cluster and lose its volumes.
