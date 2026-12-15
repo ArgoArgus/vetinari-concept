@@ -2,6 +2,7 @@
 notebooks, apps and widgets may draw.
 
     playgroundctl add-tiles <name> --url https://tiles.example.com [--ip 10.0.0.12] [--description TEXT]
+    playgroundctl add-tiles <name> --upstream http://martin.<ns>.svc:3000   a private server, in the cluster
     playgroundctl tiles                 what is registered, with each server's tile sources
     playgroundctl remove-tiles <name>
     playgroundctl sync-tiles            restore OpenBao from the mirror (should it lose its data)
@@ -17,6 +18,13 @@ server's tile gateway gets a network rule for tenant maps.
 The catalog is read from this workstation when the server is registered. A server
 on private DNS that this workstation (WSL) can't resolve takes --ip, the address
 the office DNS gives it (browsers resolve it themselves).
+
+A private tile server (--upstream) runs in the cluster and has no address outside
+it: nobody reaches it but the widget server, which serves its tiles to every map
+(tenants with their grants forced by the source's tile_scope, unscoped embeds for
+the widgets their key may show, signed-in staff in the gallery). Its catalog is
+read from inside the widget server's pod, and it needs a NetworkPolicy letting the
+widget server in (the chart that runs it brings one).
 """
 
 from __future__ import annotations
@@ -115,9 +123,64 @@ def catalog(url: str, ip: str | None) -> dict:
     return out
 
 
+# The catalog of a private server, read where the widget server stands (stdin: the URL).
+_INSIDE_FETCH = r"""
+import sys, urllib.request
+print(urllib.request.urlopen(sys.stdin.read().strip(), timeout=30).read().decode())
+"""
+
+
+def fetch_inside(url: str) -> dict:
+    p = b.run(["kubectl", "-n", "vetinari", "exec", "-i", "deploy/widgets", "--", "python", "-c", _INSIDE_FETCH],
+              stdin=url, check=False)
+    if p.returncode != 0:
+        raise b.CommandError(f"the widget server can't read {url}: {p.stderr.strip()[-300:]} "
+                             "(is the tile server up, and does a NetworkPolicy let the widget server in?)")
+    return json.loads(p.stdout)
+
+
+def catalog_inside(upstream: str) -> dict:
+    """As catalog(), for a private server: from inside the cluster."""
+    cat = fetch_inside(f"{upstream}/catalog")
+    out = {}
+    for name in sorted((cat.get("tiles") or cat).keys()):
+        tj = fetch_inside(f"{upstream}/{name}")
+        out[name] = {"layers": [layer["id"] for layer in tj.get("vector_layers", [])],
+                     "fields": sorted({f for layer in tj.get("vector_layers", []) for f in layer.get("fields", {})}),
+                     "description": (tj.get("description") or "").split(". ")[0][:200],
+                     "minzoom": tj.get("minzoom"), "maxzoom": tj.get("maxzoom"), "bounds": tj.get("bounds")}
+    return out
+
+
+def private_server(name: str, upstream: str, description: str) -> dict:
+    """The registry entry of a private server: no url (browsers never get one), its in-cluster upstream."""
+    parts = urlsplit(upstream)
+    host = parts.hostname or ""
+    if parts.scheme not in ("http", "https") or not (host.endswith(".svc") or host.endswith(".svc.cluster.local")) \
+            or parts.query:
+        raise b.CommandError("--upstream must be an in-cluster service URL, http://<service>.<namespace>.svc:<port>")
+    return {"url": "", "upstream": upstream.rstrip("/"), "private": True, "description": description,
+            "added": time.strftime("%Y-%m-%d %H:%M")}
+
+
 def cmd_add_tiles(a: argparse.Namespace) -> None:
     if not NAME.match(a.name):
         raise b.CommandError("names: lowercase letters, digits and dashes, starting with a letter")
+    if bool(a.url) == bool(a.upstream):
+        raise b.CommandError("give --url (a public tile server) or --upstream (a private one in the cluster)")
+    if a.upstream:
+        entry = private_server(a.name, a.upstream, a.description)
+        say(f"reading {entry['upstream']}/catalog from inside the widget server ...")
+        entry["sources"] = catalog_inside(entry["upstream"])
+        if not entry["sources"]:
+            raise b.CommandError(f"{entry['upstream']} lists no tile sources")
+        servers = mirror()
+        servers[a.name] = entry
+        save(servers)
+        say(f"tile server {a.name} (private): {entry['upstream']}, {len(entry['sources'])} sources: "
+            f"{', '.join(entry['sources'])}")
+        say("  its tiles reach browsers only through the widget server; tenants need a tile_scope(...) per source")
+        return
     url = a.url.rstrip("/")
     parts = urlsplit(url)
     if parts.scheme != "https" or not parts.hostname or parts.query:
@@ -151,7 +214,7 @@ def cmd_tiles(_: argparse.Namespace) -> None:
     kv = (b.kv_get(KV) or {}).get("servers", {})
     for name, s in sorted(servers.items()):
         missing = "" if name in kv else "   (missing in OpenBao: run sync-tiles)"
-        say(f"{name}: {s['url']}{missing}")
+        say(f"{name}: {s['url'] or 'private, ' + s.get('upstream', '?')}{missing}")
         for src, info in sorted(s["sources"].items()):
             say(f"  {src:28} layers {', '.join(info['layers'])}")
 
@@ -170,7 +233,8 @@ def cmd_sync_tiles(_: argparse.Namespace) -> None:
 def add_parsers(sub) -> None:
     sp = sub.add_parser("add-tiles", help="register a vector tile server (TileJSON) for maps")
     sp.add_argument("name")
-    sp.add_argument("--url", required=True, help="https base URL; <url>/catalog lists its sources")
+    sp.add_argument("--url", help="https base URL; <url>/catalog lists its sources")
+    sp.add_argument("--upstream", help="a private server: its in-cluster URL (http://<service>.<namespace>.svc:<port>)")
     sp.add_argument("--ip", help="the server's address, when this workstation can't resolve its name")
     sp.add_argument("--description", default="")
     sp.set_defaults(fn=cmd_add_tiles)

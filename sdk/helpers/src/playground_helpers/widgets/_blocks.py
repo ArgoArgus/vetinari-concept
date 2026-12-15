@@ -339,14 +339,14 @@ class Tiles:
                 raise SourceUnavailable(self.server, str(e)) from None
             raise WidgetError(str(e)) from None
         url = vt.url
-        if current_scope() is not None:
+        if current_scope() is not None and not vt.private:   # (a private server's URL is the gateway's already)
             # A tenant's map never talks to the tile server: the widget server's tile gateway applies the
             # source's tile_scope(...) rules to every request; see the server's tiles route.
             from urllib.parse import quote, urlencode
 
             q = urlencode({k: v for k, v in (self.filters or {}).items() if v not in (None, "")}, quote_via=quote)
             url = f"{TILE_GATEWAY}/{self.server}/{self.source}/{{z}}/{{x}}/{{y}}" + (f"?{q}" if q else "")
-        return {"kind": self.kind, "tiles": [url], "layer": vt.layer, "server": self.server,
+        return {"kind": self.kind, "tiles": [url], "layer": vt.layer, "server": self.server, "private": vt.private,
                 "fields": list(vt.fields), "filters": {k: v for k, v in (self.filters or {}).items() if v not in (None, "")},
                 "source": self.source, "color": self.color, "colors": plain(self.colors) if self.colors else None,
                 "weight": self.weight, "minzoom": self.minzoom, "maxzoom": self.maxzoom, "label": self.label,

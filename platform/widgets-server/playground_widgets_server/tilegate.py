@@ -75,7 +75,9 @@ def client() -> httpx.AsyncClient:
 async def fetch(server: dict, source: str, z: int, x: int, y: int, query: dict) -> tuple[int, bytes, str]:
     """GET one tile from the tile server: (status, body, content type). A server registered with an
     address (playgroundctl add-tiles --ip) is reached at that address with its own name for TLS."""
-    url = f"{server['url'].rstrip('/')}/{source}/{z}/{x}/{y}" + (f"?{urlencode(query)}" if query else "")
+    # A private server (add-tiles --upstream) is reached at its in-cluster address; it has no other.
+    base = server.get("upstream") or server["url"]
+    url = f"{base.rstrip('/')}/{source}/{z}/{x}/{y}" + (f"?{urlencode(query)}" if query else "")
     parts = urlsplit(url)
     headers, extensions = {}, {}
     if server.get("ip"):
@@ -109,14 +111,15 @@ def for_preview(layout: dict, public_url: str, tenant: str, ref: str | None = No
     return out
 
 
-def datasets_for_gallery(layout: dict, public_url: str, ref: str | None) -> dict:
-    """A copy of a render whose dataset tiles (Tiles("curated", ...)) come from the gallery's tile route, for
-    signed-in staff, from the previewed revision (?_ref=), instead of the public route (which needs an embed key)."""
+def for_gallery(layout: dict, public_url: str, ref: str | None) -> dict:
+    """A copy of a render whose tiles that come through this server (datasets, Tiles("curated", ...), and private
+    tile servers) come from the gallery's tile route, for signed-in staff, from the previewed revision (?_ref=),
+    instead of the public route (which needs an embed key)."""
     import copy
     from urllib.parse import quote
 
     base = public_url.rstrip("/")
-    public, gallery = base + GATEWAY_PATH + "curated/", base + PREVIEW_PATH + "curated/"
+    public, gallery = base + GATEWAY_PATH, base + PREVIEW_PATH
     if not any(t.startswith(public) for b in layout.get("blocks", []) for o in b.get("overlays") or ()
                for t in o.get("tiles", [])):
         return layout

@@ -196,9 +196,9 @@ def render(spec: WidgetSpec, raw_params: dict[str, Any], scope: Scope | None = N
     finally:
         _datasets.reset(ds_token)
         _reset_scope(token)
-    for b in blocks:     # dataset tiles name the widget: the server checks the embed key may show it
+    for b in blocks:     # dataset and private-server tiles name the widget: the server checks the key may show it
         for o in b.get("overlays", []) if b.get("type") == "map" else ():
-            if o.get("server") == "curated":
+            if o.get("server") == "curated" or o.get("private"):
                 o["tiles"] = [t + ("&" if "?" in t else "?") + "w=" + spec.name for t in o["tiles"]]
     if scope is not None:
         check_output(spec, blocks, scope)

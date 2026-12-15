@@ -59,7 +59,7 @@ def test_gallery_renders_take_dataset_tiles_from_the_gallery_route_for_the_branc
     layout = {"blocks": [{"type": "map", "overlays": [
         {"tiles": [base + "/api/v1/tiles/curated/sites/{z}/{x}/{y}?c=kind&w=site-map"]},
         {"tiles": ["https://tiles.example/sites/{z}/{x}/{y}"]}]}]}
-    out = tilegate.datasets_for_gallery(layout, base, "jaco/branch")
+    out = tilegate.for_gallery(layout, base, "jaco/branch")
     assert out["blocks"][0]["overlays"][0]["tiles"] == [
         base + "/gallery-api/v1/tiles/curated/sites/{z}/{x}/{y}?c=kind&w=site-map&_ref=jaco%2Fbranch"]
     assert out["blocks"][0]["overlays"][1] == layout["blocks"][0]["overlays"][1]

@@ -2,8 +2,8 @@
 
 Two made-up customers with different scopes, to show tenant-safe widgets keep to each one's grants:
 
-- demo:harbor-foods: the north and central regions, shops and kiosks; the map, card and trend widgets;
-  no owner contacts.
+- demo:harbor-foods: the north and central regions, shops and kiosks; the map, card, trend and movement
+  heatmap widgets; no owner contacts.
 - demo:summit-logistics: every region, depots and stations; every tenant-safe widget; the governed
   column owner_contact; and its own dataset visits_export (weekly visits of its locations, in its schema
   tenant_demo_summit_logistics, read with query("tenant", ..., dataset="visits_export")).
@@ -24,7 +24,8 @@ TENANTS = {
     "demo:harbor-foods": {
         "name": "Harbor Foods (demo)",
         "grants": {"region": ["north", "central"], "location_type": ["shop", "kiosk"],
-                   "widget": ["demo-location-map", "demo-location-card", "demo-visits-trend"]},
+                   "widget": ["demo-location-map", "demo-location-card", "demo-visits-trend",
+                              "demo-movement-heatmap"]},
     },
     "demo:summit-logistics": {
         "name": "Summit Logistics (demo)",

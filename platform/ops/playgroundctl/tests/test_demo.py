@@ -30,6 +30,10 @@ def test_the_reader_login_is_read_only():
     grants = [line for line in sql.splitlines() if line.startswith("GRANT") and "demo_reader" in line]
     privileges = {g.split()[1] for g in grants}           # GRANT <privilege> ON ...
     assert privileges == {"CONNECT", "USAGE", "SELECT"}
+    # ... and Martin's two functions, which only read and filter in the database
+    assert "GRANT EXECUTE ON FUNCTION public.demo_locations" in sql and "TO demo_reader;" in sql
+    assert "auto_publish" not in sql and sql.count("RETURNS bytea") == 2
+    assert "l.region = r" in sql and "l.location_type = t" in sql and "m.region = r" in sql
     assert "CREATE EXTENSION IF NOT EXISTS postgis" in sql
 
 
@@ -149,3 +153,20 @@ def test_removal_touches_only_demo_tenants():
     sql = demo.TENANTS_REMOVE_SQL
     assert sql.count("provider = 'demo' AND tenant_id LIKE 'demo:%'") == 2
     assert "governed_columns" not in sql
+
+
+
+def test_martin_logs_in_as_the_read_only_reader(kv):
+    creds = demo.credentials()
+    url = demo.martin_secret(creds)["stringData"]["DATABASE_URL"]
+    assert url.startswith("postgresql://demo_reader:") and "demo-db-rw.vetinari.svc" in url
+    assert creds["reader_password"] in url and url.endswith("sslmode=require")
+
+
+def test_the_chart_hook_only_adds_and_a_checkout_updates(tmp_path):
+    (tmp_path / "widgets").mkdir()
+    assert demo.publish_args(tmp_path).update is True
+    assert demo.publish_args(tmp_path, update=False).update is False
+    import pathlib
+    hook = pathlib.Path(__file__).parents[4] / "charts/vetinari-demo/files/scripts/demo-publish.sh"
+    assert "demo-publish --add-only" in hook.read_text()

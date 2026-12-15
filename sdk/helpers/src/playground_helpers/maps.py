@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from . import _bao
+from . import _bao, _config
 from .credentials import _cached
 
 MAPBOX_KV = "kv/data/playground/public/mapbox"
@@ -82,6 +82,7 @@ class VectorTiles:
     url: str               # XYZ template, filters included
     layer: str             # the source layer to draw
     fields: tuple = ()
+    private: bool = False  # an in-cluster server (add-tiles --upstream): its tiles come only through the widget server
 
     def plotly_layer(self, type: str = "circle", color: str = "#007BC2", **overrides) -> dict:
         """A plotly `map_layers` entry drawing this source (circle, line or fill)."""
@@ -124,5 +125,16 @@ def vector_tiles(server: str, source: str, *, layer: str | None = None, **filter
     if layers and layer not in layers:
         raise _bao.PlaygroundError(f"{server}/{source} has layers {', '.join(layers)}, not {layer!r}")
     query = urlencode({k: v for k, v in filters.items() if v not in (None, "")}, quote_via=quote)
-    url = f"{info['url']}/{source}/{{z}}/{{x}}/{{y}}" + (f"?{query}" if query else "")
-    return VectorTiles(server, source, url, layer, tuple(src.get("fields") or ()))
+    private = bool(info.get("private"))
+    # A private server has no address outside the cluster: browsers get its tiles from the widget server, which
+    # checks who asks (an embed key and, for a tenant, its grants; or a signed-in gallery session).
+    base = f"{widgets_url()}/api/v1/tiles/{server}" if private else info["url"]
+    url = f"{base}/{source}/{{z}}/{{x}}/{{y}}" + (f"?{query}" if query else "")
+    return VectorTiles(server, source, url, layer, tuple(src.get("fields") or ()), private)
+
+
+def widgets_url() -> str:
+    """The widget server's public address."""
+    import os
+
+    return os.environ.get("PLAYGROUND_WIDGETS_URL", f"https://widgets.{_config.domain()}").rstrip("/")

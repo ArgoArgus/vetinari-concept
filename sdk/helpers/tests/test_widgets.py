@@ -225,7 +225,10 @@ def test_run_uses_examples(tmp_path, notebook, capsys):
 
 TILES = {"servers": {"tiles": {"url": "https://tiles.example", "sources": {
     "sites": {"layers": ["sites"], "fields": ["id", "name"]},
-    "sites_heatmap": {"layers": ["sites_heat"], "fields": ["count"]}}}}}
+    "sites_heatmap": {"layers": ["sites_heat"], "fields": ["count"]}}},
+    # a private server (add-tiles --upstream): no address outside the cluster
+    "inside": {"url": "", "upstream": "http://inside.vetinari.svc:3000", "private": True, "sources": {
+        "spots": {"layers": ["spots"], "fields": ["id", "region"]}}}}}
 
 
 @pytest.fixture
@@ -259,6 +262,24 @@ def test_map_overlays_and_tile_hosts(tile_server):
     assert [o["layer"] for o in m["overlays"]] == ["sites_heat", "sites"]
     assert m["overlays"][0]["tiles"][0].endswith("?region=north") and m["center"] == [28.1, -26.1]
     assert out["tile_hosts"] == ["https://tiles.example"]
+
+
+def test_a_private_server_s_tiles_always_come_through_the_widget_server(tile_server):
+    from playground_helpers.widgets import _scope
+
+    vt = ph.vector_tiles("inside", "spots", region="north")
+    assert vt.private and vt.url.endswith("/api/v1/tiles/inside/spots/{z}/{x}/{y}?region=north")
+    assert vt.url.startswith("https://widgets.") and "inside.vetinari.svc" not in vt.url
+
+    @w.widget(title="spots", name="spots-map", tenant=True, params={})
+    def spots_map():
+        return w.Map(overlays=[w.Tiles("inside", "spots", filters={"region": "north"})], center=(28.1, -26.1), zoom=8)
+
+    for scope in (None, _scope.Scope(tenant="t1", grants={"region": ("north",)})):
+        o = w.render(spots_map.__widget__, {}, scope=scope)["blocks"][0]["overlays"][0]
+        url = o["tiles"][0]
+        assert "/api/v1/tiles/inside/spots/{z}/{x}/{y}?region=north&w=spots-map" in url and o["private"]
+        assert "inside.vetinari.svc" not in url
 
 
 def test_unknown_tile_server_is_unavailable(tile_server):

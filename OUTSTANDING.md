@@ -32,12 +32,12 @@ and the wildcard Ingress.
       and a store), a movement-to-measurement pipeline, five widgets, two
       demo tenants, an optional Martin. In order:
   - Done: the chart and `demo-setup` (step 1), the seed and pictures (step 2), the pipeline,
-    materialised by Dagster's automation sensor (step 3), the five widgets and the scope kind
+    materialised by Dagster's automation sensor (step 3), the widgets and the scope kind
     `demo_location` (step 4), the two demo tenants (asset `demo_tenants`) and the embeds
-    `demo-internal` / `demo-tenants` (step 5).
-  - [ ] Martin (`demo.martin.enabled`).
-  - [ ] Step 6: `task demo:remove` and the `demo` check layer; DEMO.md and
-        README.
+    `demo-internal` / `demo-tenants` (step 5), and Martin: a private tile server
+    (`add-tiles --upstream`) with the locations and a movement heatmap, scoped per tenant.
+  - [ ] Step 6, on hold until the demo is complete (not now): `task demo:remove` and
+        testing the teardown, a `demo` layer in `task check`, DEMO.md and README.
 
   The old demo material isn't at the tag `demo-set-source` in this clone
   (it was local only); `9362c60^` has most of it.
@@ -105,6 +105,10 @@ Maintainers:
 - [ ] Each widget block declares its type and hooks, with a test that every
       block has a renderer in `embed.js`.
 - [ ] Tests for the registry and for `embed.js` itself.
+- [ ] Tilt doesn't rebuild the widget server for SDK edits: its image is `FROM
+      playground-notebook`, and its live update syncs only the server's own code,
+      so a change to `sdk/helpers` reaches the widget server only after
+      `tilt trigger widgets` (now a plain upgrade).
 - [ ] The workflow check runs the new app before its asset is materialised,
       so the app stops at "doesn't exist yet" and "runs without errors"
       doesn't show it reading `curated`: run the app again after the

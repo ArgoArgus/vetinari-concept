@@ -9,14 +9,43 @@ the pipeline demo_location_measurement). Removed with the demo set (playgroundct
     check("~/projects/widgets/demo_locations.py")
 """
 
-from playground_helpers.widgets import (UUID, Carousel, Chart, Empty, Kpi, Map, Param, Table, Text, query, scope,
-                                        widget)
+from itertools import product
+
+from playground_helpers.widgets import (UUID, Carousel, Chart, Empty, Kpi, Map, Param, Table, Text, Tiles, query,
+                                        scope, widget)
 
 CATEGORY = "Demo"
 TYPES = ["shop", "kiosk", "depot", "station"]
 REGIONS = ["north", "south", "east", "west", "central"]
 METRICS = {"visits": "Visits", "unique_visitors": "Unique visitors", "avg_dwell_minutes": "Average dwell (min)"}
 CENTURION = (28.185, -25.862)    # lon, lat
+TYPE_COLOURS = {"shop": "#2f7d5b", "kiosk": "#d97706", "depot": "#475569", "station": "#b91c1c"}
+TILES = "demo-tiles"             # Martin, the demo's private tile server
+
+
+def layers(**asked) -> list[dict]:
+    """The tile filters to draw: one layer per granted combination of the dimensions asked for (a tenant's tiles
+    must name one value of each; the widget server checks them against its grants). A value asked for (the
+    widget's own Type or Region choice) narrows it; outside a tenant, one layer with what was asked."""
+    s = scope()
+    if s is None:
+        return [{k: v for k, v in asked.items() if v}]
+    choices = []
+    for dim, want in asked.items():
+        granted = s.values(dim)
+        if "*" in granted:
+            choices.append([want])                     # anything: the page's choice, or no filter
+        elif want:
+            choices.append([want] if want in granted else [])
+        else:
+            choices.append(list(granted))
+    return [{k: v for k, v in zip(asked, combo) if v} for combo in product(*choices)]
+
+
+def location_layers(location_type=None, region=None, **style) -> list[Tiles]:
+    return [Tiles(TILES, "demo_locations", filters=f, color="location_type", colors=TYPE_COLOURS, label="name",
+                  popup=["location_type", "region"], emit={"location_id": "location_id"}, **style)
+            for f in layers(region=region, location_type=location_type)]
 
 
 def within(alias: str = "l") -> tuple[str, dict]:
@@ -62,22 +91,24 @@ def visits_7d() -> "dict[str, float]":
             "location_type": Param(str, label="Type", required=False, choices=TYPES),
             "region": Param(str, label="Region", required=False, choices=REGIONS)})
 def demo_location_map(location_type=None, region=None):
-    """The demo locations in Centurion, coloured by type; click one to pick it."""
-    w, p = within()
-    if location_type:
-        w, p = w + " and l.location_type = %(t)s", {**p, "t": location_type}
-    if region:
-        w, p = w + " and l.region = %(r)s", {**p, "r": region}
-    locs = query("demo", f"""
-        select l.location_id::text as location_id, l.name, l.location_type, l.region, l.lat, l.lon
-        from locations l where true{w} order by l.name""", **p)
-    if locs.empty:
+    """The demo locations in Centurion, coloured by type, as vector tiles from Martin; click one to pick it."""
+    overlays = location_layers(location_type, region)
+    if not overlays:
         return Empty("No demo locations to show.")
-    v = visits_7d()
-    locs["visits_last_7_days"] = [int(v.get(i, 0)) for i in locs.location_id]
-    return Map(locs, lat="lat", lon="lon", label="name", color="location_type",
-               popup=["location_type", "region", "visits_last_7_days"], emit={"location_id": "location_id"},
-               center=CENTURION, height=420, span="full")
+    return Map(overlays=overlays, center=CENTURION, zoom=11.5, height=420, span="full")
+
+
+@widget(title="Demo movement heatmap", category=CATEGORY, kind="summary", tags=["demo", "movement", "map"],
+        tenant=True, emits=["location_id"], columns=1, params={
+            "days": Param(int, label="Days", required=False, default=7, choices=[1, 7, 30, 90])})
+def demo_movement_heatmap(days=7):
+    """Where people are: device pings per ~100 m cell over the last days (Martin's demo_movement), with the demo
+    locations over it. A tenant sees the movement in its regions and its own locations."""
+    heat = [Tiles(TILES, "demo_movement", kind="heatmap", weight="pings", filters={**f, "days": days}, opacity=0.8)
+            for f in layers(region=None)]
+    if not heat:
+        return Empty("No movement to show.")
+    return Map(overlays=[*heat, *location_layers()], center=CENTURION, zoom=11.5, height=460, span="full")
 
 
 @widget(title="Demo location", category=CATEGORY, kind="detail", tags=["demo", "survey", "photos"], tenant=True,

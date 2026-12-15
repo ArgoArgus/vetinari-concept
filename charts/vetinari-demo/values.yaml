@@ -9,11 +9,16 @@ demo:
     # Postgres 18.6 (as the sandbox) with PostGIS 3.7.0: platform/versions.yaml.
     image: ghcr.io/cloudnative-pg/postgis:18.6-3.7.0-standard-trixie
     storage: 2Gi
+  # Martin, the demo's tile server: private (no route; only the widget server may reach it, which applies
+  # tenants' grants through widgets/scopes_demo.py). platform/versions.yaml.
+  martin:
+    enabled: true
+    image: ghcr.io/maplibre/martin:1.16.1
   # The fake data (files/seed/demo_seed.py). The seed job makes it once; change
   # version (or any number here) to make it again. Same seed, same data; the
   # movement window ends yesterday.
   seed:
-    version: "1"
+    version: "2"   # 2: movement_density for Martin's heatmap
     seed: 2026
     locations: 500
     devices: 5000

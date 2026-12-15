@@ -101,3 +101,15 @@ def test_one_or_two_pictures_per_location_as_svg_at_a_public_url(locs):
     assert again == svgs
     one, _ = S.make_images(7, locs, "https://x/demo-images", per_location=1)
     assert (one.groupby("location_id").size() == 1).all()
+
+
+def test_movement_density_counts_pings_and_devices_per_cell_with_its_region(locs):
+    devices = S.make_devices(7, locs, 200)
+    day = dt.date(2026, 12, 9)
+    pings = S.movement_day(7, locs, devices, day, END)
+    d = S.density_day(pings, day)
+    assert d.pings.sum() == len(pings) and (d.devices <= d.pings).all() and (d.devices >= 1).all()
+    assert d[["lat", "lon"]].duplicated().sum() == 0 and (d.day == day).all()
+    assert set(d.region) <= set(S.REGIONS) and S.in_bbox(d.lat, d.lon).mean() > 0.95
+    assert list(d.columns) == ["day", "lat", "lon", "region", "pings", "devices"]
+    assert S.density_day(pings.iloc[0:0], day).empty

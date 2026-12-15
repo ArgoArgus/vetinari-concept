@@ -6,7 +6,8 @@ west, central) and four types (shop, kiosk, depot, station); one survey row per 
 (location_measurement, origin 'survey'); one or two placeholder pictures per location (SVG: a
 storefront with its name, sometimes a logo; location_images, the files in the public-read bucket
 demo-images); and device pings near the locations for the last N days (movement Parquet, one folder
-per day), from which the demo pipeline counts visits.
+per day), from which the demo pipeline counts visits; and movement_density, pings and devices per ~100 m
+cell per day with the cell's region, which Martin draws as a heatmap (demo_movement).
 
 Deterministic: the same seed gives the same places, features and people; the movement window ends
 yesterday (Africa/Johannesburg), so a reseed on another day moves the dates, not the shape.
@@ -292,7 +293,8 @@ def make_images(seed: int, locs: pd.DataFrame, base_url: str, per_location: int 
 # --- writing it (the seed job) ---------------------------------------------------------------
 
 SCHEMA_SQL = """
-DROP TABLE IF EXISTS location_images, location_measurement, location_features, locations, demo_meta CASCADE;
+DROP TABLE IF EXISTS movement_density, location_images, location_measurement, location_features, locations,
+  demo_meta CASCADE;
 CREATE TABLE locations (
   location_id uuid PRIMARY KEY, name text NOT NULL, location_type text NOT NULL, region text NOT NULL,
   lat double precision NOT NULL, lon double precision NOT NULL,
@@ -308,12 +310,36 @@ CREATE TABLE location_measurement (
 CREATE TABLE location_images (
   location_id uuid REFERENCES locations, position int, kind text, caption text, url text NOT NULL,
   PRIMARY KEY (location_id, position));
+CREATE TABLE movement_density (
+  day date NOT NULL, lat double precision NOT NULL, lon double precision NOT NULL, region text NOT NULL,
+  pings integer NOT NULL, devices integer NOT NULL,
+  geom geometry(Point, 4326) GENERATED ALWAYS AS (ST_SetSRID(ST_MakePoint(lon, lat), 4326)) STORED,
+  PRIMARY KEY (day, lat, lon));
+CREATE INDEX movement_density_geom ON movement_density USING gist (geom);
+CREATE INDEX movement_density_day ON movement_density (day);
+COMMENT ON TABLE movement_density IS 'DEMO: pings and devices per ~100 m cell per day (Martin: demo_movement)';
 CREATE TABLE demo_meta (key text PRIMARY KEY, value text);
 COMMENT ON TABLE location_images IS 'DEMO: placeholder pictures (SVG) in the public-read bucket demo-images';
 COMMENT ON TABLE locations IS 'DEMO: made-up locations in Centurion (docs/demo-plan.md)';
 COMMENT ON TABLE location_features IS 'DEMO: one made-up survey row per location; owner_contact is governed';
 COMMENT ON TABLE location_measurement IS 'DEMO: monthly survey indices (0-10) per location';
 """
+
+
+DENSITY_CELL = 0.001     # degrees (~110 m north-south, ~100 m east-west here)
+
+
+def density_day(pings: pd.DataFrame, day: dt.date) -> pd.DataFrame:
+    """Pings and distinct devices per grid cell (its centre) for one day, with the cell's region."""
+    if pings.empty:
+        return pd.DataFrame(columns=["day", "lat", "lon", "region", "pings", "devices"])
+    cells = pings.assign(lat=(np.floor(pings.lat / DENSITY_CELL) + 0.5) * DENSITY_CELL,
+                         lon=(np.floor(pings.lon / DENSITY_CELL) + 0.5) * DENSITY_CELL)
+    out = cells.groupby(["lat", "lon"]).agg(pings=("device_id", "size"), devices=("device_id", "nunique")).reset_index()
+    out["lat"], out["lon"] = out.lat.round(4), out.lon.round(4)
+    out.insert(0, "day", day)
+    out.insert(3, "region", region_of(out.lat, out.lon))
+    return out
 
 
 def copy(cur, table: str, df: pd.DataFrame) -> None:
@@ -387,7 +413,7 @@ def main() -> None:
 
         s3.delete_dir_contents(f"{bucket}/movement", missing_dir_ok=True)
         devices = make_devices(cfg["seed"], locs, cfg["devices"])
-        rows = 0
+        rows, density = 0, []
         for k in range(cfg["days"]):
             day = start + dt.timedelta(days=k)
             df = movement_day(cfg["seed"], locs, devices, day, end)
@@ -395,8 +421,14 @@ def main() -> None:
                                 f"{bucket}/movement/day={day.isoformat()}/pings.parquet", filesystem=s3,
                                 compression="zstd")
             rows += len(df)
+            density.append(density_day(df, day))
             if k % 15 == 14 or k == cfg["days"] - 1:
                 print(f"demo data: movement {k + 1}/{cfg['days']} days, {rows:,} pings", flush=True)
+
+        cells = pd.concat(density, ignore_index=True)
+        with conn.transaction(), conn.cursor() as cur:
+            copy(cur, "movement_density", cells)
+        print(f"demo data: movement_density, {len(cells):,} cell-days for Martin's heatmap", flush=True)
 
         meta = {"settings": want, "made": dt.datetime.now(SAST).isoformat(timespec="seconds"),
                 "movement_from": start.isoformat(), "movement_to": end.isoformat(), "pings": str(rows)}

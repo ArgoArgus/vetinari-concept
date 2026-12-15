@@ -56,8 +56,18 @@ class FakeQuery:
         raise AssertionError(f"unexpected query: {sql[:120]}")
 
 
+DEMO_TILES = {"demo-tiles": {"url": "", "upstream": "http://martin-demo.vetinari.svc:3000", "private": True,
+                              "sources": {"demo_locations": {"layers": ["demo_locations"],
+                                                             "fields": ["location_id", "location_type", "name", "region"]},
+                                          "demo_movement": {"layers": ["demo_movement"], "fields": ["devices", "pings"]}}}}
+
+
 @pytest.fixture
 def fake(found, monkeypatch):
+    from playground_helpers import maps
+    monkeypatch.setattr(maps, "tile_servers", lambda: DEMO_TILES)
+    monkeypatch.setattr(maps, "basemap", lambda style="light", provider=None:
+                        maps.Basemap("carto", [f"https://tiles/{style}/{{z}}/{{x}}/{{y}}.png"], "© test"))
     q = FakeQuery()
     for name, mod in list(sys.modules.items()):
         if name.startswith("demo_t_"):
@@ -68,10 +78,12 @@ def fake(found, monkeypatch):
 def test_five_widgets_and_the_scope_kind_load_without_problems(found):
     assert not found.problems, found.problems
     assert set(found.widgets) == {"demo-location-map", "demo-location-card", "demo-visits-trend",
-                                  "demo-region-summary", "demo-locations-admin"}
+                                  "demo-region-summary", "demo-locations-admin", "demo-movement-heatmap"}
+    assert set(found.tile_scopes) == {"demo-tiles/demo_locations", "demo-tiles/demo_movement"}
     assert "demo_location" in found.scope_kinds
     tenant_safe = {n for n, s in found.widgets.items() if s.tenant}
-    assert tenant_safe == {"demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary"}
+    assert tenant_safe == {"demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary",
+                           "demo-movement-heatmap"}
     assert {s.category for s in found.widgets.values()} == {"Demo"}
 
 
@@ -83,10 +95,44 @@ def test_each_widget_renders_its_blocks(found, fake):
     assert kinds["demo-visits-trend"] == ["chart"]
     assert kinds["demo-region-summary"] == ["kpi", "chart"]
     assert kinds["demo-locations-admin"] == ["table"]
+    assert kinds["demo-movement-heatmap"] == ["map"]
+
+
+def overlays(found, name, scope=None, **params):
+    from urllib.parse import parse_qs, urlsplit
+    o = w.render(found.widgets[name], params, scope=scope)["blocks"][0]["overlays"]
+    return [(x["source"], x["kind"], {k: v[0] for k, v in parse_qs(urlsplit(x["tiles"][0]).query).items()},
+             x["tiles"][0]) for x in o]
+
+
+SUMMIT = _scope.Scope(tenant="demo:summit-logistics", version="1",
+                      grants={"region": ("*",), "location_type": ("depot", "station")})
+
+
+def test_martin_tiles_come_only_through_the_widget_server_one_layer_per_granted_pair(found, fake):
+    team = overlays(found, "demo-location-map")
+    assert len(team) == 1 and team[0][2] == {"w": "demo-location-map"}
+    harbor = overlays(found, "demo-location-map", HARBOR)
+    assert sorted((q["region"], q["location_type"]) for _, _, q, _ in harbor) == [
+        ("central", "kiosk"), ("central", "shop"), ("north", "kiosk"), ("north", "shop")]
+    summit = overlays(found, "demo-location-map", SUMMIT)
+    assert sorted(q["location_type"] for _, _, q, _ in summit) == ["depot", "station"]
+    assert all("region" not in q for _, _, q, _ in summit)            # every region: no filter needed
+    not_harbors = w.render(found.widgets["demo-location-map"], {"location_type": "depot"}, scope=HARBOR)
+    assert [b["type"] for b in not_harbors["blocks"]] == ["empty"]       # not Harbor's type: no tiles asked for
+    for _, _, _, url in team + harbor + summit:
+        assert "/api/v1/tiles/demo-tiles/demo_locations/" in url and "martin-demo" not in url
+
+
+def test_the_heatmap_is_movement_in_the_tenant_s_regions(found, fake):
+    harbor = overlays(found, "demo-movement-heatmap", HARBOR, days=30)
+    heat = [(s, q) for s, k, q, _ in harbor if k == "heatmap"]
+    assert sorted(q["region"] for _, q in heat) == ["central", "north"] and all(q["days"] == "30" for _, q in heat)
+    assert all(s == "demo_movement" for s, _ in heat)
+    assert len([1 for s, *_ in harbor if s == "demo_locations"]) == 4
 
 
 def test_a_tenant_s_queries_are_kept_to_its_regions_and_types(found, fake):
-    w.render(found.widgets["demo-location-map"], {}, scope=HARBOR)
     w.render(found.widgets["demo-region-summary"], {}, scope=HARBOR)
     demo_queries = [(sql, p) for t, sql, p in fake.calls if t == "demo" and "from locations l" in sql]
     assert demo_queries and all("l.region = any" in sql and "l.location_type = any" in sql for sql, _ in demo_queries)

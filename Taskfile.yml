@@ -162,7 +162,12 @@ tasks:
       - tilt args -- --demo
 
   mapbox-token:
-    desc: "Put the Mapbox public token (MAPBOX_TOKEN or MAPBOX_TOKEN_FILE) into OpenBao; no Tilt restart needed (task mapbox-token)"
+    desc: "Put the Mapbox public token into OpenBao, no Tilt restart needed: task mapbox-token MAPBOX_TOKEN=pk... (or MAPBOX_TOKEN_FILE=path, or either in the environment)"
+    # A task variable (task mapbox-token MAPBOX_TOKEN=...) isn't an environment variable: pass both through.
+    # Task also offers environment variables as template variables, so an exported one still works.
+    env:
+      MAPBOX_TOKEN: "{{.MAPBOX_TOKEN}}"
+      MAPBOX_TOKEN_FILE: "{{.MAPBOX_TOKEN_FILE}}"
     cmds:
       - bash deploy/mapbox-token.sh
 

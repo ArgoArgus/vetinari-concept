@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 
 from . import backends as b
-from . import outside, widgets
+from . import outside, tiles, widgets
 
 NAME = "demo"                       # the source, the store, the bucket and the sandbox schema
 IMAGES = "demo-images"              # the public-read bucket of placeholder pictures
@@ -47,9 +47,37 @@ S3_ENDPOINT = "http://seaweedfs-s3.vetinari.svc:8333"
 DESCRIPTION = "DEMO: fake data (Centurion, South Africa); see docs/demo-plan.md"
 
 
+# Martin, the demo's private tile server (charts/vetinari-demo, templates/martin.yaml).
+TILES = "demo-tiles"
+MARTIN = "martin-demo"
+MARTIN_SECRET = "demo-martin"
+
+
+def martin_secret(creds: dict) -> dict:
+    """Martin's login: demo_reader (read-only), as a connection string (stdin to kubectl, never argv)."""
+    url = (f"postgresql://{DB_READER}:{creds['reader_password']}@{DB_CLUSTER}-rw.vetinari.svc:5432/{DB}"
+           "?sslmode=require")
+    return {"apiVersion": "v1", "kind": "Secret",
+            "metadata": {"name": MARTIN_SECRET, "namespace": "vetinari",
+                         "labels": {"app.kubernetes.io/part-of": "vetinari", "vetinari/demo": "true"}},
+            "type": "Opaque", "stringData": {"DATABASE_URL": url}}
+
+
+def register_tiles(timeout: int = 600) -> None:
+    """Martin as the private tile server demo-tiles, once it answers (its catalog is read from inside the widget
+    server, the only pod that may reach it)."""
+    if b.run(["kubectl", "-n", "vetinari", "get", "deploy", MARTIN], check=False).returncode != 0:
+        say(f"demo: no {MARTIN} (demo.martin.enabled is off): no tile server registered")
+        return
+    b.run(["kubectl", "-n", "vetinari", "rollout", "status", f"deploy/{MARTIN}", f"--timeout={timeout}s"])
+    tiles.cmd_add_tiles(argparse.Namespace(name=TILES, url=None, upstream=f"http://{MARTIN}.vetinari.svc:3000",
+                                           ip=None, description=DESCRIPTION))
+
+
 # The demo's embeds (fixed DEMO-ONLY keys, so a demo page's snippet keeps working): one for the team, unscoped;
 # one for the demo tenants (a tenant token per call), its server secret in the Secret demo-tenants-embed.
-TENANT_WIDGETS = ["demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary"]
+TENANT_WIDGETS = ["demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary",
+                  "demo-movement-heatmap"]
 EMBEDS = {
     "demo-internal": {"key": "pgw_DemoInternal000000000000", "widgets": TENANT_WIDGETS + ["demo-locations-admin"],
                       "tenant": False},
@@ -74,8 +102,8 @@ def files_root() -> Path:
     return Path(seed) / "demo" / "projects" if seed else Path("demo") / "projects"
 
 
-def publish_args(root: Path) -> argparse.Namespace:
-    return argparse.Namespace(paths=sorted(p.name for p in root.iterdir()), src=str(root), update=True)
+def publish_args(root: Path, update: bool = True) -> argparse.Namespace:
+    return argparse.Namespace(paths=sorted(p.name for p in root.iterdir()), src=str(root), update=update)
 
 
 def say(msg: str) -> None:
@@ -134,7 +162,7 @@ GRANT CONNECT ON DATABASE {DB} TO {DB_OWNER}, {DB_READER};
 GRANT USAGE ON SCHEMA public TO {DB_READER};
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO {DB_READER};
 ALTER DEFAULT PRIVILEGES FOR ROLE {DB_OWNER} IN SCHEMA public GRANT SELECT ON TABLES TO {DB_READER};
-"""
+{MARTIN_SQL}"""
 
 
 TENANTS_REMOVE_SQL = """
@@ -147,6 +175,56 @@ DO $$ DECLARE t record; BEGIN
 END $$;
 WITH d AS (DELETE FROM entitlements.tenants WHERE provider = 'demo' AND tenant_id LIKE 'demo:%' RETURNING tenant_id)
 SELECT string_agg(tenant_id, ', ' ORDER BY tenant_id) FROM d;
+"""
+
+
+# Martin's two tile sources (function sources: Martin passes the tile's z/x/y and the query string as JSON).
+# Each applies its filters in the database, so whatever reaches Martin, a region (and a location type) given is a
+# region kept to: the widget server's tile gateway forces a tenant's grants onto exactly these parameters
+# (tile_scope in widgets/scopes_demo.py). plpgsql, so they can exist before the seed makes the tables they read.
+MARTIN_SQL = r"""
+CREATE OR REPLACE FUNCTION public.demo_locations(z integer, x integer, y integer, query_params json)
+RETURNS bytea LANGUAGE plpgsql STABLE PARALLEL SAFE AS $f$
+DECLARE r text := nullif(query_params->>'region', ''); t text := nullif(query_params->>'location_type', '');
+        mvt bytea;
+BEGIN
+  SELECT ST_AsMVT(q, 'demo_locations', 4096, 'geom') INTO mvt FROM (
+    SELECT ST_AsMVTGeom(ST_Transform(l.geom, 3857), ST_TileEnvelope(z, x, y), 4096, 64, true) AS geom,
+           l.location_id::text AS location_id, l.name, l.location_type, l.region
+    FROM public.locations l
+    WHERE l.geom && ST_Transform(ST_TileEnvelope(z, x, y, margin => 64.0 / 4096), 4326)
+      AND (r IS NULL OR l.region = r) AND (t IS NULL OR l.location_type = t)) q;
+  RETURN mvt;
+END $f$;
+COMMENT ON FUNCTION public.demo_locations(integer, integer, integer, json) IS
+  '{"description": "DEMO: the demo locations (region and location_type filter them)", "vector_layers": [{"id": "demo_locations", "fields": {"location_id": "String", "name": "String", "location_type": "String", "region": "String"}}]}';
+
+CREATE OR REPLACE FUNCTION public.demo_movement(z integer, x integer, y integer, query_params json)
+RETURNS bytea LANGUAGE plpgsql STABLE PARALLEL SAFE AS $f$
+DECLARE r text := nullif(query_params->>'region', '');
+        d integer := CASE WHEN query_params->>'days' ~ '^[0-9]{1,3}$'
+                          THEN least(greatest((query_params->>'days')::integer, 1), 90) ELSE 7 END;
+        mvt bytea;
+BEGIN
+  SELECT ST_AsMVT(q, 'demo_movement', 4096, 'geom') INTO mvt FROM (
+    SELECT ST_AsMVTGeom(ST_Transform(m.geom, 3857), ST_TileEnvelope(z, x, y), 4096, 64, true) AS geom,
+           sum(m.pings)::integer AS pings, sum(m.devices)::integer AS devices
+    FROM public.movement_density m
+    WHERE m.geom && ST_Transform(ST_TileEnvelope(z, x, y, margin => 64.0 / 4096), 4326)
+      AND m.day > (SELECT max(day) FROM public.movement_density) - d
+      AND (r IS NULL OR m.region = r)
+    GROUP BY m.geom) q;
+  RETURN mvt;
+END $f$;
+COMMENT ON FUNCTION public.demo_movement(integer, integer, integer, json) IS
+  '{"description": "DEMO: movement density, pings per ~100 m cell over the last days (region and days filter it)", "vector_layers": [{"id": "demo_movement", "fields": {"pings": "Number", "devices": "Number"}}]}';
+
+ALTER FUNCTION public.demo_locations(integer, integer, integer, json) OWNER TO demo_owner;
+ALTER FUNCTION public.demo_movement(integer, integer, integer, json) OWNER TO demo_owner;
+REVOKE ALL ON FUNCTION public.demo_locations(integer, integer, integer, json),
+                       public.demo_movement(integer, integer, integer, json) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.demo_locations(integer, integer, integer, json),
+                          public.demo_movement(integer, integer, integer, json) TO demo_reader;
 """
 
 
@@ -262,6 +340,8 @@ def cmd_demo_setup(_: argparse.Namespace) -> None:
     say(f"demo: anyone may read files in {IMAGES} (not list it): {ensure_anonymous_read()}")
     b.run(["kubectl", "apply", "-f", "-"], stdin=json.dumps(writer_secret(creds)))
     say(f"demo: Secret {WRITER_SECRET} (the seed job's keys for the bucket)")
+    b.run(["kubectl", "apply", "-f", "-"], stdin=json.dumps(martin_secret(creds)))
+    say(f"demo: Secret {MARTIN_SECRET} (Martin's read-only login)")
 
     if source_registered(creds):
         say(f"demo: source {NAME} registered")
@@ -327,13 +407,16 @@ def wait_for_widgets(timeout: int = 180) -> None:
     say(f"demo: the widget server hasn't synced the demo widgets ({', '.join(sorted(want))}) yet; embeds made anyway")
 
 
-def cmd_demo_publish(_: argparse.Namespace) -> None:
+def cmd_demo_publish(a: argparse.Namespace) -> None:
     """After the seed: the pipeline (and the widgets) onto main. CI builds the pipelines image; once Dagster has
     the demo asset, its automation sensor (started here) materialises it, because it's missing."""
     root = files_root()
     if not root.is_dir():
         raise b.CommandError(f"no {root} here (run from the repository's root, or in the ops image)")
-    widgets.cmd_publish_projects(publish_args(root))
+    register_tiles()        # first: the widgets name the tile server
+    # The chart's hook adds only what main lacks (--add-only): its copy is the ops image's, which can be older than
+    # main (built before the latest edits), and replacing main from it would undo them. Updates come from a checkout.
+    widgets.cmd_publish_projects(publish_args(root, update=not getattr(a, "add_only", False)))
     wait_for_widgets()
     for name in EMBEDS:
         widgets.cmd_add_embed(embed_args(name))
@@ -346,7 +429,8 @@ def cmd_demo_publish(_: argparse.Namespace) -> None:
 
 
 def cmd_demo_remove(a: argparse.Namespace) -> None:
-    say("demo-remove deletes: the embeds demo-internal and demo-tenants, the demo tenants (provider 'demo') with "
+    say("demo-remove deletes: the tile server demo-tiles (Martin goes with the chart), the embeds demo-internal and "
+        "demo-tenants, the demo tenants (provider 'demo') with "
         "their schemas, the demo's files on main of the projects repository, "
         "the source and store `demo` (and their NetworkPolicy), the sandbox schema "
         f"`{NAME}` with its tables, the buckets `{NAME}` and `{IMAGES}` with their files (and anonymous read "
@@ -373,6 +457,9 @@ def cmd_demo_remove(a: argparse.Namespace) -> None:
         widgets.cmd_unpublish_projects(publish_args(root))
     else:
         say(f"demo: no {root} here: run demo-remove from the repository's root to remove the demo's files")
+    if TILES in tiles.mirror():
+        tiles.cmd_remove_tiles(argparse.Namespace(name=TILES))
+    b.run(["kubectl", "-n", "vetinari", "delete", "secret", MARTIN_SECRET, "--ignore-not-found"])
     for kind in ("source", "store"):
         outside.cmd_remove(argparse.Namespace(name=NAME), kind)
     b.psql(f"DROP SCHEMA IF EXISTS {NAME} CASCADE;")
@@ -391,8 +478,11 @@ def cmd_demo_remove(a: argparse.Namespace) -> None:
 def add_parsers(sub) -> None:
     sub.add_parser("demo-setup", help="make or repair the demo set's database login, bucket, sandbox schema, "
                    "source and store (idempotent)").set_defaults(fn=cmd_demo_setup)
-    sub.add_parser("demo-publish", help="put the demo's pipeline and widgets on main of the projects repository "
-                   "(replacing older versions of them)").set_defaults(fn=cmd_demo_publish)
+    sp = sub.add_parser("demo-publish", help="put the demo's pipeline and widgets on main of the projects repository "
+                        "(replacing older versions of them), register Martin and the embeds")
+    sp.add_argument("--add-only", action="store_true",
+                    help="only add files main lacks (the chart's hook: its copy may be older than main)")
+    sp.set_defaults(fn=cmd_demo_publish)
     sp = sub.add_parser("demo-remove", help="remove what demo-setup and demo-publish made (asks first)")
     sp.add_argument("--yes", action="store_true", help="don't ask")
     sp.set_defaults(fn=cmd_demo_remove)

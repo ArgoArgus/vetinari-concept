@@ -411,12 +411,27 @@ async def api_tiles(request: Request):
         embed, origin = await _public_gate(request, widget, rate=TILE_RATE, key_rate=KEY_TILE_RATE, bucket=":tiles")
         scope = await _tenant(request, embed)
         return await _dataset_response(request, await _revision(None), scope, origin)
-    embed, origin = await _public_gate(request, rate=TILE_RATE, key_rate=KEY_TILE_RATE, bucket=":tiles")
+    # A private tile server (add-tiles --upstream) has no address outside the cluster: every embed's map gets its
+    # tiles here, named by the widget that shows them (?w=), which the key (and a tenant's grants) must allow.
+    private = await _private_server(request.path_params["server"])
+    widget = request.query_params.get("w")
+    if private and not widget:
+        raise ApiError("param_invalid", 400, "a private tile server's tiles name the widget that shows them (?w=)")
+    embed, origin = await _public_gate(request, widget if private else None, rate=TILE_RATE,
+                                       key_rate=KEY_TILE_RATE, bucket=":tiles")
     scope = await _tenant(request, embed)
-    if scope is None:
+    if scope is None and not private:
         raise ApiError("not_found", 404, "the tile gateway serves tenant embeds; other maps load tiles directly")
-    params = {k: v for k, v in request.query_params.items() if k != "key"}
+    if scope is not None and private and not scope.allows_widget(widget):
+        raise ApiError("widget_not_granted", 403, f"the tenant isn't granted {widget!r}")
+    params = {k: v for k, v in request.query_params.items() if k not in ("key", "w")}
     return await _tile_response(request.path_params, params, scope, origin, await _revision(None))
+
+
+async def _private_server(name: str) -> bool:
+    from playground_helpers import tile_servers
+
+    return bool((await asyncio.to_thread(tile_servers)).get(name, {}).get("private"))
 
 
 def _dataset_query(request: Request, ds, scope) -> tuple[dict, list, str | None]:
@@ -508,7 +523,8 @@ async def _dataset_response(request: Request, rev, scope, origin: str | None, *,
 
 async def _tile_response(p: dict, params: dict, scope, origin: str | None, rev) -> Response:
     """One tile for a tenant's scope (tilegate.py decides what is asked of the tile server, by the revision's
-    tile_scope for the source)."""
+    tile_scope for the source); without a scope (staff, an unscoped embed of a private server's tiles), the
+    query as asked."""
     from playground_helpers import tile_servers
 
     servers = await asyncio.to_thread(tile_servers)
@@ -516,7 +532,8 @@ async def _tile_response(p: dict, params: dict, scope, origin: str | None, rev) 
     if server is None:
         raise ApiError("not_found", 404, f"no tile server {p['server']!r}")
     try:
-        query = tilegate.scoped_query(rev.tile_scopes.get(f"{p['server']}/{p['source']}"), params, scope)
+        query = (dict(sorted(params.items())) if scope is None
+                 else tilegate.scoped_query(rev.tile_scopes.get(f"{p['server']}/{p['source']}"), params, scope))
         z, x, y = int(p["z"]), int(p["x"]), int(p["y"])
     except tilegate.Refused as e:
         raise ApiError(e.code, e.status, e.message) from None
@@ -595,8 +612,8 @@ async def g_render(request: Request):
                               nocache=request.query_params.get("_nocache") == "1", scope=scope)
     if scope is not None:     # a tenant preview's map tiles come from g_tiles (the page has no key or token)
         layout = tilegate.for_preview(layout, PUBLIC_URL, request.query_params["_tenant"], request.query_params.get("_ref"))
-    else:                     # a dataset's tiles too, from this revision (a branch preview's own datasets)
-        layout = tilegate.datasets_for_gallery(layout, PUBLIC_URL, request.query_params.get("_ref"))
+    else:                     # dataset and private-server tiles too (a branch preview's own datasets)
+        layout = tilegate.for_gallery(layout, PUBLIC_URL, request.query_params.get("_ref"))
     return _json(layout)
 
 
@@ -608,9 +625,10 @@ async def g_tiles(request: Request):
     if request.path_params.get("server", "curated") == "curated":     # any preview, on any branch (?_ref=)
         return await _dataset_response(request, await _revision(request.query_params.get("_ref")), scope, None,
                                        gallery=True)
-    if scope is None:
-        raise ApiError("not_found", 404, "gallery tiles are for previews as a tenant (?_tenant=...)")
-    params = {k: v for k, v in request.query_params.items() if k not in ("_tenant", "_ref")}
+    if scope is None and not await _private_server(request.path_params["server"]):
+        raise ApiError("not_found", 404, "gallery tiles are for previews as a tenant (?_tenant=...) and private "
+                                         "tile servers")
+    params = {k: v for k, v in request.query_params.items() if k not in ("_tenant", "_ref", "w")}
     return await _tile_response(request.path_params, params, scope, None,
                                 await _revision(request.query_params.get("_ref")))
 
