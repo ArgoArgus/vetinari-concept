@@ -31,10 +31,11 @@ and the wildcard Ingress.
       Centurion (its own PostGIS database and bucket, registered as a source
       and a store), a movement-to-measurement pipeline, five widgets, two
       demo tenants, an optional Martin. In order:
-  - [ ] Step 1's seed job (the chart `vetinari-demo` is in: `task demo`, demo-db with PostGIS, the
-        source and store `demo`, the sandbox schema `demo`; `playgroundctl demo-setup` / `demo-remove`).
-  - [ ] Steps 2–3: the data and the pipeline.
-  - [ ] Steps 4–5: widgets, scopes, tenants, embeds.
+  - [ ] Step 5: the two demo tenants (Harbor Foods: north and central, shops and kiosks;
+        Summit Logistics: every region, depots and stations, `owner_contact`), the
+        governed column, the embeds. Done: the chart and `demo-setup` (step 1), the seed
+        and pictures (step 2), the pipeline, materialised by Dagster's automation sensor
+        (step 3), the five widgets and the scope kind `demo_location` (step 4).
   - [ ] Martin (`demo.martin.enabled`).
   - [ ] Step 6: `task demo:remove` and the `demo` check layer; DEMO.md and
         README.
