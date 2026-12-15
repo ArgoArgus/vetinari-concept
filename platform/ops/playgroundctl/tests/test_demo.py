@@ -131,3 +131,21 @@ def test_the_automation_sensor_is_started_once_it_exists(monkeypatch):
     monkeypatch.setattr(demo, "dagster_gql", lambda q, **v: {"sensorOrError": {"__typename": "Sensor",
                                                                                  "sensorState": {"status": "RUNNING"}}})
     assert demo.start_automation() == "running"
+
+
+def test_the_embeds_are_fixed_demo_keys_and_the_tenant_one_serves_only_demo_tenants(monkeypatch):
+    import re
+    monkeypatch.setattr(b, "DOMAIN", "playground.localhost")
+    internal, tenants = demo.embed_args("demo-internal"), demo.embed_args("demo-tenants")
+    for a in (internal, tenants):
+        assert re.fullmatch(r"pgw_[A-Za-z0-9]{24}", a.key) and a.replace and not a.rotate_secret
+        assert a.origin == ["https://demo.playground.localhost"] and all(w.startswith("demo-") for w in a.widget)
+    assert internal.unscoped and not internal.tenant and "demo-locations-admin" in internal.widget
+    assert tenants.tenant and tenants.tenants == ["demo:*"] and "demo-locations-admin" not in tenants.widget
+    assert tenants.secret_to == "vetinari/demo-tenants-embed"
+
+
+def test_removal_touches_only_demo_tenants():
+    sql = demo.TENANTS_REMOVE_SQL
+    assert sql.count("provider = 'demo' AND tenant_id LIKE 'demo:%'") == 2
+    assert "governed_columns" not in sql

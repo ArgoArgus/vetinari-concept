@@ -67,19 +67,42 @@ import dagster as dg
 import psycopg
 from playground_helpers import sandbox_url
 
+PROVIDER = "billing"   # this asset's tenants; other providers' (the demo set's, another system's) aren't touched
+
 @dg.asset(group_name="tenancy")
 def tenants() -> dg.MaterializeResult:
-    """Tenants and their grants, from curated.subscriptions (one row per customer and region)."""
-    with psycopg.connect(sandbox_url()) as con:
-        con.execute("DELETE FROM entitlements.tenants")          # grants go with them (ON DELETE CASCADE)
-        con.execute("""INSERT INTO entitlements.tenants (tenant_id, name, provider, external_id, starts, ends, version)
-                       SELECT DISTINCT customer_id, customer_name, 'billing', customer_id, starts, ends, md5(now()::text)
-                       FROM curated.subscriptions""")
+    """Tenants and their grants, from curated.subscriptions (one row per customer and region).
+
+    Never deletes a tenant: one that has gone from the subscriptions is made inactive (its tokens stop
+    working, and it can come back), and only this provider's tenants and grants change."""
+    with psycopg.connect(sandbox_url()) as con:   # one transaction: readers never see it half-written
+        con.execute("""INSERT INTO entitlements.tenants (tenant_id, name, provider, external_id, active, starts, ends)
+                       SELECT DISTINCT customer_id, customer_name, %(p)s, customer_id, true, starts, ends
+                       FROM curated.subscriptions
+                       ON CONFLICT (tenant_id) DO UPDATE SET name = excluded.name, active = true,
+                         starts = excluded.starts, ends = excluded.ends, synced_at = now()""", {"p": PROVIDER})
+        con.execute("""UPDATE entitlements.tenants SET active = false, synced_at = now()
+                       WHERE provider = %(p)s AND active
+                         AND tenant_id NOT IN (SELECT customer_id FROM curated.subscriptions)""", {"p": PROVIDER})
+        con.execute("""DELETE FROM entitlements.grants g USING entitlements.tenants t
+                       WHERE g.tenant_id = t.tenant_id AND t.provider = %(p)s""", {"p": PROVIDER})
         con.execute("""INSERT INTO entitlements.grants (tenant_id, dimension, value)
                        SELECT DISTINCT customer_id, 'region', region FROM curated.subscriptions""")
-        n = con.execute("SELECT count(*) FROM entitlements.tenants").fetchone()[0]
-    return dg.MaterializeResult(metadata={"tenants": n})
+        # version keys the widget server's caches: it changes exactly when a tenant's grants do
+        con.execute("""UPDATE entitlements.tenants t SET version = v.version
+                       FROM (SELECT t.tenant_id, md5(coalesce(string_agg(g.dimension || '=' || g.value, ','
+                                                     ORDER BY g.dimension, g.value), '')) AS version
+                             FROM entitlements.tenants t LEFT JOIN entitlements.grants g USING (tenant_id)
+                             WHERE t.provider = %(p)s GROUP BY t.tenant_id) v
+                       WHERE t.tenant_id = v.tenant_id AND t.version IS DISTINCT FROM v.version""", {"p": PROVIDER})
+        n = con.execute("SELECT count(*) FROM entitlements.tenants WHERE provider = %(p)s AND active",
+                        {"p": PROVIDER}).fetchone()[0]
+    return dg.MaterializeResult(metadata={"active tenants": n})
 ```
+
+Tenants are never deleted, only made inactive: a token names its tenant, and
+an inactive one is refused (`tenant_inactive`) where a deleted one would leave
+nothing to explain it. Each provider's asset keeps to its own `provider`.
 
 It can't be tested in a notebook (a person reads the contract, not writes
 it): merge it, materialise it, and check the Tenants page of the gallery.

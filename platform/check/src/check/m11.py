@@ -47,6 +47,7 @@ EMBED = f"check-tenants-{RUN}"
 SECRET = f"vetinari/{EMBED}"
 CTL = ["uv", "run", "--quiet", "--project", "platform/ops/playgroundctl", "playgroundctl"]
 A, B = f"check-a-{RUN}", f"check-b-{RUN}"
+GOVERNED: list[str] = []   # the governed columns the fixtures added (teardown removes these, never others)
 CARD, LISTER, ACCOUNTS, INTERNAL = (f"check-t-card-{RUN}", f"check-t-list-{RUN}", f"check-t-accounts-{RUN}",
                                     f"check-internal-{RUN}")
 NORTH, SOUTH = "n1", "s1"
@@ -160,7 +161,6 @@ def setup(bot) -> bool:
 INSERT INTO entitlements.grants (tenant_id, dimension, value)
   VALUES ('{A}', 'region', 'north'), ('{A}', 'column', 'contact'), ('{A}', 'dataset', 'accounts'),
          ('{B}', 'region', 'south');
-INSERT INTO entitlements.governed_columns (column_name) VALUES ('contact'), ('phone') ON CONFLICT DO NOTHING;
 SELECT entitlements.ensure_tenant('{A}');
 SET ROLE pipelines;
 CREATE TABLE {schema_of(A)}.accounts AS SELECT '{A}'::text AS tenant_id, i AS account FROM generate_series(1, 3) i;
@@ -169,6 +169,10 @@ RESET ROLE;
     if not R.true("the contract tables take two fixture tenants (as the sandbox superuser)", made.returncode == 0,
                   (made.stderr or made.stdout).strip()[-200:]):
         return False
+    # Only what wasn't governed already is ours to remove again: a team's own governed `contact` stays.
+    added = sql("INSERT INTO entitlements.governed_columns (column_name) VALUES ('contact'), ('phone') "
+                "ON CONFLICT DO NOTHING RETURNING column_name;\n")
+    GOVERNED[:] = [c for c in added.stdout.split() if c in ("contact", "phone")]
     bot.put(FIXTURE_PATH, FIXTURE, f"m11: add fixtures {RUN}")
     ctl("add-embed", EMBED, "--origin", ORIGIN, "--all-widgets", "--tenant", "--tenants", A, "--tenants", B,
         "--secret-to", SECRET, "--description", "check.m11 (removed by the check)")
@@ -185,9 +189,9 @@ def teardown(bot) -> None:
         except Exception as e:  # noqa: BLE001 - clean up the rest anyway
             R.bad(f"cleanup: {e}"[:200])
     schema = schema_of(A)
+    ours = ", ".join(f"'{c}'" for c in GOVERNED) or "NULL"
     sql(f"""DELETE FROM entitlements.tenants WHERE tenant_id IN ('{A}', '{B}');
-DELETE FROM entitlements.governed_columns WHERE column_name IN ('contact', 'phone')
-  AND NOT EXISTS (SELECT 1 FROM entitlements.grants WHERE dimension = 'column' AND value IN ('contact', 'phone'));
+DELETE FROM entitlements.governed_columns WHERE column_name IN ({ours});
 DROP SCHEMA IF EXISTS {schema} CASCADE;
 DROP ROLE IF EXISTS {schema};
 """)

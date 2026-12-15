@@ -47,6 +47,26 @@ S3_ENDPOINT = "http://seaweedfs-s3.vetinari.svc:8333"
 DESCRIPTION = "DEMO: fake data (Centurion, South Africa); see docs/demo-plan.md"
 
 
+# The demo's embeds (fixed DEMO-ONLY keys, so a demo page's snippet keeps working): one for the team, unscoped;
+# one for the demo tenants (a tenant token per call), its server secret in the Secret demo-tenants-embed.
+TENANT_WIDGETS = ["demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary"]
+EMBEDS = {
+    "demo-internal": {"key": "pgw_DemoInternal000000000000", "widgets": TENANT_WIDGETS + ["demo-locations-admin"],
+                      "tenant": False},
+    "demo-tenants": {"key": "pgw_DemoTenants0000000000000", "widgets": TENANT_WIDGETS, "tenant": True,
+                     "secret_to": "vetinari/demo-tenants-embed"},
+}
+
+
+def embed_args(name: str) -> argparse.Namespace:
+    e = EMBEDS[name]
+    return argparse.Namespace(
+        name=name, origin=[f"https://demo.{b.DOMAIN}"], widget=list(e["widgets"]), remove_origin=[], remove_widget=[],
+        replace=True, rotate_secret=False, all_widgets=False, key=e["key"], if_missing=False,
+        description="DEMO: the demo set's embed (docs/demo-plan.md)", tenant=e["tenant"],
+        tenants=["demo:*"] if e["tenant"] else [], secret_to=e.get("secret_to"), unscoped=not e["tenant"])
+
+
 def files_root() -> Path:
     """The demo's files for the projects repository, laid out like projects/: in the ops image
     (PLAYGROUND_SEED_ROOT/demo/projects), or demo/projects of this checkout."""
@@ -114,6 +134,19 @@ GRANT CONNECT ON DATABASE {DB} TO {DB_OWNER}, {DB_READER};
 GRANT USAGE ON SCHEMA public TO {DB_READER};
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO {DB_READER};
 ALTER DEFAULT PRIVILEGES FOR ROLE {DB_OWNER} IN SCHEMA public GRANT SELECT ON TABLES TO {DB_READER};
+"""
+
+
+TENANTS_REMOVE_SQL = """
+DO $$ DECLARE t record; BEGIN
+  FOR t IN SELECT tenant_id, entitlements.tenant_name(tenant_id) AS n FROM entitlements.tenants
+           WHERE provider = 'demo' AND tenant_id LIKE 'demo:%' LOOP
+    EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', t.n);
+    EXECUTE format('DROP ROLE IF EXISTS %I', t.n);
+  END LOOP;
+END $$;
+WITH d AS (DELETE FROM entitlements.tenants WHERE provider = 'demo' AND tenant_id LIKE 'demo:%' RETURNING tenant_id)
+SELECT string_agg(tenant_id, ', ' ORDER BY tenant_id) FROM d;
 """
 
 
@@ -281,6 +314,19 @@ def start_automation(timeout: int = 720) -> str:
         time.sleep(20)
 
 
+def wait_for_widgets(timeout: int = 180) -> None:
+    """The widget server syncs main every few seconds; the embeds name its demo widgets."""
+    deadline = time.time() + timeout
+    want = set(EMBEDS["demo-internal"]["widgets"])
+    while time.time() < deadline:
+        out = b.run(["kubectl", "-n", "vetinari", "exec", "deploy/widgets", "--", "sh", "-c",
+                     "ls /git/repo/current/widgets/"], check=False).stdout
+        if {"demo_locations.py", "demo_admin.py"} <= set(out.split()):
+            return
+        time.sleep(5)
+    say(f"demo: the widget server hasn't synced the demo widgets ({', '.join(sorted(want))}) yet; embeds made anyway")
+
+
 def cmd_demo_publish(_: argparse.Namespace) -> None:
     """After the seed: the pipeline (and the widgets) onto main. CI builds the pipelines image; once Dagster has
     the demo asset, its automation sensor (started here) materialises it, because it's missing."""
@@ -288,6 +334,9 @@ def cmd_demo_publish(_: argparse.Namespace) -> None:
     if not root.is_dir():
         raise b.CommandError(f"no {root} here (run from the repository's root, or in the ops image)")
     widgets.cmd_publish_projects(publish_args(root))
+    wait_for_widgets()
+    for name in EMBEDS:
+        widgets.cmd_add_embed(embed_args(name))
     state = start_automation()
     if state == "not there yet":
         say(f"demo: Dagster has no {SENSOR['sensorName']} yet (CI still building?): run playgroundctl demo-publish "
@@ -297,7 +346,8 @@ def cmd_demo_publish(_: argparse.Namespace) -> None:
 
 
 def cmd_demo_remove(a: argparse.Namespace) -> None:
-    say("demo-remove deletes: the demo's files on main of the projects repository, "
+    say("demo-remove deletes: the embeds demo-internal and demo-tenants, the demo tenants (provider 'demo') with "
+        "their schemas, the demo's files on main of the projects repository, "
         "the source and store `demo` (and their NetworkPolicy), the sandbox schema "
         f"`{NAME}` with its tables, the buckets `{NAME}` and `{IMAGES}` with their files (and anonymous read "
         f"of {IMAGES}), the identities {WRITER} and {READER}, "
@@ -308,6 +358,16 @@ def cmd_demo_remove(a: argparse.Namespace) -> None:
         if input("Remove them? [y/N] ").strip().lower() != "y":
             say("nothing removed")
             return
+    for name, e in EMBEDS.items():
+        if name in widgets.mirror():
+            widgets.cmd_remove_embed(argparse.Namespace(name=name))
+        if e.get("secret_to"):
+            ns, secret = e["secret_to"].split("/")
+            b.run(["kubectl", "-n", ns, "delete", "secret", secret, "--ignore-not-found"])
+    # The demo tenants (provider 'demo' only; a team's tenants are never touched), their schemas and roles.
+    # The governed column owner_contact stays: un-governing it could expose a team's own column of that name.
+    gone = b.psql(TENANTS_REMOVE_SQL)
+    say(f"demo: tenants removed: {gone or 'none'}")
     root = files_root()
     if root.is_dir():
         widgets.cmd_unpublish_projects(publish_args(root))

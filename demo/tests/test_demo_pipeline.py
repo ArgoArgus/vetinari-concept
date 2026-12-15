@@ -98,3 +98,27 @@ def test_on_the_generated_data_most_locations_get_visits():
     per_day = out[out.metric == "visits"].groupby("period_start").value.sum()
     assert len(per_day) == 3 and (per_day > 50).all()
     assert len(out[out.origin == "survey"]) == len(locs) * 2 * 2
+
+
+T = load("demo_tenants", ROOT / "demo/projects/pipelines/pipelines/assets/demo_tenants.py")
+
+
+def test_the_demo_tenants_have_different_scopes_and_only_demo_ids():
+    assert all(t.startswith("demo:") for t in T.TENANTS)
+    harbor, summit = T.TENANTS["demo:harbor-foods"]["grants"], T.TENANTS["demo:summit-logistics"]["grants"]
+    assert set(harbor["region"]) == {"north", "central"} and set(harbor["location_type"]) == {"shop", "kiosk"}
+    assert summit["region"] == ["*"] and set(summit["location_type"]) == {"depot", "station"}
+    assert "owner_contact" in summit["column"] and "column" not in harbor
+    assert set(summit["dataset"]) == {"visits_export"}
+    widgets = {"demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary"}
+    assert set(harbor["widget"]) < widgets and "widget" not in summit     # no widget grants: every tenant-safe one
+
+
+def test_the_tenants_asset_never_deletes_tenants_and_versions_its_definitions():
+    src = (ROOT / "demo/projects/pipelines/pipelines/assets/demo_tenants.py").read_text()
+    assert "DELETE FROM entitlements.tenants" not in src and "TRUNCATE" not in src.upper()
+    assert "DELETE FROM entitlements.governed_columns" not in src
+    assert "t.provider = %(p)s" in src                                  # grants replaced for demo tenants only
+    assert len(T.VERSION) == 12
+    spec = T.demo_tenants.specs_by_key[next(iter(T.demo_tenants.specs_by_key))]
+    assert spec.code_version == T.VERSION
