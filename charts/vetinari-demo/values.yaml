@@ -2,9 +2,22 @@ global:
   domain: playground.localhost
   images:
     ops: vetinari-ops:dev
+    pipelineBase: playground-pipeline-base:dev
 
 demo:
   db:
     # Postgres 18.6 (as the sandbox) with PostGIS 3.7.0: platform/versions.yaml.
     image: ghcr.io/cloudnative-pg/postgis:18.6-3.7.0-standard-trixie
     storage: 2Gi
+  # The fake data (files/seed/demo_seed.py). The seed job makes it once; change
+  # version (or any number here) to make it again. Same seed, same data; the
+  # movement window ends yesterday.
+  seed:
+    version: "1"
+    seed: 2026
+    locations: 500
+    devices: 5000
+    days: 90
+    months: 24
+    # Placeholder pictures per location (1 or 2: a storefront, and for some a logo).
+    images: 2

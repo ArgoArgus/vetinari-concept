@@ -1,0 +1,103 @@
+"""The demo set's fake data: deterministic, inside Centurion, plausible, and shaped for the demo."""
+
+import datetime as dt
+import importlib.util
+import pathlib
+
+import numpy as np
+import pandas as pd
+import pytest
+
+_spec = importlib.util.spec_from_file_location(
+    "demo_seed", pathlib.Path(__file__).parents[1] / "files" / "seed" / "demo_seed.py")
+S = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(S)
+
+END = dt.date(2026, 12, 14)
+
+
+@pytest.fixture(scope="module")
+def locs():
+    return S.make_locations(7, 300)
+
+
+@pytest.fixture(scope="module")
+def feats(locs):
+    return S.make_features(7, locs, END)
+
+
+def test_the_same_seed_gives_the_same_data(locs):
+    again = S.make_locations(7, 300)
+    pd.testing.assert_frame_equal(locs, again)
+    assert not S.make_locations(8, 300).location_id.equals(locs.location_id)
+
+
+def test_locations_are_in_centurion_with_every_region_and_type(locs):
+    assert S.in_bbox(locs.lat, locs.lon).all()
+    assert locs.location_id.is_unique and locs.name.is_unique
+    assert set(locs.region) == set(S.REGIONS)
+    assert set(locs.location_type) == set(S.TYPES)
+    shops = (locs.location_type == "shop").mean()
+    assert 0.35 < shops < 0.55
+
+
+def test_regions_follow_the_compass_from_the_centre():
+    lat, lon = S.CENTRE
+    assert S.region_of([lat], [lon])[0] == "central"
+    assert S.region_of([lat + 0.08], [lon])[0] == "north"
+    assert S.region_of([lat - 0.08], [lon])[0] == "south"
+    assert S.region_of([lat], [lon + 0.08])[0] == "east"
+    assert S.region_of([lat], [lon - 0.08])[0] == "west"
+
+
+def test_features_are_plausible_and_contacts_made_up(locs, feats):
+    assert len(feats) == len(locs)
+    by_type = feats.join(locs.set_index("location_id"), on="location_id").groupby("location_type").size_sqm.median()
+    assert by_type["kiosk"] < by_type["shop"] < by_type["depot"]
+    assert feats.owner_contact.str.endswith("@example.com").all()
+    assert (feats.staff_count >= 1).all()
+    assert feats.survey_date.max() <= END
+
+
+def test_indices_are_monthly_between_0_and_10(locs, feats):
+    idx = S.make_indices(7, locs, feats, 12, END)
+    assert len(idx) == len(locs) * 12 * 2
+    assert idx.value.between(0, 10).all()
+    assert set(idx.metric) == {"sophistication_index", "size_index"}
+    assert {d.day for d in idx.period_start} == {1} and max(idx.period_start) == END.replace(day=1)
+    soph = idx[idx.metric == "sophistication_index"].join(locs.set_index("location_id"), on="location_id")
+    assert soph.groupby("location_type").value.mean()["kiosk"] < soph.groupby("location_type").value.mean()["station"]
+
+
+def test_movement_is_pings_near_locations_on_that_day(locs):
+    devices = S.make_devices(7, locs, 200)
+    weekday, saturday = dt.date(2026, 12, 9), dt.date(2026, 12, 12)
+    day = S.movement_day(7, locs, devices, weekday, END)
+    assert list(day.columns) == ["device_id", "ts", "lat", "lon", "accuracy_m"]
+    assert str(day.ts.dt.tz) == "UTC" and len(day) > 500
+    local = day.ts.dt.tz_convert("Africa/Johannesburg").dt.date
+    assert (local == weekday).mean() > 0.97                  # a few late visits run past midnight
+    nearest = np.array([S.km(a, o, locs.lat.to_numpy(), locs.lon.to_numpy()).min() for a, o in zip(day.lat, day.lon)])
+    assert (nearest < 0.1).mean() > 0.6                       # mostly at a location (pings on the way are farther)
+    assert S.movement_day(7, locs, devices, weekday, END).equals(day)
+    sat = S.movement_day(7, locs, devices, saturday, END)
+    assert len(sat) != len(day)
+
+
+def test_one_or_two_pictures_per_location_as_svg_at_a_public_url(locs):
+    rows, svgs = S.make_images(7, locs, "https://s3.example.test/demo-images/")
+    per = rows.groupby("location_id").size()
+    assert set(per.index) == set(locs.location_id) and set(per) <= {1, 2} and (per == 2).mean() > 0.4
+    assert (rows[rows.position == 1].kind == "storefront").all()
+    assert rows.url.str.startswith("https://s3.example.test/demo-images/pictures/").all()
+    assert len(svgs) == len(rows)
+    import xml.etree.ElementTree as ET
+    for path, svg in list(svgs.items())[:40]:
+        root = ET.fromstring(svg)                               # well-formed, names escaped
+        assert root.tag.endswith("svg") and path.endswith(".svg")
+    name = locs.name.iat[0]
+    assert name in svgs[rows.url.iat[0].split("/demo-images/")[1]]
+    again_rows, again = S.make_images(7, locs, "https://s3.example.test/demo-images/")
+    assert again == svgs
+    one, _ = S.make_images(7, locs, "https://x/demo-images", per_location=1)
+    assert (one.groupby("location_id").size() == 1).all()

@@ -210,6 +210,7 @@ tasks:
         echo "== widget server";      PYTHONPATH=platform/widgets-server uv run --quiet --no-project --python 3.13 \
           --with pytest==9.2.0 --with httpx==0.28.1 --with starlette==1.10.0 --with jinja2==3.1.6 \
           --with-editable ./sdk/helpers python -m pytest -q platform/widgets-server/tests
+        echo "== demo set";        (cd sdk/helpers && uv run --quiet python -m pytest -q ../../charts/vetinari-demo/tests ../../demo/tests)
 
   check:
     desc: "Run the end-to-end check (task check -- --only 2-workspace, task check -- --quick)"

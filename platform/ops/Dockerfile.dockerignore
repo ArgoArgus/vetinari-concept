@@ -4,6 +4,7 @@
 !platform/ops/playgroundctl/pyproject.toml
 !platform/ops/playgroundctl/src
 !projects
+!demo/projects
 **/__pycache__
 **/.venv
 **/.pytest_cache

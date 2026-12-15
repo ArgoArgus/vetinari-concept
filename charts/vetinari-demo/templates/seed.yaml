@@ -1,0 +1,83 @@
+{{- /*
+The demo's fake data (files/seed/demo_seed.py): tables in demo-db as
+demo_owner (CNPG's Secret demo-db-app), movement Parquet in the bucket demo
+with the demo-writer keys (the Secret demo-setup writes). After demo-setup;
+does nothing when demo_meta already holds these settings.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vetinari-demo-seed
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-100"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  demo_seed.py: |-
+{{ .Files.Get "files/seed/demo_seed.py" | indent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: demo-seed
+  labels:
+    {{- include "vetinari.labels" . | nindent 4 }}
+    app.kubernetes.io/name: demo-seed
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "20"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 2400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/part-of: vetinari
+        app.kubernetes.io/name: demo-seed
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: seed
+          image: {{ include "vetinari.image" (dict "ctx" . "name" "pipelineBase") }}
+          imagePullPolicy: IfNotPresent
+          command: [python, /seed/demo_seed.py]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: DEMO_VERSION, value: {{ .Values.demo.seed.version | quote }}}
+            - {name: DEMO_SEED, value: {{ .Values.demo.seed.seed | quote }}}
+            - {name: DEMO_LOCATIONS, value: {{ .Values.demo.seed.locations | quote }}}
+            - {name: DEMO_DEVICES, value: {{ .Values.demo.seed.devices | quote }}}
+            - {name: DEMO_DAYS, value: {{ .Values.demo.seed.days | quote }}}
+            - {name: DEMO_MONTHS, value: {{ .Values.demo.seed.months | quote }}}
+            - {name: DEMO_IMAGES, value: {{ .Values.demo.seed.images | quote }}}
+            # The pictures' public address: SeaweedFS through Traefik (anonymous read of demo-images).
+            - {name: DEMO_IMAGE_BASE, value: {{ include "vetinari.url" (dict "ctx" . "host" "s3") }}/demo-images}
+            - {name: PGHOST, value: demo-db-rw.{{ .Release.Namespace }}.svc}
+            - name: PGDATABASE
+              valueFrom: {secretKeyRef: {name: demo-db-app, key: dbname}}
+            - name: PGUSER
+              valueFrom: {secretKeyRef: {name: demo-db-app, key: username}}
+            - name: PGPASSWORD
+              valueFrom: {secretKeyRef: {name: demo-db-app, key: password}}
+          envFrom:
+            - secretRef: {name: demo-writer}
+          resources:
+            requests: {cpu: 200m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - {name: seed, mountPath: /seed, readOnly: true}
+      volumes:
+        - name: seed
+          configMap: {name: vetinari-demo-seed}

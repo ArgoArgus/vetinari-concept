@@ -177,3 +177,4 @@ apps:
     set:
       global.domain: $PLAYGROUND_DOMAIN
       global.images.ops: $VETINARI_DEV_REGISTRY/vetinari-ops:$VETINARI_TAG
+      global.images.pipelineBase: $VETINARI_DEV_REGISTRY/playground-pipeline-base:$VETINARI_TAG

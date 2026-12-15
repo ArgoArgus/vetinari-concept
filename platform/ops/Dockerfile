@@ -24,6 +24,8 @@ COPY platform/ops/bin/ /usr/local/bin/
 # The seed copy of the projects repository (playgroundctl publish-projects and
 # the first import into Gitea read it here instead of from a git checkout).
 COPY projects /opt/vetinari/projects
+# The demo set's files for the projects repository (playgroundctl demo-setup publishes them).
+COPY demo/projects /opt/vetinari/demo/projects
 ENV PLAYGROUND_SEED_ROOT=/opt/vetinari
 
 RUN useradd --uid 1000 --create-home ops

@@ -40,7 +40,8 @@ def test_the_sandbox_schema_is_like_curated():
 
 def test_the_bucket_identities_touch_only_the_demo_bucket(kv):
     writer, reader = demo.identities(demo.credentials())
-    assert writer.actions() == ["Read:demo", "Write:demo", "List:demo"]
+    assert writer.actions() == ["Read:demo", "Write:demo", "List:demo",
+                                "Read:demo-images", "Write:demo-images", "List:demo-images"]
     assert reader.actions() == ["Read:demo", "List:demo"]
 
 
@@ -69,3 +70,45 @@ def test_add_commands_get_the_secret_on_stdin(monkeypatch):
     seen = {}
     demo._with_stdin("s3cret", lambda a: seen.update(line=__import__("sys").stdin.readline()), demo.source_args())
     assert seen["line"] == "s3cret\n"
+
+
+class FakeWeed:
+    """s3.configure for the anonymous identity: add actions, or delete the identity."""
+    def __init__(self, actions):
+        self.ids = {"anonymous": {"name": "anonymous", "actions": list(actions)}} if actions is not None else {}
+
+    def identities(self):
+        return self.ids
+
+    def weed(self, cmd):
+        parts = cmd.split()
+        if "-delete" in parts:
+            self.ids.pop("anonymous", None)
+        else:
+            acts = parts[parts.index("-actions") + 1].split(",")
+            have = self.ids.setdefault("anonymous", {"name": "anonymous", "actions": []})["actions"]
+            have += [a for a in acts if a not in have]
+        return ""
+
+
+@pytest.mark.parametrize("before", [None, [], ["Read:somebody-elses"]])
+def test_anonymous_gets_read_on_the_pictures_alone_and_loses_only_that(monkeypatch, before):
+    fake = FakeWeed(before)
+    monkeypatch.setattr(b, "s3_identities", fake.identities)
+    monkeypatch.setattr(b, "weed", fake.weed)
+    assert demo.ensure_anonymous_read() == "added"
+    assert demo.ensure_anonymous_read() == "unchanged"
+    assert set(fake.ids["anonymous"]["actions"]) == set(before or []) | {"Read:demo-images"}
+    assert demo.drop_anonymous_read() == "removed"
+    assert (fake.ids.get("anonymous") or {}).get("actions", []) == (before or [])
+    assert demo.drop_anonymous_read() == "not there"
+
+
+def test_the_demo_files_are_published_from_their_own_root(tmp_path, monkeypatch):
+    (tmp_path / "demo" / "projects" / "pipelines").mkdir(parents=True)
+    (tmp_path / "demo" / "projects" / "widgets").mkdir()
+    monkeypatch.setenv("PLAYGROUND_SEED_ROOT", str(tmp_path))
+    a = demo.publish_args(demo.files_root())
+    assert a.paths == ["pipelines", "widgets"] and a.update and a.src == str(tmp_path / "demo" / "projects")
+    monkeypatch.delenv("PLAYGROUND_SEED_ROOT")
+    assert str(demo.files_root()) == "demo/projects"

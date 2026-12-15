@@ -32,7 +32,9 @@ if REGISTRY:
     default_registry(REGISTRY)
 # One update at a time: image pulls and database inits otherwise pile onto
 # the disk together, which on an HDD stalls the API server.
-update_settings(max_parallel_updates=1, k8s_upsert_timeout_secs=900)
+# Longer than helm's --timeout 30m (below): Tilt kills an apply that runs past this, and a helm
+# upgrade killed while its setup steps run leaves the release locked ("pending-upgrade").
+update_settings(max_parallel_updates=1, k8s_upsert_timeout_secs=2400)
 ci_settings(timeout='60m', readiness_timeout='20m')
 # Tilt's default prune also clears Docker build cache from unrelated projects.
 docker_prune_settings(disable=True)
@@ -117,7 +119,7 @@ helm_resource('external-secrets', 'external-secrets', release_name='external-sec
 # ---------------------------------------------------------------------------
 docker_build('vetinari-ops', '.', dockerfile='platform/ops/Dockerfile',
              only=['platform/ops/bin', 'platform/ops/playgroundctl/pyproject.toml',
-                   'platform/ops/playgroundctl/src', 'projects'])
+                   'platform/ops/playgroundctl/src', 'projects', 'demo/projects'])
 docker_build('playground-mlflow', 'platform/mlflow')
 docker_build('playground-notebook', 'sdk', dockerfile='sdk/images/notebook/Dockerfile')
 docker_build('playground-pipeline-base', 'sdk', dockerfile='sdk/images/pipeline-base/Dockerfile',
@@ -141,7 +143,7 @@ IMAGES = {   # chart: [(image, values key of its full reference)]
     'pipelines': [('vetinari-ops', 'global.images.ops'), ('playground-pipeline-base', 'global.images.pipelineBase')],
     'apps': [('playground-notebook', 'global.images.notebook')],
     'widgets': [('vetinari-ops', 'global.images.ops'), ('playground-widgets', 'global.images.widgets')],
-    'demo': [('vetinari-ops', 'global.images.ops')],
+    'demo': [('vetinari-ops', 'global.images.ops'), ('playground-pipeline-base', 'global.images.pipelineBase')],
 }
 # Steps from this machine that a chart needs first.
 local_resource('llm-key', cmd='bash deploy/llm-key.sh', labels=['llm'],
