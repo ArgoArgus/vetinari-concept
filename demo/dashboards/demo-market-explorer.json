@@ -11,9 +11,9 @@
       "canvas": [
         {"id": "map", "widget": "demo-location-map", "x": 0, "y": 0, "w": 48, "h": "fill", "z": 0,
          "attrs": {"fill": true, "frameless": true, "header": "none", "map-controls": "bottom-left"},
-         "params": {"location_type": {"filter": "type"}, "region": {"filter": "region"}}},
-        {"id": "filters", "kind": "filters", "x": 1, "y": 2, "w": 7, "h": "auto", "z": 1}
+         "params": {"location_type": {"filter": "type"}, "region": {"filter": "region"}}}
       ],
+      "top": {"items": [{"id": "filters", "kind": "filters"}]},
       "right": {
         "width": 420, "mode": "overlay", "open": true,
         "states": [

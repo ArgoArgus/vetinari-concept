@@ -44,7 +44,7 @@ def test_shape_problems_are_named():
     assert errors({**d, "audience": "everyone"})[0]["where"] == "audience"
     assert errors({**d, "layouts": {"phone": {"canvas": []}}})[0]["message"] == "a dashboard needs a desktop layout"
     bad = copy.deepcopy(d)
-    bad["layouts"]["desktop"]["canvas"][1].update(x=44, w=7)                   # past the grid's edge
+    bad["layouts"]["desktop"]["canvas"][0].update(x=44, w=7)                   # past the grid's edge
     bad["layouts"]["desktop"]["canvas"][0]["params"]["region"] = {"filter": "nope"}
     bad["layouts"]["desktop"]["canvas"][0]["attrs"]["onclick"] = "x"
     bad["layouts"]["desktop"]["right"]["states"][1]["when"]["from"] = "ghost"
