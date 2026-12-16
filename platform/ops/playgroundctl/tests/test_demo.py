@@ -185,5 +185,6 @@ def test_the_demo_dashboards_ship_with_their_rules_and_embeds():
     assert all(audience[n] == "internal" for n in demo.EMBEDS["demo-internal"]["dashboards"])
     assert not demo.DASHBOARDS["demo-operations"]                       # internal: no rules
     args = demo.embed_args("demo-tenants")
-    assert args.dashboard == ["demo-market-explorer", "demo-movement", "demo-category-pulse"] and not args.all_dashboards
+    assert args.dashboard == ["demo-market-explorer", "demo-market-map", "demo-movement", "demo-category-pulse"]
+    assert not args.all_dashboards and {"demo-market-map", "demo-market-area"} <= set(args.widget)
     assert {"demo-product-pulse", "demo-location-range"} <= set(args.widget)

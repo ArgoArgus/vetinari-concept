@@ -107,6 +107,14 @@ map (revenue bubbles, growth shading, or the gaps: locations that don't sell wha
 sized by what they could take), top movers, price against takings (a bubble scatter with the market line),
 a leaderboard, insights in words, and one location's range against its peers (gauge, radar, gaps).
 
+The market on the map (`demo_market.py`, 16 Dec), for the dashboard Market Map
+(`demo/dashboards/demo-market-map.json`): the map first, the products as a way to slice it. Last week's
+movement as heat under your locations (sized by what they take a month); choose a category or a line and the
+map shows who sells it, who doesn't, and the busy ~400 m places (movement) with none of yours selling it
+within ~600 m. The sidebar: what your locations sell (click a category to choose it), or for a choice, how
+many sell it, the wards that are busy but have nowhere to buy it, and where it sells best; a ward or a drawn
+area: its movement, pings per location serving it, what sells there against Centurion, and its locations.
+
 `scopes_demo.py`: the kind `demo_location` (resolves to `region` and
 `location_type`) and a `tile_scope` for Martin's region- and type-filtered
 source.

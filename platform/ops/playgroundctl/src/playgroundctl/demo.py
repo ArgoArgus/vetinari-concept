@@ -81,13 +81,16 @@ TENANT_WIDGETS = ["demo-location-map", "demo-location-card", "demo-visits-trend"
                   # what the locations sell (widgets/demo_products.py), for Category Pulse
                   "demo-product-pulse", "demo-category-mix", "demo-category-trend", "demo-seasonality",
                   "demo-category-flow", "demo-basket-network", "demo-range-map", "demo-top-movers",
-                  "demo-price-position", "demo-category-leaderboard", "demo-category-insights", "demo-location-range"]
+                  "demo-price-position", "demo-category-leaderboard", "demo-category-insights", "demo-location-range",
+                  # the market on the map (widgets/demo_market.py), for Market Map
+                  "demo-market-map", "demo-market-overview", "demo-market-area"]
 # The demo's dashboards (demo/dashboards/<name>.json) and their rules: Market Explorer for every demo tenant,
-# Movement for demo tenants granted kiosks (Harbor Foods, not Summit Logistics); Category Pulse for every demo
-# tenant; the team's internal one takes none.
+# Movement for demo tenants granted kiosks (Harbor Foods, not Summit Logistics); Category Pulse and Market Map for every
+# demo tenant; the team's internal one takes none.
 DASHBOARDS = {
     "demo-market-explorer": [{"provider": "demo"}],
     "demo-category-pulse": [{"provider": "demo"}],
+    "demo-market-map": [{"provider": "demo"}],
     "demo-movement": [{"provider": "demo", "grants": [{"dimension": "location_type", "value": "kiosk"}]}],
     "demo-operations": [],
 }
@@ -96,7 +99,7 @@ EMBEDS = {
                       "tenant": False, "dashboards": ["demo-operations"]},
     "demo-tenants": {"key": "pgw_DemoTenants0000000000000", "widgets": TENANT_WIDGETS, "tenant": True,
                      "secret_to": "vetinari/demo-tenants-embed",
-                     "dashboards": ["demo-market-explorer", "demo-movement", "demo-category-pulse"]},
+                     "dashboards": ["demo-market-explorer", "demo-market-map", "demo-movement", "demo-category-pulse"]},
 }
 
 
@@ -111,7 +114,7 @@ def embed_args(name: str) -> argparse.Namespace:
 
 
 # The demo's files in projects/ (the copy of the projects repository; demo-remove takes exactly these off main).
-DEMO_FILES = ["widgets/demo_locations.py", "widgets/demo_admin.py", "widgets/demo_products.py",
+DEMO_FILES = ["widgets/demo_locations.py", "widgets/demo_admin.py", "widgets/demo_products.py", "widgets/demo_market.py",
               "widgets/scopes_demo.py", "pipelines/pipelines/assets/demo_tenants.py",
               "pipelines/pipelines/assets/demo_location_measurement.py"]
 
