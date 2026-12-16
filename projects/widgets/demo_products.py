@@ -245,16 +245,15 @@ def demo_category_mix(location_type=None, region=None, category=None, months=12,
     total = mix.revenue.sum()
     top = mix.groupby("category_label").revenue.sum().sort_values(ascending=False)
     line = mix.sort_values("revenue", ascending=False).iloc[0]
-    note = (f"**{top.index[0]}** brings in {top.iloc[0] / total:.0%} of revenue; the biggest single line is "
-            f"**{line.subcategory_label}** ({line.revenue / total:.0%})." if not category else
-            f"**{line.subcategory_label}** is {line.revenue / total:.0%} of {line.category_label}.")
+    note = (f"**{top.index[0]}** is {top.iloc[0] / total:.0%} of what you sell" if not category else
+            f"**{line.subcategory_label}** is {line.revenue / total:.0%} of {line.category_label}")
     colours = dict(zip(cat.category, cat.colour))
     path = ["subcategory"] if category else ["category", "subcategory"]
     return [
+        Text(note, kind="finding"),
         Chart(mix, kind=view, path=path, value="revenue", format=MONEY, height=330, colors=colours,
               labels={"category": "category_label", "subcategory": "subcategory_label"},
               emit={"category": "category", "subcategory": "subcategory"} if not category else {"subcategory": "subcategory"}),
-        Text(note),
     ]
 
 
@@ -279,18 +278,29 @@ def demo_category_trend(location_type=None, region=None, category=None, subcateg
         s["at"] = s["at"].astype(str)
         label = selection_label(cat, category, subcategory)
         yoy = change(s[s.year == "Last 12 months"].revenue.sum(), s[s.year == "The 12 before"].revenue.sum())
-        return [Chart(s, kind="line", x="at", y="revenue", series="year", format=MONEY, height=290,
+        return [Text(f"**{label}** is {pct(yoy)} on last year", kind="finding"),
+                Chart(s, kind="line", x="at", y="revenue", series="year", format=MONEY, height=290,
                       colors={"Last 12 months": "#0284c7", "The 12 before": "#94a3b8"},
-                      option={"series": [{"lineStyle": {"width": 3}}, {"lineStyle": {"type": "dashed"}}]}),
-                Text(f"**{label}**: {pct(yoy)} on the year before, month by month.")]
+                      option={"series": [{"lineStyle": {"width": 3}}, {"lineStyle": {"type": "dashed"}}]})]
     level = "subcategory" if category else "category"
     shown = f"{level}_label"
     labels = cat.drop_duplicates(level)[[level, shown]]
     s = m.groupby(["month", level], as_index=False).revenue.sum().merge(labels, on=level)
     s["month"] = s.month.dt.strftime("%Y-%m")
     colours = dict(zip(cat.category_label, cat.colour)) if level == "category" else None
-    return Chart(s, kind="area", x="month", y="revenue", series=level, stack=True, format=MONEY, height=320,
-                 labels={level: shown}, colors=colours, emit={level: level})
+    by = m.assign(at=m.month).groupby(["at", level]).revenue.sum().unstack(fill_value=0)
+    last = by.index.max()
+    now_, before_ = by[by.index > last - pd.DateOffset(months=12)].sum(), \
+        by[(by.index <= last - pd.DateOffset(months=12)) & (by.index > last - pd.DateOffset(months=24))].sum()
+    grew = ((now_ - before_) / before_.where(before_ > 0)).dropna()
+    yoy = change(now_.sum(), before_.sum())
+    names = dict(zip(labels[level], labels[shown]))
+    finding = (f"Up **{pct(yoy, signed=False)}** on last year; **{names.get(grew.idxmax(), grew.idxmax())}** grew most"
+               if yoy is not None and yoy >= 0 and len(grew) else
+               f"**{pct(yoy)}** on last year" if yoy is not None else "")
+    chart = Chart(s, kind="area", x="month", y="revenue", series=level, stack=True, format=MONEY, height=320,
+                  labels={level: shown}, colors=colours, emit={level: level})
+    return [Text(finding, kind="finding"), chart] if finding else chart
 
 
 @widget(title="Demo seasonality", category=CATEGORY, kind="summary", tags=["demo", "products"], tenant=True,
@@ -318,11 +328,10 @@ def demo_seasonality(location_type=None, region=None, category=None):
     lab = dict(zip(cat.subcategory, cat.subcategory_label))
     hi, lo = upcoming.index[-1], upcoming.index[0]
     return [
+        Text(f"**{MONTHS_LONG[k - 1]}:** stock up on {lab[hi]} ({pct(upcoming[hi])} on its usual month)", kind="finding"),
         Chart(cells, kind="heatmap", x="month", y="subcategory", value="vs_average", format="percent:0",
               labels={"subcategory": "subcategory_label"}, height=28 + 24 * len(keep) + 50,
               colors={"low": "#2563eb", "mid": "#e2e8f0", "high": "#ea580c"}, emit={"subcategory": "subcategory"}),
-        Text(f"**Coming up in {MONTHS_LONG[k - 1]}:** {lab[hi]} usually sells {pct(upcoming[hi])} on its average month, "
-             f"{lab[lo]} {pct(upcoming[lo])}."),
     ]
 
 
@@ -402,13 +411,13 @@ def demo_basket_network(location_type=None, region=None, category=None, subcateg
                   colors=colours, height=400, emit={"subcategory": "subcategory"})
     if not subcategory:
         best = edges.sort_values("lift", ascending=False).iloc[0]
-        return [graph, Text(f"Strongest pair: **{lab[best.subcategory_a]}** and **{lab[best.subcategory_b]}**, bought "
-                            f"together {best.lift:.1f}× as often as chance would have it. Drag the lines about; "
-                            "click one to see what goes with it.")]
+        return [Text(f"**{lab[best.subcategory_a]}** and **{lab[best.subcategory_b]}** sell together "
+                     f"{best.lift:.1f}× more than chance", kind="finding"), graph]
     mine = mine.sort_values("lift", ascending=False).head(8).merge(
         cat[["subcategory", "subcategory_label", "colour"]], left_on="other", right_on="subcategory")
     mine["badge"] = mine.lift.map(lambda x: f"×{x:.1f}")
-    return [graph, List(mine, label="subcategory_label", value="baskets", badge="badge", bar=True, color="colour",
+    return [*([Text(f"**{mine.subcategory_label.iat[0]}** goes best with {lab.get(subcategory, subcategory)}",
+                    kind="finding")] if len(mine) else []), graph, List(mine, label="subcategory_label", value="baskets", badge="badge", bar=True, color="colour",
                         format="compact", title=f"Bought with {lab.get(subcategory, subcategory)} (baskets, last 3 months)",
                         emit={"subcategory": "other"})]
 
@@ -494,10 +503,9 @@ def demo_range_map(location_type=None, region=None, category=None, subcategory=N
         g["size"] = g.revenue.where(g.sells, g.opportunity)
         g["could_take"] = g.opportunity.map(lambda v: f"{money(v)} a month" if v else "")
         opp = g[g.opportunity > 0]
-        head = (f"**{len(opp)} of your locations don't sell {label}** though most of their peers do: about "
-                f"**{money(opp.opportunity.sum())} a month** at what their peers take (the orange bubbles: the bigger, "
-                "the more one could take)." if len(opp) else f"Every location whose peers sell {label} sells it too.")
-        return [Text(head), Map(g, color="status", size="size", popup=["type", "status", "a_month", "could_take"],
+        head = (f"**{len(opp)} locations** could add {label}: about **{money(opp.opportunity.sum())} a month**"
+                if len(opp) else f"Every location whose peers sell {label} sells it too")
+        return [Text(head, kind="finding"), Map(g, color="status", size="size", popup=["type", "status", "a_month", "could_take"],
                                 colors={"Sells it": "#0284c7", "Gap: most peers sell it": "#f97316",
                                         "Rarely sold by its kind": "#94a3b8"}, **base)]
     sold = df[df.revenue > 0].copy()
@@ -506,14 +514,12 @@ def demo_range_map(location_type=None, region=None, category=None, subcategory=N
     if show == "growth":
         sold["growth_capped"] = sold.growth.clip(-0.5, 0.5)
         up = (sold.growth > 0).mean()
-        head = (f"**{up:.0%} of the locations selling {label} grew** on the same months a year before; bubbles by "
-                "revenue, green for growth, red for decline.")
-        return [Text(head), Map(sold, shade="growth_capped", size="revenue", popup=["type", "a_month", "vs_last_year"],
+        head = f"**{up:.0%}** of the locations selling {label} grew on last year"
+        return [Text(head, kind="finding"), Map(sold, shade="growth_capped", size="revenue", popup=["type", "a_month", "vs_last_year"],
                                 shade_colors=["#dc2626", "#16a34a"], **{**base, "format": "percent:0"})]
     top = sold.sort_values("revenue", ascending=False).iloc[0]
-    head = (f"**{label}** at {len(sold)} locations, {money(sold.revenue.sum())} a month. The biggest: "
-            f"**{top['name']}** ({top.location_type}, {top.region}), {money(top.revenue)} a month.")
-    return [Text(head), Map(sold, color="type", size="revenue", popup=["region", "a_month", "vs_last_year"],
+    head = f"**{top['name']}** takes the most: {money(top.revenue)} a month"
+    return [Text(head, kind="finding"), Map(sold, color="type", size="revenue", popup=["region", "a_month", "vs_last_year"],
                             colors=TYPE_COLOURS, **base)]
 
 
@@ -595,8 +601,7 @@ def demo_price_position(location_type=None, region=None, category=None, subcateg
     if slopes and abs(slopes[0][1]) < 0.6:          # the type with the most locations, if the fit says anything
         t, s = slopes[0]
         what = "" if not (category or subcategory) else f" for {selection_label(cat, category, subcategory)}"
-        note = (f"Among your {PLURAL[t]}, pricing 10 points above the market goes with **{pct(s)}** revenue "
-                f"per m²{what}. Bubbles are revenue; the dashed line is the market's price.")
+        note = f"{PLURAL[t].capitalize()} 10 points above the market take **{pct(s)}** per m²{what}"
     chart = Chart(df.rename(columns={"price_index": "Price index"}), kind="scatter", x="Price index", y=shown,
                   size="revenue", label="name", format="currency:ZAR", height=330,
                   colors={names[t]: c for t, c in TYPE_COLOURS.items()}, emit={"location_id": "location_id"},
@@ -605,7 +610,7 @@ def demo_price_position(location_type=None, region=None, category=None, subcateg
                                                    "label": {"formatter": "market price", "position": "insideStartTop",
                                                              "color": "#94a3b8"},
                                                    "lineStyle": {"type": "dashed", "color": "#94a3b8"}}}]})
-    return [chart, Text(note)] if note else chart
+    return [Text(note, kind="finding"), chart] if note else chart
 
 
 @widget(title="Demo category leaders", category=CATEGORY, kind="summary", tags=["demo", "products"], tenant=True,
@@ -631,60 +636,58 @@ def demo_category_leaderboard(location_type=None, region=None, category=None, su
 @widget(title="Demo category insights", category=CATEGORY, kind="summary", tags=["demo", "products"], tenant=True,
         emits=["subcategory"], columns=1, params=params("location_type", "region", "category", "subcategory", "months"))
 def demo_category_insights(location_type=None, region=None, category=None, subcategory=None, months=12):
-    """What stands out, in words, worked out afresh for what is chosen: the fastest riser and the biggest faller,
-    the season coming, what stock-outs cost and where, the biggest gap in the range, and how prices sit."""
+    """What to do, ranked by what it is worth a month, worked out afresh for what is chosen: lines most of a
+    location's peers sell and it doesn't, stock-outs to fix, the season to stock up for, and lines falling on a
+    year before. Click one to look at its line across the page."""
     cat = catalogue()
     lab = dict(zip(cat.subcategory, cat.subcategory_label))
+    colour = dict(zip(cat.subcategory, cat.colour))
     m = monthly(location_type, region, category, subcategory, by=("location_type", "subcategory"))
     if m.empty:
         return Empty("No sales for this selection in your locations.")
     now, before, last = periods(m, months)
-    out = []
+    acts = []
+
+    def act(action, reason, value, sub):
+        acts.append({"action": action, "reason": reason, "value": float(value), "subcategory": sub,
+                     "colour": colour.get(sub, "#94a3b8")})
+
+    # Gaps: lines most of a location's peers sell and it doesn't, at what the peers take.
     g = pd.DataFrame({"now": m[now].groupby("subcategory").revenue.sum(),
                       "before": m[before].groupby("subcategory").revenue.sum()}).dropna()
-    g = g[g.before > 0].assign(growth=lambda d: d.now / d.before - 1)
-    total_now, total_before = m[now].revenue.sum(), m[before].revenue.sum()
-    what = selection_label(cat, category, subcategory)
-    out.append(f"- **{what}** took **{money(total_now)}** in the {span_label(months)}, "
-               f"**{pct(change(total_now, total_before))}** on the same months a year before.")
-    if len(g) > 1:
-        up, down = g.growth.idxmax(), g.growth.idxmin()
-        out.append(f"- Fastest riser: **{lab[up]}**, {pct(g.growth[up])} ({money(g.now[up] - g.before[up])} more). "
-                   f"Biggest faller: **{lab[down]}**, {pct(g.growth[down])}.")
-    # The season ahead: next month against its line's average month.
+    for sub in (g.sort_values("now", ascending=False).index[:8] if not subcategory else [subcategory]):
+        d = gaps(per_location(location_type, region, None, sub, months))
+        opp = d[d.opportunity > 0]
+        if len(opp):
+            act(f"Add {lab[sub]} at {len(opp)} location{'s' if len(opp) > 1 else ''}", "most of their peers sell it",
+                opp.opportunity.sum(), sub)
+    # Stock-outs: what they cost a month, by line and type.
+    lost = m[now].groupby(["subcategory", "location_type"]).lost.sum().sort_values(ascending=False) / months
+    for (sub, t), v in lost.head(2).items():
+        if v > 0:
+            act(f"Keep {lab[sub]} in stock at {PLURAL[t]}", "lost to empty shelves", v, sub)
+    # The season ahead: next month against its line's usual month, as extra takings.
     m["moy"] = m.month.dt.month
-    sea = m.groupby(["subcategory", "moy"]).revenue.sum().unstack()
-    sea = sea.div(sea.mean(axis=1), axis=0) - 1
+    month_rev = m.groupby(["subcategory", "moy"]).revenue.sum().unstack()
+    years = max(1, m.month.dt.year.nunique() - 1)
+    uplift = month_rev.div(month_rev.mean(axis=1), axis=0) - 1
     nxt = (last.month % 12) + 1
-    if nxt in sea.columns and len(sea):
-        hot = sea[nxt].idxmax()
-        if sea[nxt][hot] > 0.08:
-            out.append(f"- **{MONTHS_LONG[nxt - 1]} is coming:** {lab[hot]} usually sells {pct(sea[nxt][hot])} on its "
-                       "average month; worth stocking up.")
-    lost = m[now].groupby(["subcategory", "location_type"]).lost.sum().sort_values(ascending=False)
-    if len(lost) and lost.iloc[0] > 0:
-        (sub, t), v = lost.index[0], lost.iloc[0]
-        out.append(f"- Stock-outs cost about **{money(m[now].lost.sum())}**; the most in **{lab[sub]} at "
-                   f"{PLURAL[t]}** ({money(v)}).")
-    if not subcategory:
-        best = None
-        for sub in (g.sort_values("now", ascending=False).index[:8] if len(g) else []):
-            d = gaps(per_location(location_type, region, None, sub, months))
-            opp = d[d.opportunity > 0]
-            if len(opp) and (best is None or opp.opportunity.sum() > best[2]):
-                best = (sub, len(opp), opp.opportunity.sum())
-        if best:
-            out.append(f"- Biggest gap: **{best[1]} locations don't sell {lab[best[0]]}** though most of their peers "
-                       f"do; about **{money(best[2])} a month** at what their peers take.")
-    pr = query("demo", f"""
-        select l.location_type, (sum(lp.price_index) / count(*))::float8 as price
-        from location_products lp join locations l using (location_id)
-        where lp.dropped_on is null{where(location_type, region, category, subcategory, s="lp")[0]}
-        group by 1 order by 2 desc""", **where(location_type, region, category, subcategory, s="lp")[1])
-    if len(pr) > 1:
-        out.append(f"- Prices: {PLURAL[pr.location_type.iat[0]]} sit **{pr.price.iat[0] - 100:+.0f} points** against "
-                   f"the market, {PLURAL[pr.location_type.iat[-1]]} {pr.price.iat[-1] - 100:+.0f}.")
-    return Text("\n".join(out))
+    if nxt in uplift.columns and len(uplift):
+        hot = uplift[nxt].idxmax()
+        if uplift[nxt][hot] > 0.08:
+            extra = month_rev.loc[hot].mean() / years * uplift[nxt][hot]
+            act(f"Stock up on {lab[hot]} for {MONTHS_LONG[nxt - 1]}", f"{pct(uplift[nxt][hot])} on its usual month",
+                extra, hot)
+    # Falling lines: what the fall costs a month against a year before.
+    g = g[g.before > 0].assign(growth=lambda d: d.now / d.before - 1)
+    for sub, r in g[g.growth < -0.05].sort_values("growth").head(2).iterrows():
+        act(f"Look into {lab[sub]}", f"{pct(r.growth)} on last year", (r.before - r.now) / months, sub)
+    if not acts:
+        return Empty("Nothing stands out for this selection.")
+    df = pd.DataFrame(acts).sort_values("value", ascending=False).drop_duplicates("action").head(6)
+    return [Text(f"About **{money(df.value.sum())} a month** to go after", kind="finding"),
+            List(df, label="action", subtitle="reason", value="value", format=MONEY, bar=True, color="colour",
+                 emit={"subcategory": "subcategory"})]
 
 
 @widget(title="Demo location range", category=CATEGORY, kind="detail", tags=["demo", "products"], tenant=True,

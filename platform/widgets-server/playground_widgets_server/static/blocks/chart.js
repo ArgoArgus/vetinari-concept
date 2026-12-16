@@ -152,7 +152,8 @@ function option(b, ctx) {
       ? `${escape(display(p.data.source))} ↔ ${escape(display(p.data.target))}<br><b>${escape(fmt(p.data.value, b.format))}</b>`
       : `${escape(display(p.name))}${p.value !== undefined && p.value !== null ? `<br><b>${escape(fmt(p.value, b.format))}</b>` : ""}`};
     if (b.kind === "sankey") return {...base, tooltip: tip, series: [{type: "sankey", data: nodes, links: edges,
-      left: 4, right: 90, top: 8, bottom: 8, nodeGap: 10, nodeWidth: 14, draggable: false, emphasis: {focus: "adjacency"},
+      // room on the right for the last column's labels: more of a narrow chart than a fixed 90px
+      left: 4, right: "24%", top: 8, bottom: 8, nodeGap: 10, nodeWidth: 14, draggable: false, emphasis: {focus: "adjacency"},
       lineStyle: {color: "gradient", opacity: 0.32, curveness: 0.5},
       label: {color: ink, fontSize: 12, formatter: (p) => display(p.name)}, itemStyle: {borderWidth: 0, borderRadius: 2}}]};
     return {...base, tooltip: tip, legend: groups.length > 1 ? {...legend, top: 0, data: groups} : undefined,

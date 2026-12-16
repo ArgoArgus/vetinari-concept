@@ -708,14 +708,20 @@ class Empty(Block):
 @dataclass
 class Text(Block):
     """Text in a small, safe markdown subset: paragraphs, **bold**, *italic*,
-    `code`, "- " lists and [links](https://...)."""
+    `code`, "- " lists and [links](https://...). `kind="finding"`: the one
+    thing to take from what it sits with, in a few words, shown larger at the
+    top ("Groceries is 44% of what you sell"), instead of a sentence under it."""
 
     markdown: str = ""
+    kind: str = "text"
     span: int | str = field(default="full", kw_only=True)
 
     def to_json(self, warnings):
         out = self._base("text")
         out["markdown"] = str(self.markdown)
+        if self.kind not in ("text", "finding"):
+            raise WidgetError(f"Text kind is 'text' or 'finding', not {self.kind!r}")
+        out["kind"] = self.kind
         return out
 
 

@@ -232,6 +232,9 @@ const CSS = `
   padding: 10px 12px; min-width: 0; border-left: 3px solid var(--_primary); }
 .kpi-label { font-size: 12px; color: var(--_muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kpi-item { container-type: inline-size; }
+/* A finding: what to take from the block it sits with, in a few words, larger than the text around it. */
+.md.finding { font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--_ink); letter-spacing: -0.005em; }
+.md.finding strong { color: var(--_primary); }
 /* A figure never breaks ("ZAR 175.6 / M"): it shrinks with its tile instead. */
 .kpi-value { font-size: clamp(15px, 15cqi, 22px); font-weight: 700; color: var(--_ink); letter-spacing: -0.02em;
   line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -509,7 +512,7 @@ const RENDER = {
       Array.isArray(i.spark) && i.spark.length > 1 ? spark(i.spark, i.good, toneOf(i)) : null)));
   },
   text(b) {
-    return el("div", {class: "md"}, markdown(b.markdown));
+    return el("div", {class: b.kind === "finding" ? "md finding" : "md"}, markdown(b.markdown));
   },
   empty(b) {
     return el("div", {class: "notice empty", role: "status"}, el("div", {class: "icon", text: "–"}),

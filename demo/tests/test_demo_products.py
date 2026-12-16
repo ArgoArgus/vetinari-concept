@@ -191,17 +191,19 @@ def test_every_widget_renders_for_every_choice(found, fake, data, who, chosen):
         kinds[name] = [(b["type"], b.get("kind")) for b in res["blocks"]]
         assert ("empty", None) not in kinds[name], (name, res["blocks"])
     assert kinds["demo-product-pulse"] == [("kpi", None)]
-    assert kinds["demo-category-mix"][0] == ("chart", "treemap")
+    # each card leads with its finding, a few words, then the chart
+    assert kinds["demo-category-mix"][:2] == [("text", "finding"), ("chart", "treemap")]
     assert kinds["demo-category-flow"] == [("chart", "sankey")]
-    assert kinds["demo-seasonality"][0] == ("chart", "heatmap")
-    assert kinds["demo-basket-network"][0] == ("chart", "graph")
-    assert kinds["demo-price-position"][0] == ("chart", "scatter")
-    assert kinds["demo-range-map"] == [("text", None), ("map", None)]
+    assert kinds["demo-seasonality"][:2] == [("text", "finding"), ("chart", "heatmap")]
+    assert ("chart", "graph") in kinds["demo-basket-network"]
+    assert ("chart", "scatter") in kinds["demo-price-position"]
+    assert kinds["demo-range-map"] == [("text", "finding"), ("map", None)]
+    assert kinds["demo-category-insights"] == [("text", "finding"), ("list", None)]     # actions, ranked by rand
     assert ("chart", "gauge") in kinds["demo-location-range"] and ("chart", "radar") in kinds["demo-location-range"]
     if chosen.get("subcategory"):
-        assert kinds["demo-category-trend"][0] == ("chart", "line")       # this year against last
+        assert kinds["demo-category-trend"] == [("text", "finding"), ("chart", "line")]   # this year against last
     else:
-        assert kinds["demo-category-trend"] == [("chart", "area")]
+        assert kinds["demo-category-trend"] == [("text", "finding"), ("chart", "area")]
 
 
 def test_a_tenant_s_queries_keep_to_its_regions_and_types(found, fake, data):
@@ -227,10 +229,10 @@ def test_the_pulse_compares_with_the_same_months_a_year_before(found, fake, data
 
 
 def test_clicks_select_ids_while_people_read_names(found, fake):
-    mix = w.render(found.widgets["demo-category-mix"], {})["blocks"][0]
+    mix = w.render(found.widgets["demo-category-mix"], {})["blocks"][1]
     assert mix["path"] == ["category", "subcategory"] and mix["labels"]["subcategory"] == "subcategory_label"
     assert mix["emit"] == {"category": "category", "subcategory": "subcategory"}
-    trend = w.render(found.widgets["demo-category-trend"], {})["blocks"][0]
+    trend = w.render(found.widgets["demo-category-trend"], {})["blocks"][1]
     assert trend["series_keys"]["Groceries"] == "groceries" and "Groceries" in trend["y"]
     flow = w.render(found.widgets["demo-category-flow"], {})["blocks"][0]
     regions = [r for r in flow["nodes"]["rows"] if r[2]]                       # node, label, region, ...
@@ -240,7 +242,7 @@ def test_clicks_select_ids_while_people_read_names(found, fake):
 def test_the_gaps_are_locations_whose_peers_mostly_sell_it(found, fake):
     blocks = w.render(found.widgets["demo-range-map"], {"subcategory": "airtime", "category": "services",
                                                         "show": "gaps"})["blocks"]
-    assert blocks[0]["type"] == "text" and "don't sell Airtime" in blocks[0]["markdown"]
+    assert blocks[0]["kind"] == "finding" and "could add Airtime" in blocks[0]["markdown"]
     statuses = {f["properties"]["color"] for f in blocks[1]["points"]["features"]}
     assert "Sells it" in statuses and statuses <= {"Sells it", "Gap: most peers sell it", "Rarely sold by its kind"}
     assert blocks[1]["size_by"] == "size" and blocks[1]["colors"]["Sells it"] == "#0284c7"
@@ -258,3 +260,13 @@ def test_the_category_pulse_dashboard_wires_up(found):
     filters = {f["id"]: f for f in D.filter_values(d, metas)}
     assert filters["subcategory"]["depends"] == {"category": "category"}
     assert filters["category"]["lookup"]["param"] == "category" and filters["months"]["values"] == ["3", "6", "12"]
+
+
+def test_what_stands_out_is_actions_ranked_by_what_they_are_worth(found, fake):
+    blocks = w.render(found.widgets["demo-category-insights"], {})["blocks"]
+    assert blocks[0]["kind"] == "finding" and "a month" in blocks[0]["markdown"]
+    items = blocks[1]["items"]
+    values = [i["value"] for i in items]
+    assert items and values == sorted(values, reverse=True) and len(items) <= 6
+    assert all(i["params"]["subcategory"] for i in items)          # a click looks at that line across the page
+    assert any(i["label"].startswith("Add ") for i in items)
