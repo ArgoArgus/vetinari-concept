@@ -358,7 +358,7 @@ function render() {
   // Preview gives the dashboard the whole width (the palette and the inspector are for editing).
   const preview = S.mode === "preview";
   const work = document.getElementById("b-work");
-  work.className = `grid min-h-0 flex-1 ${preview ? "grid-cols-1" : COLUMNS[`${folded.left ? "folded" : "open"}/${folded.right ? "folded" : "open"}`]}`;
+  work.className = `grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] ${preview ? "grid-cols-1" : COLUMNS[`${folded.left ? "folded" : "open"}/${folded.right ? "folded" : "open"}`]}`;
   for (const [id, side] of [["b-palette", "left"], ["b-inspector", "right"]]) {
     const col = document.getElementById(id);
     col.classList.toggle("p-3", !folded[side] || preview);

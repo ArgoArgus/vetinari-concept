@@ -56,7 +56,12 @@ and the wildcard Ingress.
       Done 16 Dec, with versioned asset URLs, held-back widgets and live previews for derived devices.
 - [x] Dashboard filters (`docs/dashboards-plan.md`, "Filters"): dropdowns; on the canvas, in a drawer or in a
       top bar; options from the bound parameters' choices, a widget parameter's server-side lookup (inferred
-      or chosen), or a grant dimension. Done 16 Dec; the demo dashboards still have theirs on the canvas.
+      or chosen), or a grant dimension. Done 16 Dec; Market Explorer's are in a left drawer (the builder's
+      draft v7, as left by hand), its repo file has them in a top bar.
+- [x] The builder after the filters (16 Dec): drawers over the canvas look like those beside it (full height
+      at the edge) and both slide open and closed; publishing is a modal with the changes since the published
+      version, the errors (they stop it) and warnings, and the toolbar counts unpublished changes; the work
+      area fits the window (its grid row grew with the stage, so every column ran past the bottom edge).
 - [ ] Styling on Tailwind v4 with ../frontend's `@theme` (`docs/dashboards-plan.md`, "Styling"): the
       gallery and builder first, then the home and demo pages; not `embed.js` (shadow DOM, `--pg-*`).
       Done: the builder and the dashboards list (16 Dec). Next: the gallery's other pages, then the home

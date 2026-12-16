@@ -254,6 +254,11 @@ the published version, in words ("Right drawer now over the canvas", "Card added
 (they stop it) and warnings (each a link to its item), and a note for the history. The toolbar says whether
 there are unpublished changes. (It was a popover in the toolbar, which scrolls sideways and cut it off.)
 
+The work area fits the window: its grid row was sized by its content, and the stage sizes the canvas from its
+own height, so the two grew together and the stage, palette and inspector ran past the window's bottom edge
+(a scrollbar on the stage, the inspector's end out of reach). Checked in edit and preview on every device,
+folded and not.
+
 ## Filters: dropdowns, placed anywhere, options from the server
 
 Filters stay part of the dashboard, not a widget: a filter is shared state that several widgets bind to
