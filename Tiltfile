@@ -152,9 +152,10 @@ docker_build('playground-widgets', 'platform/widgets-server',
                               '-o /opt/widgets-server/playground_widgets_server/static/build/app.css --minify',
                               trigger=['platform/widgets-server/playground_widgets_server/styles',
                                        'platform/widgets-server/playground_widgets_server/templates',
+                                       'platform/widgets-server/playground_widgets_server/static/ui.js',
+                                       'platform/widgets-server/playground_widgets_server/static/gallery.js',
                                        'platform/widgets-server/playground_widgets_server/static/builder.js',
-                                       'platform/widgets-server/playground_widgets_server/static/brand/vetinari.css',
-                                       'platform/widgets-server/playground_widgets_server/static/gallery.css'])])
+                                       'platform/widgets-server/playground_widgets_server/static/brand/vetinari.css'])])
 
 # ---------------------------------------------------------------------------
 # The charts

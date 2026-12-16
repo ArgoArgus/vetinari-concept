@@ -323,6 +323,5 @@ Started 16 December: the builder and the dashboards list are on Tailwind.
   preview's host styles (`--pg-*` sets), the cards' fade. Checked in Chrome, light and dark.
 - Still on the brand kit's CSS (the `legacy` layer): the top bar, base type and code blocks, which the home and
   integration pages share. Next: the home and demo pages, then the legacy layer goes.
-- To do in the Tiltfile (left for a quiet moment: editing it makes Tilt reload): the CSS live update's triggers
-  should list `static/gallery.js` and `static/ui.js`, and drop `gallery.css`. Until then a change to those two
-  rebuilds the CSS only with a touch of `styles/app.css` (the image build always has it).
+- The CSS live update's triggers list `static/ui.js` and `static/gallery.js` (not `gallery.css`). Editing the
+  Tiltfile made Tilt rebuild the widgets images and `helm upgrade` the chart (50s, a new pod, no uninstall).

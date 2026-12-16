@@ -343,6 +343,9 @@ const seg = (items, current, onPick) => h("span", {class: C.seg}, ...items.map((
   h("button", {type: "button", class: C.segBtn, "aria-pressed": String(v === current), text, onclick: () => onPick(v)})));
 
 function renderToolbar() {
+  const tenantSel = select({"aria-label": "Preview as", class: `${C.field} max-w-64 shrink-0`, onchange: (e) => { S.tenant = e.target.value; renderStage(); }},
+    option("", "Preview as staff (no tenant)"),
+    ...S.tenants.map((t) => option(t.tenant, `Preview as ${t.name}`, t.tenant === S.tenant)));
   fill(document.getElementById("b-toolbar"),
     h("a", {href: "/dashboards", class: "shrink-0 text-sm text-cprimary-500 hover:underline dark:text-cprimary", text: "← Dashboards"}),
     h("h1", {class: `m-0 shrink-0 truncate text-lg font-bold ${C.ink}`, text: S.layout.title || S.name}),

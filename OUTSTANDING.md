@@ -66,8 +66,7 @@ and the wildcard Ingress.
       gallery and builder first, then the home and demo pages; not `embed.js` (shadow DOM, `--pg-*`).
       Done (16 Dec): the builder, the dashboards list, and the rest of the gallery (widgets, a widget,
       tenants, docs; `gallery.css` gone, shared `static/ui.js`). Next: the home and demo pages, then the
-      legacy layer (brand kit CSS) goes. Tiltfile: the CSS live update's triggers want `gallery.js` and
-      `ui.js` (and not `gallery.css`).
+      legacy layer (brand kit CSS) goes.
 - [ ] Dashboards, planned in `docs/dashboards-plan.md`: built by staff in the gallery (drag and
       drop, a freeform canvas per device type, left/right drawers), stored with versions, assigned
       by rules (named tenants, whole providers, tenants granted a value such as an outlet type),
