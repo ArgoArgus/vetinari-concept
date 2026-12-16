@@ -223,11 +223,11 @@ for c in enabled + (['demo'] if DEMO else []):
     )
     previous = c
 
-# Every chart on the current ops image? Red, naming the charts, if not: Tilt skips a chart's deploy when its
-# update is a live update (the widget server's code), even if its settings changed meanwhile. (Trigger that
-# chart: a plain upgrade here.)
+# Every chart on the current ops image? Tilt skips a chart's deploy when its update is a live update (the widget
+# server's code), even if its settings changed meanwhile: a chart left behind is triggered here (a plain upgrade:
+# see helm_resource above), and the check says which.
 local_resource('ops-image-check', labels=['0-cluster'], resource_deps=[previous],
-               cmd='bash deploy/ops-image.sh check %s %s  # %s' % (NAMESPACE, ' '.join(
+               cmd='bash deploy/ops-image.sh catch-up %s %s  # %s' % (NAMESPACE, ' '.join(
                    ['vetinari-' + c for c in enabled + (['demo'] if DEMO else []) if c in OPS_CHARTS]), OPS_IMAGE),
                env={'OPS_IMAGE': OPS_IMAGE})
 
