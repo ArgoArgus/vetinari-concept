@@ -20,7 +20,8 @@ platform/widgets-server/
       gallery-api.ts     the gallery API's answers (types only), for the gallery and the builder
       ui.ts              shared class strings and DOM helpers (bundled into builder and gallery)
       blocks/chart.ts    ECharts blocks (loaded when a widget has a chart)
-      blocks/map.ts      MapLibre blocks (loaded when a widget has a map)
+      blocks/map.ts      MapLibre blocks (loaded when a widget has a map): mount() over blocks/map/ (style,
+                         legend, clicks, drill, draw, toolbar, hexagons, popup, errors, view)
       vendor.d.ts        the vendored browser libraries, typed `any` for now
     test/                unit tests of the pure parts (Node's test runner)
     build.sh             esbuild: src -> playground_widgets_server/static/js (one bundle per entry)
