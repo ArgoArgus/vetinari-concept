@@ -149,6 +149,7 @@ const S = {
   undo: [], redo: [], geo: null, matched: [], left: "add", closed: new Set(["p-rest-item"]),
 };
 const PANEL = 232;   // a drawer's editing panel beside the frame
+const TOP_H = 52;    // the top bar's height on the frame (in the page it is as tall as its filters need)
 
 // The palette (left) and the inspector (right) fold to a rail, so the canvas can take the width. Remembered in
 // this browser only (a viewer's convenience; nothing breaks without it).
@@ -185,8 +186,9 @@ const lay = (dev = S.device) => S.layout.layouts[dev];
 const derived = (dev = S.device) => !lay(dev) || !!lay(dev).derived_from;
 const meta = (name) => S.widgets.get(name);
 
-function itemsOf(l) {   // [{spec, where}] of a device layout: canvas, then each drawer state
+function itemsOf(l) {   // [{spec, where}] of a device layout: canvas, the top bar, then each drawer state
   const out = (l?.canvas || []).map((spec) => ({spec, where: "canvas"}));
+  for (const spec of l?.top?.items || []) out.push({spec, where: "top"});
   for (const side of ["left", "right"]) for (const st of l?.[side]?.states || [])
     for (const spec of st.items || []) out.push({spec, where: `${side}/${st.id}`});
   return out;
@@ -205,7 +207,7 @@ function emitters(param) {   // items in this layout whose widget emits `param` 
     return m && (m.emits || []).length && (!param || m.emits.includes(param));
   });
 }
-const itemTitle = (spec) => (spec.kind === "filters" ? "Filters" : meta(spec.widget)?.title || spec.widget);
+const itemTitle = (spec) => (spec.kind === "filters" ? filtersLabel(spec) : meta(spec.widget)?.title || spec.widget);
 const select_ = (sel) => { S.sel = sel; renderStage(); renderInspector(); };
 
 /** Change the layout: redraw, and save the draft a moment later (undo keeps what it was). */
@@ -243,6 +245,7 @@ function removeItem(id) {
   change(() => {
     const L = lay();
     L.canvas = (L.canvas || []).filter((c) => c.id !== id);
+    if (L.top) L.top.items = (L.top.items || []).filter((c) => c.id !== id);
     for (const side of ["left", "right"]) for (const st of L[side]?.states || []) st.items = (st.items || []).filter((c) => c.id !== id);
     if (S.sel?.id === id) S.sel = null;
   });
@@ -259,6 +262,8 @@ function duplicate(id) {
       if (typeof copy.y === "number") copy.y += 2;
       copy.z = Math.max(0, ...lay().canvas.map((c) => c.z || 0)) + 1;
       lay().canvas.push(copy);
+    } else if (found.where === "top") {
+      lay().top.items.splice(lay().top.items.indexOf(found.spec) + 1, 0, copy);
     } else {
       const [side, sid] = found.where.split("/");
       const st = lay()[side].states.find((x) => x.id === sid);
@@ -478,7 +483,7 @@ function renderPalette() {
     }
     fill(list,
       heading("Layout"),
-      palItem({kind: "filters"}, "Filters panel", "chips for the dashboard's filters"),
+      palItem({kind: "filters"}, "Filters", "dropdowns: canvas, drawer or top bar"),
       ...[...groups.entries()].sort().flatMap(([cat, ms]) => [heading(cat),
         ...ms.sort((a, b) => a.title.localeCompare(b.title)).map((m) => {
           const off = S.layout.audience === "tenant" && !m.tenant;
@@ -510,6 +515,10 @@ function layers() {
   const canvas = (L.canvas || []).map((c, i) => [c, i]).sort((a, b) => (b[0].z || 0) - (a[0].z || 0) || b[1] - a[1]).map(([c]) => c);
   const out = [group("Canvas · front first"), ...canvas.map((c) => row(c))];
   if (!canvas.length) out.push(h("p", {class: `px-2 ${C.note}`, text: "Nothing yet"}));
+  if (L.top) {
+    out.push(group("Top bar", S.sel?.kind === "top", () => select_({kind: "top"})));
+    for (const it of L.top.items || []) out.push(row(it, 1));
+  }
   for (const side of ["left", "right"]) {
     if (!L[side]) continue;
     out.push(group(`${side === "left" ? "Left" : "Right"} drawer`, S.sel?.kind === "drawer" && S.sel.side === side,
@@ -545,7 +554,8 @@ function dragNew(e, spec, title) {
   let ghost = null, target = null;
   const find = (x, y) => {
     const under = document.elementFromPoint(x, y);
-    return under?.closest(".js-items") || under?.closest(".js-canvas") || null;
+    const t = under?.closest(".js-items") || under?.closest(".js-canvas") || null;
+    return t?.dataset.side === "top" && spec.kind !== "filters" ? null : t;     // the top bar holds filters only
   };
   const move = (ev) => {
     if (!ghost) {
@@ -569,7 +579,8 @@ function dragNew(e, spec, title) {
     if (target.matches(".js-canvas")) {
       const r = target.getBoundingClientRect();
       addToCanvas(spec, Math.round((ev.clientX - r.left) / S.geo.col), Math.round((ev.clientY - r.top) / S.geo.row));
-    } else addToState(target.dataset.side, target.dataset.state, spec);
+    } else if (target.dataset.side === "top") addToTop(spec);
+    else addToState(target.dataset.side, target.dataset.state, spec);
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
@@ -597,6 +608,14 @@ function addToCanvas(spec, x, y) {
     const w = Math.min(d.w, GRID);
     canvas.push({id, ...spec, x: Math.max(0, Math.min(x, GRID - w)), y: d.h === "fill" ? 0 : y, w: d.h === "fill" ? GRID : w,
       h: d.h, z: d.h === "fill" ? 0 : z, attrs: d.attrs, params: {}});
+    S.sel = {kind: "item", id};
+  });
+}
+
+function addToTop(spec) {
+  change(() => {
+    const id = newId("filters");
+    (lay().top ||= {items: []}).items.push({id, ...spec});
     S.sel = {kind: "item", id};
   });
 }
@@ -635,6 +654,14 @@ function renderStage() {
   if (S.device !== "desktop" && S.editor)
     bar.append(h("button", {type: "button", class: `${C.ghost} ${C.small}`, text: "Follow the desktop layout again",
       onclick: () => change(() => { S.layout.layouts[S.device] = {derived_from: "desktop"}; S.sel = null; })}));
+  if (S.editor && !lay().top)
+    bar.append(h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "+ Top bar", title: "A bar fixed across the top, for filters",
+      onclick: () => change(() => {
+        const L = lay();
+        // the filters the canvas or drawers don't already show go in it
+        L.top = {items: (S.layout.filters || []).length && !itemsOf(L).some((i) => i.spec.kind === "filters") ? [{id: newId("filters"), kind: "filters"}] : []};
+        S.sel = {kind: "top"};
+      })}));
   for (const side of ["left", "right"]) if (S.editor && !lay()[side])
     bar.append(h("button", {type: "button", class: `${C.btn} ${C.small}`, text: `+ ${side === "left" ? "Left" : "Right"} drawer`, onclick: () => change(() => {
       lay()[side] = {width: 380, mode: "overlay", open: true, states: [{id: "default", title: "", when: null, items: []}]};
@@ -647,6 +674,7 @@ function renderStage() {
   const sides = ["left", "right"].filter((sd) => lay()[sd]);
   // Drawer panels beside the frame, or in a row below it: whichever leaves the canvas bigger.
   const W = Math.max(280, stage.clientWidth - 34), H = Math.max(240, stage.clientHeight - 72), BELOW = 230;
+  const topH = lay().top ? TOP_H : 0;
   const beside = Math.min(1, (W - sides.length * (PANEL + 12)) / fw, H / fh);
   const under = sides.length ? Math.min(1, W / fw, (H - BELOW - 12) / fh) : 0;
   const below = under > beside;
@@ -658,11 +686,12 @@ function renderStage() {
   S.geo = {col, row: ROW * scale};
   const frame = h("div", {class: `relative shrink-0 overflow-hidden rounded-md border ${C.line} bg-surface shadow-sm dark:bg-surface-dark-alt`,
     style: `width:${fw * scale}px;height:${fh * scale}px`});
-  const canvas = h("div", {class: "js-canvas canvas-grid absolute inset-y-0", style: `left:${inset.left}px;right:${inset.right}px;--col:${col}px;--row8:${ROW * 4 * scale}px`});
+  const canvas = h("div", {class: "js-canvas canvas-grid absolute bottom-0", style: `top:${topH * scale}px;left:${inset.left}px;right:${inset.right}px;--col:${col}px;--row8:${ROW * 4 * scale}px`});
   frame.append(canvas);
+  if (topH) frame.append(topBar(scale));
   canvas.addEventListener("pointerdown", (e) => { if (e.target === canvas) select_(null); });
-  for (const spec of lay().canvas || []) canvas.append(box(spec, col, scale, fh));
-  for (const sd of sides) frame.append(drawerOutline(sd, scale, inset[sd]));
+  for (const spec of lay().canvas || []) canvas.append(box(spec, col, scale, fh - topH));
+  for (const sd of sides) frame.append(drawerOutline(sd, scale, inset[sd], topH * scale));
   if (below) parts.push(h("div", {class: "grid justify-center gap-3"}, frame,
     h("div", {class: "flex justify-between gap-3", style: `width:${fw * scale}px`},
       lay().left ? drawerEdit("left", BELOW, true) : h("span"), lay().right ? drawerEdit("right", BELOW, true) : null)));
@@ -672,14 +701,39 @@ function renderStage() {
 }
 
 /** Where a drawer sits on the frame: a dashed outline (clicks go through to the canvas below it). */
-function drawerOutline(side, scale, inset) {
+/** The top bar on the frame: its filters items (select one; drop Filters here), and its settings. */
+function topBar(scale) {
+  const T = lay().top;
+  const selected = S.sel?.kind === "top";
+  return h("div", {
+    class: `js-items absolute inset-x-0 top-0 flex items-center gap-1.5 overflow-hidden border-b border-dashed px-2
+      ${selected ? "border-cprimary bg-cprimary/15" : "border-csecondary-700 bg-[color-mix(in_srgb,var(--color-csecondary)_10%,var(--color-surface))] dark:bg-[color-mix(in_srgb,var(--color-csecondary)_14%,var(--color-surface-dark-alt))]"}`,
+    style: `height:${TOP_H * scale}px;z-index:950`, "data-side": "top",
+    onclick: (e) => { if (e.target === e.currentTarget) select_({kind: "top"}); }},
+  h("button", {type: "button", class: `shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${C.muted} hover:bg-surface-alt dark:hover:bg-surface-dark`,
+    text: "Top bar", title: "Top bar settings", onclick: () => select_({kind: "top"})}),
+  ...(T.items || []).map((spec) => h("button", {type: "button",
+    class: `min-w-0 truncate rounded border border-dashed border-csecondary-700 bg-surface/80 px-2 py-0.5 text-[11px] ${C.ink} dark:bg-surface-dark-alt/80
+      data-[sel]:ring-2 data-[sel]:ring-cprimary`,
+    "data-sel": S.sel?.id === spec.id ? "" : null, text: filtersLabel(spec), onclick: () => select_({kind: "item", id: spec.id})})),
+  !(T.items || []).length ? h("span", {class: `truncate text-[11px] ${C.muted}`, text: "Drop Filters here"}) : null);
+}
+
+/** What a filters item shows, in words: "Filters: Region, Type". */
+function filtersLabel(spec) {
+  const all = S.layout.filters || [];
+  const shown = Array.isArray(spec.filters) ? all.filter((f) => spec.filters.includes(f.id)) : all;
+  return `Filters: ${shown.map((f) => f.label || f.id).join(", ") || "none yet"}`;
+}
+
+function drawerOutline(side, scale, inset, top = 0) {
   const dr = lay()[side];
   const w = inset || Math.min((dr.width || 380) * scale, FRAME[S.device][0] * scale * 0.6);
   const selected = S.sel?.kind === "drawer" && S.sel.side === side;
   return h("div", {
     class: `pointer-events-none absolute border-2 border-dashed ${selected ? "border-cprimary" : "border-cprimary/40"} bg-cprimary/5
       ${inset ? "inset-y-0" : "top-2 bottom-2"} ${side === "left" ? (inset ? "left-0" : "left-2") : (inset ? "right-0" : "right-2")} rounded`,
-    style: `width:${w}px;z-index:900`},
+    style: `width:${w}px;z-index:900;${top ? `margin-top:${top}px` : ""}`},
   h("span", {class: `absolute left-1 top-1 rounded bg-surface/90 px-1.5 py-0.5 text-[10px] font-semibold ${C.muted} dark:bg-surface-dark-alt/90`,
     text: `${side === "left" ? "Left" : "Right"} drawer · ${inset ? "beside" : "over"} the canvas`}));
 }
@@ -744,7 +798,7 @@ function box(spec, col, scale, fh) {
         spec.x = Math.max(0, Math.min(GRID - spec.w, start.x + dc));
         spec.y = Math.max(0, start.y + dr);
       }
-      boxGeometry(el, spec, col, scale, FRAME[S.device][1]);
+      boxGeometry(el, spec, col, scale, fh);
     };
     const up = () => {
       el.removeEventListener("pointermove", move);
@@ -820,11 +874,13 @@ function renderInspector() {
   const box = document.getElementById("b-inspector");
   if (folded.right) {
     const errors = S.problems.filter((p) => p.level === "error").length;
-    const what = S.sel?.kind === "item" ? itemTitle(findItem(S.sel.id)?.spec || {}) : S.sel?.kind === "drawer" ? `${S.sel.side} drawer` : "Settings";
+    const what = S.sel?.kind === "item" ? itemTitle(findItem(S.sel.id)?.spec || {}) : S.sel?.kind === "drawer" ? `${S.sel.side} drawer`
+      : S.sel?.kind === "top" ? "Top bar" : "Settings";
     fill(box, rail("right", what, errors ? h("span", {class: pill("bad"), text: String(errors), title: `${errors} error${errors > 1 ? "s" : ""}`}) : null));
     return;
   }
   const parts = !S.sel ? dashboardSettings() : S.sel.kind === "item" ? itemSettings() : S.sel.kind === "drawer" ? drawerSettings()
+    : S.sel.kind === "top" ? topSettings()
     : S.sel.kind === "history" ? historyPanel() : dashboardSettings();
   fill(box, h("div", {class: "-mb-1 flex justify-end"}, foldButton("right", "the settings")),
     S.editor ? null : h("p", {class: `mb-3 rounded-radius bg-surface-alt px-3 py-2 ${C.note} dark:bg-surface-dark`, text: "Read-only: dashboard editors change it."}),
@@ -841,7 +897,8 @@ function renderInspector() {
 function problemPlace(where) {
   const [root, dev, spot, id] = (where || "").split(".");
   if (root !== "layouts" || !spot) return {label: where || "the dashboard"};
-  const place = spot === "canvas" ? "on the canvas" : spot.includes("/") ? `in the ${spot.split("/")[0]} drawer's state "${spot.split("/")[1]}"`
+  if (root === "filters" || /^filters\[/.test(root)) return {label: "the dashboard's filters"};
+  const place = spot === "canvas" ? "on the canvas" : spot === "top" ? "in the top bar" : spot.includes("/") ? `in the ${spot.split("/")[0]} drawer's state "${spot.split("/")[1]}"`
     : `the ${spot} drawer`;
   return {id: id && !id.startsWith("params") ? id : null, dev,
     label: `${id && spot !== "left" && spot !== "right" ? `${id} ` : ""}${place}${dev && dev !== "desktop" ? ` (${dev})` : ""}`};
@@ -883,20 +940,41 @@ function dashboardSettings() {
     h("p", {class: `-mt-1 ${C.note}`, text: L.audience === "tenant"
       ? "Tenant-safe widgets only; the tenants its rules match see it, through tenant embeds that list it."
       : "Any widget; only internal embeds that list it show it, never a tenant."})];
-  const filters = [h("p", {class: C.note, text: "Chips in a Filters panel: a widget parameter bound to a filter takes the chosen value. The choices are the parameter's, kept to each tenant's grants in the dimension."})];
+  const filters = [h("p", {class: C.note, text: "Dropdowns, shown by Filters items (on the canvas, in a drawer or in the top bar). A widget parameter bound to a filter takes the chosen value."})];
   const dims = Object.keys(S.dims);
+  const sources = optionSources();
   for (const [i, f] of (L.filters || []).entries()) {
-    filters.push(h("div", {class: `${C.card} grid gap-2 pr-9`},
+    const from = filterSource(f);
+    const key = f.options?.widget ? `${f.options.widget}|${f.options.param}` : "";
+    filters.push(h("div", {class: `${C.card} grid gap-2`},
       two(field("Label", input({value: f.label || "", onchange: (e) => change(() => { f.label = e.target.value; })})),
-        field("Id", input({value: f.id, onchange: (e) => change(() => { f.id = e.target.value.trim(); })}))),
-      field("Choices from the grant dimension", select({onchange: (e) => change(() => { f.dimension = e.target.value; })},
+        field("Id", input({value: f.id, onchange: (e) => change(() => {
+          const old = f.id, id = e.target.value.trim();
+          f.id = id;
+          for (const dev of Object.values(S.layout.layouts)) for (const it of itemsOf(dev)) {   // follow the rename
+            for (const b of Object.values(it.spec.params || {})) if (b?.filter === old) b.filter = id;
+            if (Array.isArray(it.spec.filters)) it.spec.filters = it.spec.filters.map((x) => (x === old ? id : x));
+          }
+        })}))),
+      field("Options", select({onchange: (e) => change(() => {
+        const [widget, param] = e.target.value.split("|");
+        if (widget) f.options = {widget, param}; else delete f.options;
+      })}, option("", "Automatic", !key),
+        ...sources.map((o) => option(`${o.widget}|${o.param}`, o.text, `${o.widget}|${o.param}` === key)),
+        key && !sources.some((o) => `${o.widget}|${o.param}` === key) ? option(key, `${f.options.widget} · ${f.options.param}`, true) : null)),
+      field("Kept to the tenant's grants in", select({onchange: (e) => change(() => { if (e.target.value) f.dimension = e.target.value; else delete f.dimension; })},
+        option("", "no dimension", !f.dimension),
         ...[...new Set([...dims, f.dimension])].filter(Boolean).map((d) => option(d, d, d === f.dimension)))),
+      h("p", {class: `text-xs ${from ? C.muted : "text-cdeepOrange"}`, text: from ? `Offers: ${from}.`
+        : "Offers nothing yet: bind a widget parameter to it, pick its options, or a dimension."}),
       S.editor ? h("button", {type: "button", class: `${C.icon} absolute right-2 top-2`, title: "Remove this filter", "aria-label": "Remove this filter", text: "✕",
         onclick: () => change(() => { L.filters.splice(i, 1); })}) : null));
   }
   if (S.editor) filters.push(h("div", {}, h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "+ Filter", onclick: () => change(() => {
-    const d = dims[0] || "region";
-    (L.filters ||= []).push({id: d.replace(/_.*/, "").slice(0, 20) || "filter", label: d.replace(/_/g, " "), dimension: d});
+    const taken = new Set((L.filters || []).map((x) => x.id));
+    let id = "filter", n = 2;
+    while (taken.has(id)) id = `filter${n++}`;
+    (L.filters ||= []).push({id, label: "Filter"});
   })})));
   const rules = S.layout.audience === "tenant" ? (S.dash.assignments || []).length : 0;
   return [...title2("Dashboard", "Select an item on the canvas, in a drawer or in Layers to change it."),
@@ -988,7 +1066,7 @@ function itemSettings() {
   const {spec, where} = found;
   const m = spec.widget && meta(spec.widget);
   const out = [...title2(itemTitle(spec), [h("code", {class: C.code, text: spec.widget || "filters"}),
-      ` · in ${where === "canvas" ? "the canvas" : `the ${where.replace("/", " drawer, state ")}`}`]),
+      ` · in ${where === "canvas" ? "the canvas" : where === "top" ? "the top bar" : `the ${where.replace("/", " drawer, state ")}`}`]),
     m?.description ? h("p", {class: C.note, text: m.description}) : null,
     !m && spec.widget ? h("p", {class: C.err, text: "This widget isn't on main any more."}) : null,
     field("Item id (what other items and drawer states refer to)", input({value: spec.id, onchange: (e) => change(() => {
@@ -1012,6 +1090,7 @@ function itemSettings() {
       typeof spec.h === "number" ? field("h (rows)", num("h", 1, 9999)) : null, field("layer", num("z", 0, 99)),
       S.editor ? h("div", {class: "col-span-2"}, layering(spec)) : null));
   }
+  if (spec.kind === "filters") params.push(...filtersPick(spec));
   if (spec.widget) {
     const A = (spec.attrs ||= {});
     const flag = (k, label) => h("label", {class: C.check}, h("input", {type: "checkbox", class: "accent-cprimary", checked: !!A[k],
@@ -1026,13 +1105,65 @@ function itemSettings() {
   const needed = (m?.params || []).filter((q) => q.required && !(spec.params || {})[q.name] && !(spec.params || {})["*"]).length;
   if (place.length) out.push(section("i-place", "Place", ...place));
   if (look.length) out.push(section("i-look", "Look", ...look));
-  if (params.length) out.push(section("i-params", `Parameters${needed ? ` · ${needed} needed` : ""}`, ...params));
+  if (params.length) out.push(spec.kind === "filters" ? section("i-filters", "Shows", ...params)
+    : section("i-params", `Parameters${needed ? ` · ${needed} needed` : ""}`, ...params));
   if (S.editor) out.push(h("div", {class: "mt-2 flex flex-wrap gap-2"},
     h("button", {type: "button", class: `${C.btn} ${C.small}`, title: "Ctrl+D", text: "Duplicate", onclick: () => duplicate(spec.id)}),
     h("button", {type: "button", class: `${C.danger} ${C.small}`, title: "Delete", text: "Remove", onclick: () => removeItem(spec.id)})),
   h("p", {class: C.note}, ...["Delete", "removes ·", "Ctrl+D", "duplicates ·", "arrows", "move (Shift: 4) ·", "Ctrl+Z", "undoes ·", "Esc", "deselects ·", "[ ]", "fold the side columns"]
     .map((t, i) => (i % 2 ? ` ${t} ` : h("kbd", {class: `rounded border ${C.line} px-1 font-mono text-[10px]`, text: t})))));
   return out;
+}
+
+/** A filters item's settings: which of the dashboard's filters it shows (all, or the ones ticked). */
+function filtersPick(spec) {
+  const all = S.layout.filters || [];
+  if (!all.length) return [h("p", {class: C.note, text: "The dashboard has no filters yet: add them in the dashboard's settings (Esc), then bind widget parameters to them."})];
+  const on = (f) => !Array.isArray(spec.filters) || spec.filters.includes(f.id);
+  return [h("p", {class: C.note, text: "Each filter is a dropdown. Untick the ones another filters item shows (the top bar, a drawer)."}),
+    h("div", {class: "flex flex-wrap gap-x-3 gap-y-1"}, ...all.map((f) => h("label", {class: C.check},
+      h("input", {type: "checkbox", class: "accent-cprimary", checked: on(f), onchange: (e) => change(() => {
+        const set = new Set(all.filter(on).map((x) => x.id));
+        if (e.target.checked) set.add(f.id); else set.delete(f.id);
+        if (set.size === all.length) delete spec.filters; else spec.filters = all.map((x) => x.id).filter((id) => set.has(id));
+      })}), f.label || f.id)))];
+}
+
+function topSettings() {
+  if (!lay().top) { S.sel = null; return dashboardSettings(); }
+  return [...title2("Top bar", "A bar fixed across the top of the dashboard, above the canvas and the drawers. It holds filters, in a row."),
+    h("p", {class: C.note, text: "Drag Filters from the palette onto it; a filters item's settings say which filters it shows. With nothing to offer, the bar is left out."}),
+    S.editor ? h("div", {}, h("button", {type: "button", class: `${C.danger} ${C.small}`, text: "Remove top bar",
+      onclick: () => change(() => { delete lay().top; S.sel = null; })})) : null];
+}
+
+/** Where a filter's options come from, in words (as the server works it out: dashboards.options_source). */
+function filterSource(f) {
+  const param = (w, n) => (meta(w)?.params || []).find((q) => q.name === n);
+  if (f.options?.widget) {
+    const q = param(f.options.widget, f.options.param);
+    return !q ? "a parameter that isn't there" : q.choices?.length ? `${q.choices.length} choices of ${f.options.widget} · ${q.name}`
+      : q.has_lookup ? `the server: ${f.options.widget} · ${q.name}'s lookup` : `${f.options.widget} · ${q.name}: no choices or lookup`;
+  }
+  const bound = itemsOf(lay("desktop")).flatMap((i) => Object.entries(i.spec.params || {})
+    .filter(([, b]) => b?.filter === f.id).map(([n]) => ({w: i.spec.widget, q: param(i.spec.widget, n)}))).filter((x) => x.q);
+  const choices = [...new Set(bound.flatMap((x) => (x.q.choices || []).map(String)))];
+  if (choices.length) return `${choices.length} choices of the bound parameters${f.dimension ? `, kept to each tenant's ${f.dimension}` : ""}`;
+  const lk = bound.find((x) => x.q.has_lookup);
+  if (lk) return `the server: ${lk.w} · ${lk.q.name}'s lookup (each tenant's own)`;
+  if (f.dimension) return `the values granted in ${f.dimension} (${(S.dims[f.dimension] || []).length} now)`;
+  return null;
+}
+
+/** Widget parameters that can give a filter its options: ones with choices or a server-side lookup. */
+function optionSources() {
+  const out = [];
+  for (const m of S.widgets.values()) {
+    if (S.layout.audience === "tenant" && !m.tenant) continue;
+    for (const q of m.params || []) if (q.choices?.length || q.has_lookup) out.push({widget: m.name, param: q.name,
+      text: `${m.title} · ${q.label || q.name} (${q.choices?.length ? `${q.choices.length} choices` : "lookup"})`});
+  }
+  return out.sort((a, b) => a.text.localeCompare(b.text));
 }
 
 /** A drawer state's name where it is listed: its title or id, the default one marked once. */
@@ -1085,7 +1216,7 @@ function paramEditors(spec, m) {
       ? select({onchange: (e) => change(() => { b.value = e.target.value; })}, ...p.choices.map((c) => option(c, c, String(c) === String(b.value))))
       : input({value: b.value ?? "", placeholder: p.example ?? "", onchange: (e) => change(() => { b.value = e.target.value; })});
     if (mode === "filter") detail = select({onchange: (e) => change(() => { b.filter = e.target.value; })},
-      ...(S.layout.filters || []).map((f) => option(f.id, `${f.label || f.id} (${f.dimension})`, f.id === b.filter)));
+      ...(S.layout.filters || []).map((f) => option(f.id, f.label || f.id, f.id === b.filter)));
     if (mode === "from") {
       const srcs = others(p.name);
       detail = srcs.length ? checks(srcs, (i) => asList(b.from).includes(i.spec.id), (i, on) => change(() => { b.from = setOf(b.from, on, i.spec.id); }))

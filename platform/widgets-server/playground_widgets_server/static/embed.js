@@ -35,7 +35,8 @@
  * pg-widget:follow (on a follower, just before it applies a selection).
  *
  * Dashboards: <pg-dashboard name="market-explorer"></pg-dashboard> draws a published dashboard (its widgets,
- * filters and drawers) with the same key and token; device="desktop|tablet|phone" forces a layout (else by
+ * filters as dropdowns (on the canvas, in a drawer or in a bar across the top) and drawers) with the same key
+ * and token; device="desktop|tablet|phone" forces a layout (else by
  * width). customElements.get("pg-dashboard").list() gives the dashboards this page may open. Events:
  * pg-dashboard:loaded, :error, :select, :state, :filter.
  *
@@ -889,12 +890,16 @@ const DASH_CSS = `
   --_ink: var(--pg-ink, var(--color-on-surface-strong, #171717));
   --_muted: var(--pg-muted, var(--color-on-surface, #525252));
   --_line: var(--pg-line, var(--color-outline, #e5e5e5));
-  --_panel: var(--pg-panel, rgba(255, 255, 255, .9)); --_canvas: var(--pg-canvas, transparent); }
-.pgd.dark { --_ink: var(--pg-ink-dark, var(--color-on-surface-dark-strong, #ffffff));
+  --_panel: var(--pg-panel, rgba(255, 255, 255, .9)); --_canvas: var(--pg-canvas, transparent);
+  --_field: var(--pg-field, #ffffff); --_bar: var(--pg-bar, var(--_panel)); color-scheme: light; }
+.pgd.dark { color-scheme: dark; --_field: var(--pg-field-dark, rgba(255, 255, 255, .06)); --_ink: var(--pg-ink-dark, var(--color-on-surface-dark-strong, #ffffff));
   --_muted: var(--pg-muted-dark, var(--color-on-surface-dark, #a3a3a3));
   --_line: var(--pg-line-dark, var(--color-outline-dark, #333333));
   --_panel: var(--pg-panel-dark, rgba(0, 0, 0, .62)); }
-.board { position: relative; height: 100%; overflow: hidden; background: var(--_canvas); }
+.board { display: flex; flex-direction: column; height: 100%; overflow: hidden; background: var(--_canvas); }
+.area { position: relative; flex: 1 1 auto; min-height: 0; }
+.topbar { flex: none; position: relative; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  padding: 8px 14px; background: var(--_bar); border-bottom: 1px solid var(--_line); backdrop-filter: blur(8px); }
 .canvas { position: absolute; inset: 0; transition: left .2s ease, right .2s ease; }
 .cell { position: absolute; min-width: 0; }
 .cell.fill > pg-widget { height: 100%; }
@@ -904,16 +909,34 @@ const DASH_CSS = `
 .derived .cell.fill > pg-widget { position: absolute; inset: 0; }
 .surface { background: var(--_panel); color: var(--_ink); border: 1px solid color-mix(in srgb, var(--_line) 70%, transparent);
   border-radius: var(--_radius); box-shadow: 0 12px 32px rgba(0, 0, 0, .28); backdrop-filter: blur(8px); }
-.filters { padding: 14px; display: grid; gap: 12px; }
+.filters { display: grid; gap: 12px; }
+.filters.box { padding: 14px; }
 .filters .head { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--_muted); }
-.group { display: grid; gap: 6px; }
-.group > span { font-size: 12px; font-weight: 600; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { font: 600 12px var(--_font); padding: 4px 10px; border-radius: 999px; cursor: pointer; text-transform: capitalize;
-  border: 1px solid var(--_line); background: transparent; color: var(--_ink); }
-.chip:hover { border-color: var(--_accent); }
-.chip[aria-pressed="true"] { background: var(--_accent); border-color: var(--_accent); color: #fff; }
-.derived .filters { padding: 10px 12px; }
+.filters.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.filter { display: grid; gap: 5px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--_ink); }
+.filters.row .filter { display: flex; align-items: center; gap: 8px; }
+.filter .pick { display: flex; gap: 6px; min-width: 0; }
+.filter .drop { position: relative; display: block; min-width: 0; flex: 1 1 auto; }
+.filter .drop::after { content: ""; position: absolute; right: 11px; top: 50%; width: 6px; height: 6px; margin-top: -5px;
+  border: solid var(--_muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
+.filter select, .filter input { font: 500 13px/1.3 var(--_font); color: var(--_ink); background: var(--_field);
+  border: 1px solid var(--_line); border-radius: calc(var(--_radius) - 2px); padding: 6px 30px 6px 10px; min-width: 0;
+  width: 100%; max-width: 100%; appearance: none; -webkit-appearance: none; cursor: pointer; }
+.filters.row .filter select { width: auto; min-width: 150px; max-width: 260px; }
+.filter input { cursor: text; padding-right: 10px; width: 130px; flex: none; }
+.filter select:hover { border-color: color-mix(in srgb, var(--_accent) 60%, var(--_line)); }
+.filter select:focus-visible, .filter input:focus-visible { outline: 2px solid var(--_accent); outline-offset: 1px; }
+.filter select.set { border-color: var(--_accent); box-shadow: inset 0 0 0 1px var(--_accent); }
+.derived .filters.box { padding: 10px 12px; }
+/* A narrow top bar (a phone): the filters in two columns, label above, a searchable one across both. */
+.topbar { container-type: inline-size; }
+@container (max-width: 600px) {
+  .filters.row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; width: 100%; }
+  .filters.row .filter { display: grid; gap: 4px; }
+  .filters.row .filter:has(input) { grid-column: 1 / -1; }
+  .filters.row .filter select { width: 100%; min-width: 0; max-width: none; }
+  .filter input { width: 40%; }
+}
 .drawer { position: absolute; z-index: 20; top: 16px; max-height: calc(100% - 32px); width: var(--w, 380px);
   max-width: calc(100% - 32px); display: flex; flex-direction: column; overflow: hidden; }
 .drawer.right { right: 16px; } .drawer.left { left: 16px; }
@@ -1067,7 +1090,7 @@ class PgDashboard extends HTMLElement {
     const cells = [...(lay.canvas || [])];
     if (derived) cells.sort((a, b) => (a.h === "fill") - (b.h === "fill") || (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
     for (const spec of cells) {
-      const node = this.item(spec);
+      const node = this.item(spec, "canvas");
       if (!node) continue;
       const cell = el("div", {class: `cell ${spec.h === "fill" ? "fill" : spec.h === "auto" ? "auto" : ""}`, part: "cell"});
       if (!derived) {
@@ -1082,15 +1105,27 @@ class PgDashboard extends HTMLElement {
       canvas.append(cell);
       if (node.localName === "pg-widget") this.activate(node);
     }
-    const board = el("div", {class: `board ${derived ? "derived" : ""}`}, canvas);
-    for (const side of ["left", "right"]) if (lay[side]) board.append(this.drawer(side, lay[side], derived, canvas));
+    const area = el("div", {class: "area"}, canvas);
+    const board = el("div", {class: `board ${derived ? "derived" : ""}`});
+    const top = lay.top && this.topbar(lay.top);
+    if (top) board.append(top);
+    board.append(area);
+    for (const side of ["left", "right"]) if (lay[side]) area.append(this.drawer(side, lay[side], derived, canvas));
     this.root.replaceChildren(board);
   }
 
-  /** A canvas or drawer item: a <pg-widget> (no name yet) or the filters; null if the viewer can't use it. */
-  item(spec) {
+  /** The bar fixed across the top (above the canvas and the drawers): its filters in a row. Left out when
+   *  nothing in it has anything to offer. */
+  topbar(spec) {
+    const bar = el("div", {class: "topbar", part: "topbar"});
+    for (const it of spec.items || []) { const n = this.item(it, "top"); if (n) bar.append(n); }
+    return bar.children.length ? bar : null;
+  }
+
+  /** A canvas, top bar or drawer item: a <pg-widget> (no name yet) or filters; null if the viewer can't use it. */
+  item(spec, where = "panel") {
     if (spec.kind === "filters") {
-      const node = this.filtersNode();
+      const node = this.filtersNode(spec, where);
       if (node) this.items.set(spec.id, {spec, node});
       return node;
     }
@@ -1157,26 +1192,78 @@ class PgDashboard extends HTMLElement {
     if (d.mode === "push") d.canvas.style[side] = !empty && d.open ? `${d.width}px` : "0";
   }
 
-  filtersNode() {
-    const filters = (this.dash.filters || []).filter((f) => (f.values || []).length);
+  /** Filters as dropdowns ("All" first): a box on the canvas, a column in a drawer, a row in the top bar. A
+   *  filters item shows the filters it lists (else all); a filter with nothing to offer is left out. Options are
+   *  the server's list, or (a filter on a widget parameter's lookup) asked of that lookup, kept to the tenant. */
+  filtersNode(spec, where) {
+    const ids = Array.isArray(spec.filters) ? spec.filters : null;
+    const filters = (this.dash.filters || []).filter((f) => (!ids || ids.includes(f.id)) && ((f.values || []).length || f.lookup));
     if (!filters.length) return null;
-    const box = el("div", {class: "filters surface", part: "filters", role: "group", "aria-label": "Filters"},
-      el("div", {class: "head", text: "Filters"}));
-    for (const f of filters) {
-      const chips = el("div", {class: "chips"});
-      for (const [v, text] of [["", "All"], ...f.values.map((x) => [x, x])]) {
-        chips.append(el("button", {class: "chip", type: "button", text, "aria-pressed": String((this.filterValues[f.id] || "") === v),
-          onclick: (e) => {
-            chips.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === e.currentTarget)));
-            this.filterValues[f.id] = v || null;
-            this.rebind((spec) => Object.values(spec.params || {}).some((b) => b && b.filter === f.id));
-            for (const side of Object.keys(this.drawers)) this.show(side, this.drawers[side].home);
-            this.emit("filter", {filter: f.id, dimension: f.dimension, value: v || null});
-          }}));
-      }
-      box.append(el("div", {class: "group"}, el("span", {text: f.label || f.id}), chips));
-    }
+    const row = where === "top";
+    const box = el("div", {class: `filters ${row ? "row" : where === "canvas" ? "box surface" : ""}`, part: "filters",
+      role: "group", "aria-label": "Filters"}, where === "canvas" ? el("div", {class: "head", text: "Filters"}) : null);
+    for (const f of filters) box.append(this.filterNode(f));
     return box;
+  }
+
+  filterNode(f) {
+    const sel = el("select", {"data-filter": f.id, "aria-label": f.label || f.id, onchange: () => this.pick(f, sel.value || null)});
+    const all = () => el("option", {value: "", text: "All"});
+    const pick = el("span", {class: "pick"}, el("span", {class: "drop"}, sel));
+    const setOptions = (rows) => {
+      const now = this.filterValues[f.id] || "";
+      const opts = [all(), ...rows.map((r) => el("option", {value: String(r.value), text: String(r.label ?? r.value)}))];
+      if (now && !rows.some((r) => String(r.value) === now)) opts.push(el("option", {value: now, text: this.filterLabels?.[f.id] || now}));
+      sel.replaceChildren(...opts);
+      sel.value = now;
+      sel.classList.toggle("set", !!now);
+    };
+    if (f.lookup) {
+      const LIMIT = 100;
+      let search = null, timer = null, seq = 0;
+      const load = async (q = "") => {
+        const mine = ++seq;
+        try {
+          const u = apiUrl(this, `widgets/${encodeURIComponent(f.lookup.widget)}/lookup/${encodeURIComponent(f.lookup.param)}`);
+          u.searchParams.set("q", q);
+          u.searchParams.set("limit", String(LIMIT));
+          for (const [k, v] of Object.entries(this.passParams())) if (k.startsWith("_")) u.searchParams.set(k, v);
+          const res = await apiFetch(u);
+          const rows = res.ok ? await res.json() : [];
+          if (mine !== seq) return;
+          setOptions(Array.isArray(rows) ? rows : []);
+          // A long list gets a search field beside it (the lookup searches on the server).
+          if (!search && rows.length >= LIMIT && !q) {
+            search = el("input", {type: "search", placeholder: "Search…", "aria-label": `Search ${f.label || f.id}`,
+              oninput: () => { clearTimeout(timer); timer = setTimeout(() => load(search.value.trim()), 250); }});
+            pick.prepend(search);
+          }
+        } catch (e) { if (mine === seq) setOptions([]); }
+      };
+      setOptions([]);
+      load();
+    } else setOptions(f.values.map((v) => ({value: v, label: v})));
+    return el("label", {class: "filter", part: "filter"}, el("span", {text: f.label || f.id}), pick);
+  }
+
+  /** The `params` attribute's values (the builder's preview passes _tenant and _dash this way). */
+  passParams() {
+    try { return JSON.parse(this.getAttribute("params") || "{}") || {}; } catch (e) { return {}; }
+  }
+
+  /** A filter's value chosen: every dropdown of it agrees, the widgets bound to it follow, drawers go home. */
+  pick(f, v) {
+    this.filterValues[f.id] = v;
+    (this.filterLabels ||= {})[f.id] = null;
+    [...this.shadowRoot.querySelectorAll("select[data-filter]")].filter((s) => s.dataset.filter === f.id).forEach((s) => {
+      if (v && ![...s.options].some((o) => o.value === v)) s.append(el("option", {value: v, text: v}));
+      s.value = v || "";
+      s.classList.toggle("set", !!v);
+      if (v && s.selectedOptions[0]) this.filterLabels[f.id] = s.selectedOptions[0].textContent;
+    });
+    this.rebind((spec) => Object.values(spec.params || {}).some((b) => b && b.filter === f.id));
+    for (const side of Object.keys(this.drawers)) this.show(side, this.drawers[side].home);
+    this.emit("filter", {filter: f.id, dimension: f.dimension || null, value: v});
   }
 
   drawer(side, spec, derived, canvas) {
@@ -1212,7 +1299,7 @@ class PgDashboard extends HTMLElement {
     if (!st) return;
     if (!d.bodies[id]) {
       const box = el("div", {class: "state", "data-state": id});
-      for (const spec of st.items || []) { const n = this.item(spec); if (n) box.append(n); }
+      for (const spec of st.items || []) { const n = this.item(spec, "drawer"); if (n) box.append(n); }
       d.bodies[id] = box;
       d.body.append(box);
     }

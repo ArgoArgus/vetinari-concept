@@ -13,12 +13,19 @@ Audience:
 The layout (format version 1):
 
     {"title": "...", "description": "...", "audience": "tenant" | "internal",
-     "filters": [{"id": "region", "label": "Region", "dimension": "region"}],
+     "filters": [FILTER, ...],
      "layouts": {"desktop": LAYOUT, "tablet": LAYOUT | {"derived_from": "desktop"}, "phone": ...}}
 
-    LAYOUT = {"canvas": [ITEM, ...], "left": DRAWER, "right": DRAWER}           (drawers optional)
+    FILTER = {"id": "region", "label": "Region", "dimension": "region" (optional),
+              "options": {"widget": NAME, "param": NAME} (optional)}
+             A dropdown. Its options (filter_values): the `options` widget parameter's choices or server-side
+             lookup if given; else the choices of the parameters bound to it, else the lookup of one of them;
+             else the values granted in `dimension`. A dimension also keeps the options to a tenant's grants.
+    LAYOUT = {"canvas": [ITEM, ...], "top": {"items": [ITEM, ...]}, "left": DRAWER, "right": DRAWER}
+             (the top bar and the drawers are optional; the top bar is fixed above the canvas and holds filters)
     ITEM   = {"id", "widget": NAME | "kind": "filters", "x", "y", "w", "h", "z", "attrs", "params"}
              canvas: x and w in columns of GRID, y in rows of 8px, h rows or "fill" / "auto"
+             a filters item may list which filters it shows ("filters": [FILTER_ID, ...]; default all)
     DRAWER = {"width": px, "mode": "overlay" | "push", "open": bool,
               "states": [{"id", "title", "when": null | {"from": ITEM_ID, "param": NAME | [NAME, ...]},
                           "items": [ITEM, ...]}]}                        (drawer items: no x/y/w)
@@ -64,9 +71,11 @@ def _problem(problems: list, level: str, where: str, message: str) -> None:
 
 
 def _items(layout: dict):
-    """Every item of a device layout, with where it is: ("canvas", item) and ("right/<state>", item)."""
+    """Every item of a device layout, with where it is: ("canvas", item), ("top", item), ("right/<state>", item)."""
     for it in layout.get("canvas") or []:
         yield "canvas", it
+    for it in ((layout.get("top") or {}).get("items") or []) if isinstance(layout.get("top"), dict) else []:
+        yield "top", it
     for side in ("left", "right"):
         for st in ((layout.get(side) or {}).get("states") or []):
             for it in st.get("items") or []:
@@ -92,8 +101,9 @@ def check_shape(d) -> list[dict]:
         if f["id"] in fids:
             _problem(p, "error", where, f"filter id {f['id']!r} is used twice")
         fids.add(f["id"])
-        if not str(f.get("dimension") or "").strip():
-            _problem(p, "error", where, "a filter takes its choices from a grant dimension (dimension)")
+        o = f.get("options")
+        if o is not None and (not isinstance(o, dict) or not o.get("widget") or not o.get("param")):
+            _problem(p, "error", where, "options names a widget and one of its parameters ({widget, param})")
     layouts = d.get("layouts")
     if not isinstance(layouts, dict) or not isinstance(layouts.get("desktop"), dict):
         _problem(p, "error", "layouts", "a dashboard needs a desktop layout")
@@ -128,6 +138,11 @@ def _check_layout(p: list, where: str, lay: dict, fids: set) -> None:
         kind = "widget" if "widget" in it else it.get("kind")
         if kind not in KINDS:
             _problem(p, "error", f"{w}.{it['id']}", "an item is a widget (widget: NAME) or kind 'filters'")
+        if spot == "top" and kind != "filters":
+            _problem(p, "error", f"{w}.{it['id']}", "the top bar holds filters")
+        if kind == "filters" and it.get("filters") is not None and (
+                not isinstance(it["filters"], list) or any(x not in fids for x in it["filters"])):
+            _problem(p, "error", f"{w}.{it['id']}", "filters lists filter ids of this dashboard")
         bad = set(it.get("attrs") or {}) - ITEM_ATTRS
         if bad:
             _problem(p, "error", f"{w}.{it['id']}", f"attributes an item can't set: {', '.join(sorted(bad))}")
@@ -151,6 +166,8 @@ def _check_layout(p: list, where: str, lay: dict, fids: set) -> None:
                 _problem(p, "error", w, f"no item {b['from']!r} in this layout")
             elif param == "*" and "from" not in b:
                 _problem(p, "error", w, "'*' takes what another item emits ({from})")
+    if "top" in lay and (not isinstance(lay["top"], dict) or not isinstance(lay["top"].get("items", []), list)):
+        _problem(p, "error", f"{where}.top", "the top bar is {items: [...]}")
     for side in ("left", "right"):
         dr = lay.get(side)
         if dr is None:
@@ -191,6 +208,24 @@ def check_widgets(d: dict, widgets: dict) -> list[dict]:
     """What is wrong with the dashboard against the widgets (name -> metadata, as the registry has them)."""
     p: list[dict] = []
     tenant = d.get("audience") == "tenant"
+    for i, f in enumerate(d.get("filters") or []):
+        if not isinstance(f, dict):
+            continue
+        where = f"filters[{i}]"
+        o = f.get("options")
+        if isinstance(o, dict) and o.get("widget"):
+            meta = widgets.get(o["widget"])
+            q = next((q for q in (meta or {}).get("params") or [] if q["name"] == o.get("param")), None)
+            if meta is None:
+                _problem(p, "error", where, f"options: there is no widget {o['widget']!r} on main")
+            elif q is None or not (q.get("choices") or q.get("has_lookup")):
+                _problem(p, "error", where, f"options: {o['widget']} has no parameter {o.get('param')!r} with choices "
+                                            "or a lookup")
+            elif tenant and not meta.get("tenant"):
+                _problem(p, "error", where, f"options: {o['widget']} isn't tenant-safe")
+        elif not f.get("dimension") and options_source(d, f, widgets)[0] is None:
+            _problem(p, "warning", where, f"filter {f.get('id')!r} has no options yet: bind a parameter with choices or "
+                                          "a lookup to it, pick a widget parameter for its options, or a dimension")
     for dev, lay in (d.get("layouts") or {}).items():
         if not isinstance(lay, dict) or "derived_from" in lay:
             continue
@@ -251,24 +286,58 @@ def needs(d: dict, widgets: dict) -> dict[str, list[str]]:
             for n in sorted(widgets_used(d)) if n in widgets and any(q.get("required") for q in widgets[n].get("params") or [])}
 
 
-def filter_values(d: dict, widgets: dict, scope=None) -> list[dict]:
-    """Each filter with the values to offer: the choices of the widget parameters bound to it, kept to what the
-    tenant is granted in its dimension (a tenant granted all of it, or no tenant: every choice)."""
+def options_source(d: dict, f: dict, widgets: dict) -> tuple[str | None, object]:
+    """Where a filter's options come from: ("choices", [...]), ("lookup", {widget, param}) or (None, None).
+    Its `options` if given; else the choices of the parameters bound to it (all of them, in order), else the
+    lookup of the first bound one that has one."""
+    def param(widget, name):
+        return next((q for q in (widgets.get(widget) or {}).get("params") or [] if q["name"] == name), None)
+
+    o = f.get("options")
+    if isinstance(o, dict) and o.get("widget"):
+        q = param(o["widget"], o.get("param"))
+        if q and q.get("choices"):
+            return "choices", [str(c) for c in q["choices"]]
+        if q and q.get("has_lookup"):
+            return "lookup", {"widget": o["widget"], "param": q["name"]}
+        return None, None
+    choices: list[str] = []
+    lookup = None
+    for lay in (d.get("layouts") or {}).values():
+        if not isinstance(lay, dict):
+            continue
+        for _, it in _items(lay):
+            for name, b in ((it or {}).get("params") or {}).items() if isinstance(it, dict) else ():
+                if isinstance(b, dict) and b.get("filter") == f.get("id"):
+                    q = param(it.get("widget") or "", name) or {}
+                    choices += [str(c) for c in q.get("choices") or [] if str(c) not in choices]
+                    if lookup is None and q.get("has_lookup"):
+                        lookup = {"widget": it["widget"], "param": name}
+    if choices:
+        return "choices", choices
+    return ("lookup", lookup) if lookup else (None, None)
+
+
+def filter_values(d: dict, widgets: dict, scope=None, dimensions: dict | None = None) -> list[dict]:
+    """Each filter with what its dropdown offers: `values` (a list), or `lookup` ({widget, param}: the page asks
+    that widget's lookup, which keeps to the tenant itself). Choices are kept to what the tenant is granted in
+    the filter's dimension (a tenant granted all of it, or no tenant: every choice); a filter with nothing else
+    offers the dimension's values (the tenant's grants, or for staff every value granted to anyone)."""
     out = []
     for f in d.get("filters") or []:
-        choices: list[str] = []
-        for lay in (d.get("layouts") or {}).values():
-            if not isinstance(lay, dict):
-                continue
-            for _, it in _items(lay):
-                meta = widgets.get((it or {}).get("widget") or "", {})
-                for param, b in ((it or {}).get("params") or {}).items():
-                    if isinstance(b, dict) and b.get("filter") == f["id"]:
-                        q = next((q for q in meta.get("params") or [] if q["name"] == param), {})
-                        choices += [str(c) for c in q.get("choices") or [] if str(c) not in choices]
-        granted = scope.values(f["dimension"]) if scope is not None else ()
+        if not isinstance(f, dict):
+            continue
+        kind, src = options_source(d, f, widgets)
+        dim = f.get("dimension")
+        if kind == "lookup":
+            out.append({**f, "values": [], "lookup": src})
+            continue
+        choices = list(src or [])
+        granted = scope.values(dim) if scope is not None and dim else ()
         if granted and "*" not in granted:
             choices = [c for c in choices if c in granted] if choices else list(granted)
+        elif not choices and dim and scope is None:
+            choices = list((dimensions or {}).get(dim) or [])
         out.append({**f, "values": choices})
     return out
 

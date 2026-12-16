@@ -462,7 +462,7 @@ async def api_dashboard(request: Request):
     rev = await _revision(None)
     usable = {w["name"] for w in _visible(rev, embed, scope)}
     out = {**D.summary(dash), "layout": dash["layout"],
-           "filters": D.filter_values(dash["layout"], rev.widgets, scope),
+           "filters": await _filters(dash["layout"], rev, scope),
            # Widgets this viewer can't use here (gone from main, or not theirs): the page leaves a gap for them.
            "unavailable": sorted(D.widgets_used(dash["layout"]) - usable),
            "needs": D.needs(dash["layout"], rev.widgets)}
@@ -792,7 +792,7 @@ async def g_dashboard(request: Request):
     out["matched"] = [] if dash["audience"] != "tenant" or not dash["assignments"] else [
         s.tenant for s in await _tenant_scopes() if any(D.matches(a["rule"], s) for a in dash["assignments"])]
     out.update(version=ver, layout=ver["layout"], problems=D.problems(ver["layout"], rev.widgets),
-               filters=D.filter_values(ver["layout"], rev.widgets, await _preview_scope(request)))
+               filters=await _filters(ver["layout"], rev, await _preview_scope(request)))
     return _json(out)
 
 
@@ -918,6 +918,25 @@ async def g_dashboard_history(request: Request):
     return _json({"versions": await asyncio.to_thread(D.history, request.path_params["name"])})
 
 
+async def _filters(layout: dict, rev, scope) -> list[dict]:
+    """A dashboard's filters with what each offers (D.filter_values). Staff (no tenant) see a dimension-only
+    filter offer every value granted to anyone: read only when such a filter needs it."""
+    out = D.filter_values(layout, rev.widgets, scope)
+    if scope is None and any(f.get("dimension") and not f["values"] and "lookup" not in f for f in out):
+        out = D.filter_values(layout, rev.widgets, None, await _granted_dimensions())
+    return out
+
+
+async def _granted_dimensions() -> dict[str, list]:
+    """Every grant dimension in use (not widget, dataset, column) and the values granted in it."""
+    dims: dict[str, set] = {}
+    for s in await _tenant_scopes():
+        for d, vals in s.grants.items():
+            if d not in ("widget", "dataset", "column"):
+                dims.setdefault(d, set()).update(v for v in vals if v != "*")
+    return {d: sorted(v) for d, v in sorted(dims.items())}
+
+
 async def _tenant_scopes() -> list:
     from playground_helpers.widgets import list_tenants
 
@@ -972,7 +991,7 @@ async def g_dashboard_preview(request: Request):
     return _json({"name": "", **D.summary({"name": "", "title": layout.get("title", ""), "audience":
                                            layout.get("audience", "tenant"), "description": layout.get("description", ""),
                                            "layout": layout}),
-                  "layout": layout, "filters": D.filter_values(layout, rev.widgets, scope),
+                  "layout": layout, "filters": await _filters(layout, rev, scope),
                   "unavailable": sorted(used - usable), "problems": D.problems(layout, rev.widgets),
                   "needs": D.needs(layout, rev.widgets)})
 
@@ -982,13 +1001,8 @@ async def g_dimensions(request: Request):
     """The grant dimensions in use and their values (for filters and rules), and the tenant providers."""
     from playground_helpers.widgets import list_tenants
 
-    dims: dict[str, set] = {}
-    for s in await _tenant_scopes():
-        for d, vals in s.grants.items():
-            if d not in ("widget", "dataset", "column"):
-                dims.setdefault(d, set()).update(v for v in vals if v != "*")
     providers = sorted({r["provider"] for r in await asyncio.to_thread(list_tenants)})
-    return _json({"dimensions": {d: sorted(v) for d, v in sorted(dims.items())}, "providers": providers})
+    return _json({"dimensions": await _granted_dimensions(), "providers": providers})
 
 
 @_api(gallery=True)

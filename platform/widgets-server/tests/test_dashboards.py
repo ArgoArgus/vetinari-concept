@@ -207,3 +207,32 @@ def test_items_covering_each_other_exactly_are_a_warning():
     w = [x for x in D.problems(twin, WIDGETS) if "covers" in x["message"]]
     assert [x["level"] for x in w] == ["warning"] and "map" in w[0]["message"]
     assert not [x for x in D.problems(d, WIDGETS) if "covers" in x["message"]]
+
+
+def test_filter_options_come_from_choices_a_lookup_or_the_dimension():
+    widgets = {**WIDGETS, "demo-location-card": {**WIDGETS["demo-location-card"], "params": [
+        {"name": "location_id", "required": True, "has_lookup": True}]}}
+    d = demo("demo-market-explorer")
+    d["filters"] += [{"id": "place", "label": "Location"},                                 # inferred: the card's lookup
+                     {"id": "where", "label": "Where", "options": {"widget": "demo-location-card", "param": "location_id"}},
+                     {"id": "kind", "label": "Kind", "dimension": "location_type"}]        # nothing bound: the dimension
+    d["layouts"]["desktop"]["right"]["states"][1]["items"][0]["params"]["location_id"] = {"filter": "place"}
+    got = {f["id"]: f for f in D.filter_values(d, widgets, None, {"location_type": ["shop", "depot"]})}
+    assert got["place"]["lookup"] == got["where"]["lookup"] == {"widget": "demo-location-card", "param": "location_id"}
+    assert got["kind"]["values"] == ["shop", "depot"]
+    assert {f["id"]: f["values"] for f in D.filter_values(d, widgets, HARBOR)}["kind"] == ["shop", "kiosk"]
+    assert D.problems(d, widgets) == []
+    lonely = {**demo("demo-movement"), "filters": [{"id": "x", "label": "X"}]}
+    assert any("has no options yet" in x["message"] for x in D.problems(lonely, widgets))
+    bad = {**demo("demo-movement"), "filters": [{"id": "x", "options": {"widget": "demo-movement-heatmap", "param": "days"}}]}
+    assert any("with choices or a lookup" in x["message"] for x in errors(bad))
+
+
+def test_the_top_bar_holds_filters():
+    d = demo("demo-market-explorer")
+    d["layouts"]["desktop"]["top"] = {"items": [{"id": "bar", "kind": "filters", "filters": ["region"]}]}
+    assert errors(d) == []
+    d["layouts"]["desktop"]["top"]["items"].append({"id": "w", "widget": "demo-region-summary"})
+    d["layouts"]["desktop"]["top"]["items"][0]["filters"] = ["nope"]
+    msgs = " | ".join(x["message"] for x in errors(d))
+    assert "the top bar holds filters" in msgs and "filters lists filter ids" in msgs

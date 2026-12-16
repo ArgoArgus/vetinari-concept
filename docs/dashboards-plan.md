@@ -58,8 +58,10 @@ A dashboard has a name, a title, and a layout per **device type** (desktop, tabl
 - **Canvas items** sit anywhere and may overlap (a map behind, panels over it): `x`/`w` in columns of a fine
   grid (48 across, so positions scale with the width), `y`/`h` in rows of 8px, or `h: "fill"` for the full
   height; `z` orders them. Snapping keeps it tidy without forcing a rigid grid.
-- **Item kinds:** a widget, `filters` (chips from the tenant's grants for the filters defined), and later text
-  and dividers.
+- **Item kinds:** a widget, `filters` (dropdowns for the dashboard's filters, or the ones it lists), and later
+  text and dividers.
+- **A top bar** (`top: {items}`), fixed above the canvas and the drawers, holds filters items in a row (two
+  columns on a phone). Filters can equally sit on the canvas (a box) or in a drawer state (a column).
 - **Drawers** (left, right): a width, `overlay` or `push`, open or closed at first, and **states**: which
   widgets show, chosen by what's selected (`when`). The first state with `when: null` is the default; a back
   button returns to it. On a phone a drawer becomes a bottom sheet unless the phone layout says otherwise.
@@ -177,7 +179,7 @@ Embed keys gain a list of dashboards they may show, as they have for widgets.
    tenant, Movement for those granted kiosks, Demo operations internal), published by `demo-publish`.
 2. **`<pg-dashboard>`:** the canvas, drawers and states, filters, bindings, device types. The demo page is
    rebuilt on it: M360's bar, tabs from `/api/v1/dashboards`, one `<pg-dashboard>`; most of `app.js` goes.
-   Done: `<pg-dashboard>` in `embed.js` (canvas, drawers with states and back, filters with chips from the
+   Done: `<pg-dashboard>` in `embed.js` (canvas, drawers with states and back, filters (now dropdowns) from the
    tenant's grants, bindings incl. several sources, desktop/tablet/phone with derived layouts stacking the
    canvas and turning drawers into bottom sheets, `list()`, events), filter choices from the server
    (`filters` in the dashboard's answer), the integration docs, and the demo page rebuilt on it.
@@ -245,6 +247,30 @@ A second pass (in Chrome, after the move to Tailwind) on the layout:
   exactly under it.
 - The palette and the inspector fold to a rail (their buttons, or `[` and `]`), remembered in the browser: the
   canvas and the drawer panels take the width (at 1568×705, about 80% of real size against half).
+
+## Filters: dropdowns, placed anywhere, options from the server
+
+Filters stay part of the dashboard, not a widget: a filter is shared state that several widgets bind to
+(`{"filter": "region"}`), so it lives in the dashboard's definition; items only show it. What it offers is
+worked out on the server (`dashboards.options_source`, `filter_values`), most specific first:
+
+1. `options: {widget, param}`: that widget parameter's `choices`, or its `lookup` (the "widget-like" source:
+   a Python function in the widget's code that runs on the server).
+2. Otherwise inferred: the choices of the parameters bound to it; else the lookup of a bound one.
+3. Otherwise its `dimension`: the tenant's granted values (staff see every value granted to anyone).
+
+A dimension also keeps choices to the tenant's grants; a lookup keeps to the tenant itself (the param's
+`scope`, or `tenant_lookup`). Lookups are fetched by the page (the widget's lookup endpoint, 100 at a time),
+with a search field when there are more. Inference covers most cases with nothing to set; the explicit
+`options` covers a filter whose bound parameters are free text, or a list that should come from elsewhere.
+
+- Dropdowns ("All" first) replace the chips; every dropdown of a filter agrees.
+- The builder: a "+ Top bar" region on the frame (drop Filters onto it), a filters item's "Shows" ticks,
+  and per filter its options source and dimension, with what it offers in words ("the server:
+  demo-location-card · location_id's lookup (each tenant's own)").
+- Checked in Chrome (review-copy, as Harbor Foods): Type and Region kept to its grants, Location from the
+  card's lookup (its own locations; search asks the server), the map following Region, a card bound to
+  Location; a Filters item in the left drawer; the phone's top bar in two columns; light and dark.
 
 ## Styling: Tailwind v4 with the frontend's theme (proposed)
 
