@@ -982,6 +982,7 @@ class PgWidget extends HTMLElement {
 // canvas (columns of GRID, rows of ROW px) and left/right drawers whose state follows what is selected. Every
 // tile is a <pg-widget>; a widget gets its name (and so fetches) only when it is shown.
 const GRID = 48, ROW = 8;
+const DRAWER_STRIP = 44;   // what a closed drawer leaves showing: its toggle (the .closed transform in the CSS)
 const DEVICES = ["desktop", "tablet", "phone"];
 const PASS = ["theme", "embed-key", "api", "ref", "params"];   // what a dashboard passes on to its widgets
 const asList = (v) => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]);
@@ -1083,7 +1084,7 @@ const DASH_CSS = `
 /* Closing slides a side drawer out past its edge (over the canvas or beside it alike), leaving a strip with its
    button; its content keeps its width meanwhile (no reflow) and is hidden once it's out. */
 .drawer:not(.sheet) { transition: transform .2s ease; }
-.drawer.right:not(.sheet).closed { transform: translateX(calc(100% - 44px)); }
+.drawer.right:not(.sheet).closed { transform: translateX(calc(100% - 44px)); }   /* DRAWER_STRIP */
 .drawer.left:not(.sheet).closed { transform: translateX(calc(-100% + 44px)); }
 .drawer:not(.sheet).closed .body, .drawer:not(.sheet).closed .bar > :not(.toggle) { visibility: hidden; transition: visibility 0s .2s; }
 .drawer:not(.sheet).closed .toggle { position: absolute; top: 8px; }
@@ -1355,7 +1356,7 @@ class PgDashboard extends HTMLElement {
     const d = this.drawers[side];
     const empty = ![...d.bodies[d.current].children].some((c) => !c.hidden);
     d.node.hidden = empty;
-    if (d.mode === "push") d.canvas.style[side] = !empty && d.open ? `${d.width}px` : "0";
+    if (d.mode === "push") d.canvas.style[side] = `${this.covered(side)}px`;
     this.inset(side);
   }
 
@@ -1368,8 +1369,15 @@ class PgDashboard extends HTMLElement {
       d.canvas.style.setProperty("--pg-inset-bottom", d.node.hidden ? "0px" : `${d.node.offsetHeight + 8}px`);
       return;
     }
-    const covers = d.mode === "overlay" && d.open && !d.node.hidden;
-    d.canvas.style.setProperty(`--pg-inset-${side}`, covers ? `${d.width}px` : "0px");
+    d.canvas.style.setProperty(`--pg-inset-${side}`, d.mode === "overlay" ? `${this.covered(side)}px` : "0px");
+  }
+
+  /** How much of the canvas's side a drawer takes: its width open, the strip with its toggle closed (the canvas
+   *  makes room for that too, so nothing is cut off under it), nothing when it is hidden. */
+  covered(side) {
+    const d = this.drawers[side];
+    if (d.node.hidden) return 0;
+    return d.open ? d.width : DRAWER_STRIP;
   }
 
   /** Filters as dropdowns ("All" first): a box on the canvas, a column in a drawer, a row in the top bar. A
@@ -1492,7 +1500,7 @@ class PgDashboard extends HTMLElement {
     d.toggle.textContent = d.mode === "sheet" ? (open ? "▾" : "▴") : (open === (side === "right") ? "›" : "‹");
     d.toggle.setAttribute("aria-label", open ? "Hide" : "Show");
     d.toggle.setAttribute("aria-expanded", String(open));
-    if (d.mode === "push") d.canvas.style[side] = open && !d.node.hidden ? `${d.width}px` : "0";
+    if (d.mode === "push") d.canvas.style[side] = `${this.covered(side)}px`;
     this.inset(side);
   }
 
