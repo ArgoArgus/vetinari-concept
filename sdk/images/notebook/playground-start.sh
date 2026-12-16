@@ -38,6 +38,33 @@ shipped=~/.playground-examples.sha256
   find . -type f -exec sha256sum {} + | cat - "$shipped" 2>/dev/null | sort -u > "$shipped.new" && mv "$shipped.new" "$shipped"
 ) || true
 
+# ~/reference: what the notebooks import, to read (the installed playground_helpers is outside the home folder,
+# where JupyterLab and marimo can't browse). A link to the installed copy (read-only), and what it is.
+# Both are made again at every start: the link follows the image, and the README is ours to rewrite.
+(
+  mkdir -p ~/reference &&
+  pkg=$(/opt/conda/bin/python -c "import os, playground_helpers; print(os.path.dirname(playground_helpers.__file__))") &&
+  ln -sfn "$pkg" ~/reference/playground_helpers &&
+  cat > ~/reference/README.md <<'MD'
+# Reference
+
+`playground_helpers/` is the package every notebook, app, pipeline and widget imports
+(`from playground_helpers import ...`), exactly as installed in this server: read it here, it can't
+be edited (its source is the platform's repository, `sdk/helpers`; an update comes with a new image).
+
+Where to start:
+
+- `__init__.py`: what the package offers at the top level (sources, stores, the sandbox, `check`,
+  `deliver`, `describe`).
+- `credentials.py`: how logins come from OpenBao; `_bao.py`: which identity is asking.
+- `widgets/`: building widgets. `_widget.py` (`@widget`, discovery), `_blocks.py` (Kpi, Chart,
+  Table, Map, ...), `_run.py` (`run()`), `_save.py` (`save_widget()`), `_scope.py` (tenants).
+
+In code: `help(playground_helpers)`, `help(run)`, or `run?` in a Jupyter cell. The widget gallery's
+docs (https://widgets.<domain>/docs) describe the blocks and parameters with examples.
+MD
+) || echo "reference: not made"
+
 # marimo's AI features through the playground's model gateway, in the person's marimo.toml; the
 # gateway adds the key, so the keys here are placeholders. Provider settings are locked in marimo's
 # settings (pods can't reach other providers, and the gateway holds the key).

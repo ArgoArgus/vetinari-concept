@@ -21,6 +21,13 @@ def _():
 
     It uses made-up data so it runs anywhere. With a source or store registered, read it with
     `query()` instead (the comment in the next cell).
+
+    - **Your data in marimo's panels:** the Data sources panel lists only connections a notebook
+      defines itself. Insert the snippet *Playground: my data* (Snippets, in the left bar): one
+      connection per source and store you may use, to browse tables and run SQL cells. `query()` needs
+      none of them.
+    - **What `playground_helpers` is:** the package these imports come from, installed with your
+      server. Read it in `~/reference/playground_helpers` (read-only), or `help(run)`.
     """)
     return Chart, Kpi, Param, Table, check, mo, run, save_widget, widget
 

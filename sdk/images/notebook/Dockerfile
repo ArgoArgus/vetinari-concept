@@ -70,7 +70,11 @@ RUN /tmp/patch-marimo.sh && rm /tmp/patch-marimo.sh
 # 5. What changes most, as small layers, last.
 # The helpers (an edit to sdk/helpers rebuilds the image).
 COPY --chown=${NB_UID}:${NB_GID} helpers /tmp/helpers
-RUN /usr/local/bin/uv pip install --python /opt/conda/bin/python --no-cache --no-deps /tmp/helpers && rm -rf /tmp/helpers
+# Compiled here and then read-only: people read them (~/reference/playground_helpers links here), never edit
+# the installed copy (their source is the platform repository's sdk/helpers).
+RUN /usr/local/bin/uv pip install --python /opt/conda/bin/python --no-cache --no-deps /tmp/helpers && rm -rf /tmp/helpers \
+    && pkg=$(/opt/conda/bin/python -c "import os, playground_helpers; print(os.path.dirname(playground_helpers.__file__))") \
+    && /opt/conda/bin/python -m compileall -q "$pkg" && chmod -R a-w "$pkg"
 COPY templates /opt/playground/templates
 # The credential helper fetches the person's Gitea token from OpenBao whenever
 # git needs it (never stored); marimo-mcp starts marimo's MCP endpoint; the
