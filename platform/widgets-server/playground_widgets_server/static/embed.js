@@ -956,9 +956,18 @@ const DASH_CSS = `
 .drawer .state { display: grid; gap: 14px; align-content: start; }
 .drawer .state[hidden] { display: none; }
 .drawer pg-widget { --pg-surface: transparent; --pg-surface-dark: transparent; }
-.drawer.closed { width: auto; }
-.drawer.closed .body, .drawer.closed .bar > :not(.toggle) { display: none; }
-.drawer.closed .bar { padding: 6px; }
+/* Closing slides a side drawer out past its edge (over the canvas or beside it alike), leaving a strip with its
+   button; its content keeps its width meanwhile (no reflow) and is hidden once it's out. */
+.drawer:not(.sheet) { transition: transform .2s ease; }
+.drawer.right:not(.sheet).closed { transform: translateX(calc(100% - 44px)); }
+.drawer.left:not(.sheet).closed { transform: translateX(calc(-100% + 44px)); }
+.drawer:not(.sheet).closed .body, .drawer:not(.sheet).closed .bar > :not(.toggle) { visibility: hidden; transition: visibility 0s .2s; }
+.drawer:not(.sheet).closed .toggle { position: absolute; top: 8px; }
+.drawer.right:not(.sheet).closed .toggle { left: 8px; } .drawer.left:not(.sheet).closed .toggle { right: 8px; }
+@media (prefers-reduced-motion: reduce) { .drawer, .canvas { transition: none !important; } }
+.drawer.sheet.closed { width: auto; }
+.drawer.sheet.closed .body, .drawer.sheet.closed .bar > :not(.toggle) { display: none; }
+.drawer.sheet.closed .bar { padding: 6px; }
 .drawer.sheet.closed .bar > .title, .drawer.sheet.closed .bar > .back { display: block; }
 button { font: inherit; color: inherit; }
 .back { background: none; border: 0; padding: 0; color: var(--_accent); font-weight: 600; cursor: pointer; }
