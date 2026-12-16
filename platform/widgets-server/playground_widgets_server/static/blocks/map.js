@@ -409,8 +409,10 @@ const LEGEND_CSS = `.pg-map-legend .i { display: inline-flex; align-items: cente
 .pg-map-legend.layers .row { cursor: pointer; }
 .pg-map-legend .row.off .body { opacity: .45; }
 .pg-map-legend { pointer-events: none; }
-.pg-map-legend.layers .row, .pg-map-legend .head { pointer-events: auto; }
-.pg-map-legend .head { all: unset; cursor: pointer; font-weight: 600; display: none; align-items: center; gap: 6px; }
+.pg-map-legend.layers .row { pointer-events: auto; }
+/* (all: unset would reset pointer-events to the panel's none: it is set again after it) */
+.pg-map-legend .head { all: unset; pointer-events: auto; cursor: pointer; font-weight: 600; display: none; align-items: center;
+  gap: 6px; padding: 4px 2px; }
 .pg-map-legend .head::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg); margin-top: -3px; }
 .pg-map-legend.open .head::after { transform: rotate(225deg); margin-top: 2px; }

@@ -360,6 +360,20 @@ button:disabled { opacity: .4; cursor: default; }
 .pg-toolbar-hint { position: absolute; top: 62px; left: 50%; transform: translateX(-50%); z-index: 3; font: 600 12px var(--_font);
   color: #fff; background: rgba(0, 0, 0, .62); border-radius: 999px; padding: 4px 12px; white-space: nowrap; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .pg-toolbar button, .pg-toolbar button::after { transition: none; } }
+/* A narrow map (a phone; the map is the container "pgmap"): fingers pinch and drag, so the zoom and full-screen
+   buttons go; the map actions are a small column in the top-right corner, clear of the key (top left). */
+@container pgmap (max-width: 560px) {
+  .maplibregl-ctrl-group { display: none; }
+  .pg-toolbar { top: 8px; right: 8px; left: auto; transform: none; flex-direction: column; gap: 4px; padding: 4px;
+    border-radius: 10px; max-width: none; }
+  .pg-tool-group { flex-direction: column; gap: 4px; }
+  .pg-tool-group + .pg-tool-group { border-left: 0; padding-left: 0; border-top: 1px solid rgba(212, 212, 212, .7); padding-top: 4px; }
+  .dark .pg-tool-group + .pg-tool-group { border-top-color: rgba(82, 82, 82, .5); }
+  .pg-toolbar button { padding: 7px; }
+  .pg-toolbar button svg { width: 18px; height: 18px; }
+  .pg-toolbar button::after { left: 6px; right: 6px; bottom: 3px; }
+  .pg-toolbar-hint { top: auto; bottom: 12px; }
+}
 `;
 
 let SHEET = null;
@@ -1030,7 +1044,8 @@ const DASH_CSS = `
   .topbar .fold::after { content: ""; width: 6px; height: 6px; margin: -3px 0 0 2px; border: solid var(--_muted);
     border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
   .topbar.open .fold::after { transform: rotate(225deg); margin-top: 3px; }
-  .topbar:not(.open) > .filters { display: none; }
+  .topbar > .filters { overflow: hidden; max-height: 480px; transition: max-height .25s ease, opacity .2s ease, margin .25s ease; }
+  .topbar:not(.open) > .filters { max-height: 0; opacity: 0; margin-top: -8px; pointer-events: none; }
 }
 @container (max-width: 600px) {
   .filters.row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; width: 100%; }
@@ -1066,9 +1081,14 @@ const DASH_CSS = `
 .drawer:not(.sheet).closed .body, .drawer:not(.sheet).closed .bar > :not(.toggle) { visibility: hidden; transition: visibility 0s .2s; }
 .drawer:not(.sheet).closed .toggle { position: absolute; top: 8px; }
 .drawer.right:not(.sheet).closed .toggle { left: 8px; } .drawer.left:not(.sheet).closed .toggle { right: 8px; }
-@media (prefers-reduced-motion: reduce) { .drawer, .canvas { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .drawer, .canvas, .drawer .body, .topbar > .filters { transition: none !important; animation: none !important; } }
 .drawer.sheet.closed { width: auto; }
-.drawer.sheet.closed .body, .drawer.sheet.closed .bar > :not(.toggle) { display: none; }
+/* A bottom sheet slides up when it appears, and its body folds and unfolds rather than jumping. */
+.drawer.sheet { animation: pg-sheet-in .25s ease; }
+@keyframes pg-sheet-in { from { transform: translateY(24px); opacity: 0; } }
+.drawer.sheet .body { max-height: 60vh; transition: max-height .25s ease, opacity .2s ease, padding .25s ease; }
+.drawer.sheet.closed .body { max-height: 0; opacity: 0; padding-top: 0; padding-bottom: 0; overflow: hidden; }
+.drawer.sheet.closed .bar > :not(.toggle) { display: none; }
 .drawer.sheet.closed .bar { padding: 6px; }
 .drawer.sheet.closed .bar > .title, .drawer.sheet.closed .bar > .back { display: block; }
 button { font: inherit; color: inherit; }
