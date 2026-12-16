@@ -34,3 +34,4 @@ __pycache__/
 # Helm: chart dependencies (fetched by helm dependency update, Tilt and Helmsman)
 charts/*/charts/
 charts/*/Chart.lock
+platform/widgets-server/playground_widgets_server/static/build/

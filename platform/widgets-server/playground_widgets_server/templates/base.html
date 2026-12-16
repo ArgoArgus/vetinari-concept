@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Widgets{% endblock %} · Vetinari</title>
 <link rel="icon" type="image/png" href="/static/brand/favicon.png?v={{ v }}">
-<link rel="stylesheet" href="/static/brand/vetinari.css?v={{ v }}">
-<link rel="stylesheet" href="/static/gallery.css?v={{ v }}">
+{% block styles %}<link rel="stylesheet" href="/static/brand/vetinari.css?v={{ v }}">
+<link rel="stylesheet" href="/static/gallery.css?v={{ v }}">{% endblock %}
 <script src="/static/brand/vetinari.js?v={{ v }}"></script>
 <script type="module" src="/embed.js?v={{ v }}"></script>
 <script type="module" src="/static/gallery.js?v={{ v }}"></script>

@@ -1,0 +1,62 @@
+/* The gallery's Tailwind build (Tailwind v4, the standalone CLI: no Node). Built into static/build/app.css: in
+   the widget server's image, and again by Tilt's live update when what it reads changes.
+
+   Pages on it so far: the dashboards list and the builder (templates/dashboards.html, dashboard.html). They load
+   only this file: the older hand-written CSS (brand/vetinari.css, gallery.css) comes in below, in a layer of
+   its own between Tailwind's reset and its utilities, so the top bar keeps its look and utilities win. As pages
+   move over, their rules leave gallery.css; then the legacy layer goes.
+
+   The theme is M360's (styles/theme.css, copied from ../frontend by task theme:sync). */
+
+@layer theme, base, legacy, components, utilities;
+
+@import "tailwindcss" source(none);
+@import "./theme.css";
+@import "../static/brand/vetinari.css" layer(legacy);
+@import "../static/gallery.css" layer(legacy);
+
+/* What Tailwind scans for class names (nothing else: no surprises from other files). */
+@source "../templates/dashboards.html";
+@source "../templates/dashboard.html";
+@source "../static/builder.js";
+
+/* Manrope, as M360 (the brand kit's copy; an absolute URL, as this file is built into static/build/). */
+@font-face {
+  font-family: "Manrope";
+  src: url("/static/brand/Manrope.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@theme {
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* The few things utilities don't say well: the canvas grid, the resize corner, a drop target. */
+@layer components {
+  /* Sections built with Tailwind (class "tw"): the older CSS's control styles (borders, padding, backgrounds on
+     every button and field, in the legacy layer) don't reach in; a control shows only its own utilities. */
+  .tw :is(button, input, select, textarea) {
+    border-width: 0; border-style: solid; border-radius: 0; background-color: transparent; padding: 0;
+    font: inherit; color: inherit; box-shadow: none; height: auto; min-height: 0; line-height: inherit;
+  }
+  .canvas-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--color-outline) 55%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--color-outline) 35%, transparent) 1px, transparent 1px);
+    background-size: var(--col) 100%, 100% var(--row8);
+  }
+  :where(.dark) .canvas-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--color-outline-dark) 70%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--color-outline-dark) 45%, transparent) 1px, transparent 1px);
+  }
+  .resize-handle {
+    position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize;
+    background: linear-gradient(135deg, transparent 50%, var(--color-cprimary) 50%);
+  }
+  .drop-target {
+    outline: 2px dashed var(--color-cprimary); outline-offset: -3px;
+    background-color: color-mix(in srgb, var(--color-cprimary) 8%, transparent);
+  }
+  body.dragging, body.dragging * { cursor: grabbing !important; }
+}

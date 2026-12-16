@@ -56,6 +56,8 @@ and the wildcard Ingress.
       Done 16 Dec, with versioned asset URLs, held-back widgets and live previews for derived devices.
 - [ ] Styling on Tailwind v4 with ../frontend's `@theme` (`docs/dashboards-plan.md`, "Styling"): the
       gallery and builder first, then the home and demo pages; not `embed.js` (shadow DOM, `--pg-*`).
+      Done: the builder and the dashboards list (16 Dec). Next: the gallery's other pages, then the home
+      and demo pages; then `gallery.css` and the legacy layer go.
 - [ ] Dashboards, planned in `docs/dashboards-plan.md`: built by staff in the gallery (drag and
       drop, a freeform canvas per device type, left/right drawers), stored with versions, assigned
       by rules (named tenants, whole providers, tenants granted a value such as an outlet type),

@@ -146,7 +146,15 @@ docker_build('playground-pipeline-base', 'sdk', dockerfile='sdk/images/pipeline-
 docker_build('playground-widgets', 'platform/widgets-server',
              only=['Dockerfile', 'vendor.py', 'playground_widgets_server'],
              live_update=[sync('platform/widgets-server/playground_widgets_server',
-                               '/opt/widgets-server/playground_widgets_server')])
+                               '/opt/widgets-server/playground_widgets_server'),
+                          # the gallery's Tailwind stylesheet, when what it reads changes
+                          run('/opt/tools/tailwindcss -i /opt/widgets-server/playground_widgets_server/styles/app.css ' +
+                              '-o /opt/widgets-server/playground_widgets_server/static/build/app.css --minify',
+                              trigger=['platform/widgets-server/playground_widgets_server/styles',
+                                       'platform/widgets-server/playground_widgets_server/templates',
+                                       'platform/widgets-server/playground_widgets_server/static/builder.js',
+                                       'platform/widgets-server/playground_widgets_server/static/brand/vetinari.css',
+                                       'platform/widgets-server/playground_widgets_server/static/gallery.css'])])
 
 # ---------------------------------------------------------------------------
 # The charts

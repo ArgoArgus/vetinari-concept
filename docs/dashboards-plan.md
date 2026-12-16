@@ -249,3 +249,19 @@ The gallery, builder, home page and demo page carry hand-written CSS (`brand/vet
 - Order: the builder and the dashboards list first (where the styling work is now), then the rest of the
   gallery, then the home and demo pages (served elsewhere: they'd use the built CSS from the widget server, as
   they use the brand kit now).
+
+Started 16 December: the builder and the dashboards list are on Tailwind.
+- `styles/theme.css` is ../frontend's `@theme` and dark variant, copied by `task theme:sync`
+  (`deploy/theme-sync.sh`); `task validate` warns when they differ.
+- `styles/app.css` is the entry: layer order `theme, base, legacy, components, utilities`. The older CSS
+  (`brand/vetinari.css`, `gallery.css`) comes in as `legacy`, between Tailwind's reset and its utilities, so
+  pages not yet moved keep their look and utilities win on the ones that have. Tailwind-built sections carry
+  the class `tw`, which clears the older control styles (borders and padding on every button and field) there.
+- The standalone CLI (4.3.0, ../frontend's version; SHA-256 checked by `vendor.py`, in `/opt/tools`) builds
+  `static/build/app.css` in the image; Tilt's live update reruns it when templates, `builder.js` or the styles
+  change. Pages on it load only that file (`{% block styles %}`).
+- `builder.js` uses utilities directly; the controls that repeat share class strings (`C`, `pill()`), and
+  elements the code looks up carry `js-*` classes; only the canvas grid, the resize corner and the drop target
+  are component classes.
+- Next: the gallery's other pages (index, widget, tenants, docs), then `gallery.css` goes; then the home and
+  demo pages.

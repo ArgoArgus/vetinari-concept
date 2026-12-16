@@ -100,6 +100,7 @@ python:                         # notebook image extras: sdk/images/notebook/req
 
 js:                             # vendored by platform/widgets-server/vendor.py (npm integrity checked), looked up 2026-11-17
   echarts: 6.1.0                 # chart blocks (ESM)
+  tailwindcss: 4.3.0             # the gallery's stylesheet (standalone CLI, built in the image; ../frontend's version)
   maplibre-gl: 6.16.0            # map blocks (ESM + module worker)
 
 llm:

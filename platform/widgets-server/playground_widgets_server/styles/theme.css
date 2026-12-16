@@ -1,0 +1,82 @@
+/* M360's Tailwind theme, copied from ../frontend (resources/css/app.css) by task theme:sync.
+   Change it there, then sync: Vetinari and M360 share one look. */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+    /* light theme */
+    --color-surface: var(--color-white);
+    --color-surface-alt: var(--color-neutral-50);
+    --color-on-surface: var(--color-neutral-600);
+    --color-on-surface-strong: var(--color-neutral-900);
+    --color-primary: var(--color-blue-500);
+    --color-on-primary: var(--color-neutral-100);
+    --color-secondary: var(--color-neutral-800);
+    --color-on-secondary: var(--color-white);
+    --color-outline: var(--color-neutral-300);
+    --color-outline-strong: var(--color-neutral-800);
+    /* dark theme */
+    --color-surface-dark: #121212;
+    --color-surface-dark-alt: var(--color-neutral-900);
+    --color-on-surface-dark: var(--color-neutral-300);
+    --color-on-surface-dark-strong: var(--color-white);
+    --color-primary-dark: var(--color-white);
+    --color-on-primary-dark: var(--color-black);
+    --color-secondary-dark: var(--color-neutral-300);
+    --color-on-secondary-dark: var(--color-black);
+    --color-outline-dark: var(--color-neutral-700);
+    --color-outline-dark-strong: var(--color-neutral-300);
+    /* shared colors */
+    --color-info: var(--color-sky-500);
+    --color-on-info: var(--color-white);
+    --color-success: var(--color-green-500);
+    --color-on-success: var(--color-white);
+    --color-warning: var(--color-amber-500);
+    --color-on-warning: var(--color-white);
+    --color-danger: var(--color-red-500);
+    --color-on-danger: var(--color-white);
+    /*  Primary colour */
+    --color-cprimary-900: #1EAFFB;
+    --color-cprimary-800: #003F6A;
+    --color-cprimary-700: #00528B;
+    --color-cprimary-600: #6ABBF3;
+    --color-cprimary-500: #007BC2;
+    --color-cprimary-400: #00BFD7;
+    --color-cprimary-300: #31A3E7;
+    --color-cprimary-200: #6ABBF3;
+    --color-cprimary-100: #C3E0FE;
+    --color-cprimary-050: #EBF5FF;
+    /* Secondary Colour */
+    --color-csecondary-900: #005457;
+    --color-csecondary-800: #017374;
+    --color-csecondary-700: #018786;
+    --color-csecondary-600: #019592;
+    --color-csecondary-500: #01A299;
+    --color-csecondary-400: #00B3A6;
+    --color-csecondary-300: #00C4B4;
+    --color-csecondary-200: #03DAC5;
+    --color-csecondary-100: #70EFDE;
+    --color-csecondary-050: #C8FFF4;
+    /* Colour Scheme */
+    --color-cprimary: #1EAFFB;
+    /* solid fills (count badges, primary buttons) and the text on them; a theme can set them apart from cprimary */
+    --color-cprimaryFill: var(--color-cprimary);
+    --color-on-cprimary: #FFFFFF;
+    --color-csecondary: #03DAC5;
+    /* main pallete */
+    --color-cmidnightBlue: #002347;
+    --color-cdeepBlue: #0006B1;
+    --color-cskyBlue: #05BADD;
+    --color-cvividRed: #FF3902;
+    --color-cdeepOrange: #FF8007;
+    --color-clightOrange: #FF8007;
+    --color-cforestGreen: #49A276;
+    --color-climeGreen: #0CCE6B;
+    /* customer locations (My Data) */
+    --color-cneonLime: #A4E83A;
+    /* the same green, dark enough to read on light backgrounds */
+    --color-cneonLimeDeep: #4E8013;
+    --color-cneutralGray: #D2D3D4;
+    /* border radius */
+    --radius-radius: var(--radius-sm);
+}

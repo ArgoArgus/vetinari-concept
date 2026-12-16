@@ -1,14 +1,25 @@
 {% extends "base.html" %}
 {% block title %}Dashboards{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/builder.css?v={{ v }}"><script type="module" src="/static/builder.js?v={{ v }}"></script>{% endblock %}
+{# On Tailwind (styles/app.css, built to static/build/app.css): it brings the older CSS in a layer of its own. #}
+{% block styles %}<link rel="stylesheet" href="/static/build/app.css?v={{ v }}">{% endblock %}
+{% block head %}<script type="module" src="/static/builder.js?v={{ v }}"></script>{% endblock %}
 {% block main %}
-<section class="b-list-page">
-  <h1>Dashboards</h1>
-  <p class="vt-lede">Layouts of widgets that apps such as M360 embed with one element
-    (<code>&lt;pg-dashboard&gt;</code>): a canvas, filters, and drawers that follow what is selected. Tenant
-    dashboards go to the customers their rules match; internal ones to the team's own tools.</p>
-  <div id="b-new"></div>
-  <table class="b-table" id="b-list"><thead><tr><th>Dashboard</th><th>For</th><th>Published</th><th>Draft</th>
-    <th>Who sees it</th><th>Problems</th></tr></thead><tbody><tr><td colspan="6" class="muted">Loading…</td></tr></tbody></table>
+<section class="tw mx-auto max-w-6xl">
+  <h1 class="mb-1.5 text-3xl font-bold tracking-tight text-on-surface-strong dark:text-on-surface-dark-strong">Dashboards</h1>
+  <p class="max-w-3xl text-base text-on-surface dark:text-on-surface-dark">Layouts of widgets that apps such as M360 embed
+    with one element (<code>&lt;pg-dashboard&gt;</code>): a canvas, filters, and drawers that follow what is selected.
+    Tenant dashboards go to the customers their rules match; internal ones to the team's own tools.</p>
+  <div id="b-new" class="mt-5"></div>
+  <div class="mt-6 overflow-x-auto">
+    <table id="b-list" class="w-full border-collapse text-sm">
+      <thead>
+        <tr class="border-b border-outline text-left text-xs font-semibold uppercase tracking-wider text-on-surface dark:border-outline-dark dark:text-on-surface-dark">
+          <th class="px-3 py-2">Dashboard</th><th class="px-3 py-2">For</th><th class="px-3 py-2">Published</th>
+          <th class="px-3 py-2">Draft</th><th class="px-3 py-2">Who sees it</th><th class="px-3 py-2">Problems</th>
+        </tr>
+      </thead>
+      <tbody><tr><td colspan="6" class="px-3 py-4 text-on-surface dark:text-on-surface-dark">Loading…</td></tr></tbody>
+    </table>
+  </div>
 </section>
 {% endblock %}

@@ -4,12 +4,48 @@
 //   8px rows), left/right drawers and their states, an inspector for what is selected, a live preview (as a
 //   tenant), autosaved drafts, publishing (checked against main), history and roll back, and who sees it (rules).
 // Dashboard editors (Keycloak dashboard-editors or playground-admins) change things; other staff look.
+//
+// Styling: Tailwind (styles/app.css, M360's theme), as utility classes on the elements made here. The controls
+// that repeat share the class strings in C below. Elements the code looks up carry js-* classes.
 
 const API = "/gallery-api/v1";
 const GRID = 48, ROW = 8;
 const FRAME = {desktop: [1280, 720], tablet: [820, 1000], phone: [390, 760]};
 const DEVICES = ["desktop", "tablet", "phone"];
 const body = document.body;
+
+// --- the look: class strings for the controls that repeat ---------------------------------------------
+const INK = "text-on-surface-strong dark:text-on-surface-dark-strong";
+const MUTED = "text-on-surface dark:text-on-surface-dark";
+const LINE = "border-outline dark:border-outline-dark";
+const BTN = `inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-radius border px-3 py-1.5 text-sm font-medium
+  transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cprimary
+  disabled:cursor-not-allowed disabled:opacity-50`;
+const C = {
+  ink: INK, muted: MUTED, line: LINE,
+  btn: `${BTN} ${LINE} bg-surface ${INK} hover:border-cprimary dark:bg-surface-dark`,
+  primary: `${BTN} border-cprimary bg-cprimary text-on-cprimary hover:brightness-110`,
+  ghost: `${BTN} border-transparent bg-transparent ${MUTED} hover:bg-surface-alt hover:text-on-surface-strong dark:hover:bg-surface-dark dark:hover:text-on-surface-dark-strong`,
+  danger: `${BTN} ${LINE} bg-transparent text-danger hover:border-danger`,
+  small: "px-2 py-1 text-xs",
+  icon: `inline-grid size-6 shrink-0 place-items-center rounded-radius border border-transparent text-xs leading-none ${MUTED} hover:bg-surface-alt hover:text-danger dark:hover:bg-surface-dark`,
+  input: `w-full min-w-0 rounded-radius border ${LINE} bg-surface px-2.5 py-1.5 text-sm ${INK} dark:bg-surface-dark
+    focus:outline-2 focus:-outline-offset-1 focus:outline-cprimary disabled:opacity-60`,
+  label: `grid min-w-0 gap-1 text-xs ${MUTED}`,
+  check: `inline-flex items-center gap-1.5 text-xs ${INK}`,
+  h2: `text-base font-bold ${INK}`,
+  section: `mb-2 mt-6 text-[11px] font-semibold uppercase tracking-wider ${MUTED}`,
+  note: `text-xs leading-relaxed ${MUTED}`,
+  card: `relative rounded-radius border ${LINE} p-3`,
+  err: "text-sm text-danger",
+  code: `rounded bg-surface-alt px-1.5 py-0.5 font-mono text-[11px] ${MUTED} dark:bg-surface-dark`,
+  seg: `inline-flex shrink-0 overflow-hidden rounded-radius border ${LINE}`,
+  segBtn: `px-3 py-1.5 text-sm ${MUTED} hover:bg-surface-alt dark:hover:bg-surface-dark aria-pressed:bg-cprimary aria-pressed:text-on-cprimary`,
+};
+const pill = (kind) => `inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+  kind === "ok" ? "bg-success/15 text-success" : kind === "warn" ? "bg-cdeepOrange/15 text-cdeepOrange"
+  : kind === "bad" ? "bg-danger/15 text-danger"
+  : `bg-surface-alt ring-1 ring-inset ring-outline ${MUTED} dark:bg-surface-dark dark:ring-outline-dark`}`;
 
 async function call(method, path, data, params = {}) {
   const u = new URL(API + path, location.href);
@@ -26,7 +62,7 @@ function h(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (v === null || v === undefined || v === false) continue;
-    if (k === "text") n.textContent = v; else if (k === "class") n.className = v;
+    if (k === "text") n.textContent = v; else if (k === "class") n.className = v.replace(/\s+/g, " ").trim();
     else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
     else if (k === "value") n.value = v; else if (k === "checked") n.checked = !!v;
     else n.setAttribute(k, v === true ? "" : v);
@@ -38,6 +74,10 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
 // replaceChildren writes null as the text "null": leave out the parts a page doesn't have.
 const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
 const asList = (v) => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]);
+const input = (attrs = {}) => h("input", {class: C.input, ...attrs});
+const select = (attrs = {}, ...options) => h("select", {class: C.input, ...attrs}, ...options);
+const option = (value, text, selected = false, disabled = false) => h("option", {value, text, selected, disabled});
+const field = (label, control) => h("label", {class: C.label}, h("span", {text: label}), control);
 function describe(rule) {
   const parts = [];
   if (rule.tenants?.length) parts.push(`tenant ${rule.tenants.join(" or ")}`);
@@ -50,47 +90,49 @@ function describe(rule) {
 
 async function listPage() {
   const tbody = document.querySelector("#b-list tbody");
+  const cell = (cls = "") => `px-3 py-3 align-top ${cls}`;
   let who, data;
   try { [who, data] = await Promise.all([call("GET", "/whoami"), call("GET", "/dashboards")]); }
-  catch (e) { fill(tbody, h("tr", {}, h("td", {colspan: 6, class: "b-err", text: e.message}))); return; }
+  catch (e) { fill(tbody, h("tr", {}, h("td", {colspan: 6, class: cell(C.err), text: e.message}))); return; }
   const list = data.dashboards;
   fill(tbody, ...(list.length ? list.map((d) => {
     const errors = (d.problems || []).filter((p) => p.level === "error").length;
     const draft = d.latest && d.latest.status === "draft" ? `v${d.latest.version}` : "—";
-    return h("tr", {},
-      h("td", {}, h("a", {href: `/d/${encodeURIComponent(d.name)}`, text: d.title}), h("br"), h("code", {class: "small", text: d.name}),
-        d.description ? h("div", {class: "muted small", text: d.description}) : null),
-      h("td", {}, h("span", {class: `b-pill ${d.audience === "tenant" ? "ok" : ""}`, text: d.audience === "tenant" ? "tenants" : "internal"})),
-      h("td", {text: d.published ? `v${d.published.version} · ${(d.published.at || "").slice(0, 16)}` : "not yet"}),
-      h("td", {text: draft}),
-      h("td", {class: "small"}, d.audience === "internal" ? h("span", {class: "muted", text: "internal embeds that list it"})
-        : d.assignments.length ? d.assignments.map((a) => h("div", {text: a.describe})) : h("span", {class: "muted", text: "nobody yet (no rules)"})),
-      h("td", {}, errors ? h("span", {class: "b-pill bad", text: `${errors} error${errors > 1 ? "s" : ""}`})
-        : h("span", {class: "b-pill ok", text: "none"})));
-  }) : [h("tr", {}, h("td", {colspan: 6, class: "muted", text: "No dashboards yet."}))]));
+    return h("tr", {class: `border-b ${C.line} hover:bg-surface-alt dark:hover:bg-surface-dark-alt`},
+      h("td", {class: cell()},
+        h("a", {href: `/d/${encodeURIComponent(d.name)}`, class: `font-semibold ${C.ink} hover:text-cprimary-500 dark:hover:text-cprimary`, text: d.title}),
+        h("div", {class: "mt-1"}, h("code", {class: C.code, text: d.name})),
+        d.description ? h("p", {class: `mt-1 max-w-xl ${C.note}`, text: d.description}) : null),
+      h("td", {class: cell()}, h("span", {class: pill(d.audience === "tenant" ? "ok" : ""), text: d.audience === "tenant" ? "tenants" : "internal"})),
+      h("td", {class: cell(C.ink), text: d.published ? `v${d.published.version} · ${(d.published.at || "").slice(0, 16)}` : "not yet"}),
+      h("td", {class: cell(C.ink), text: draft}),
+      h("td", {class: cell("text-xs")}, d.audience === "internal" ? h("span", {class: C.muted, text: "internal embeds that list it"})
+        : d.assignments.length ? d.assignments.map((a) => h("div", {class: C.ink, text: a.describe})) : h("span", {class: C.muted, text: "nobody yet (no rules)"})),
+      h("td", {class: cell()}, h("span", {class: pill(errors ? "bad" : "ok"), text: errors ? `${errors} error${errors > 1 ? "s" : ""}` : "none"})));
+  }) : [h("tr", {}, h("td", {colspan: 6, class: cell(C.muted), text: "No dashboards yet."}))]));
   if (!who.editor) {
-    fill(document.getElementById("b-new"), h("p", {class: "muted small",
+    fill(document.getElementById("b-new"), h("p", {class: C.note,
       text: "Building dashboards is for dashboard editors (ask an admin: playgroundctl dashboard-editor <you>)."}));
     return;
   }
-  const name = h("input", {placeholder: "market-explorer", pattern: "[a-z][a-z0-9-]{1,62}", required: true, size: 22});
-  const title = h("input", {placeholder: "Market Explorer", size: 22});
-  const audience = h("select", {}, h("option", {value: "tenant", text: "Tenants (customers' pages)"}),
-    h("option", {value: "internal", text: "Internal (the team's tools)"}));
-  const from = h("select", {}, h("option", {value: "", text: "Blank"}), ...list.map((d) => h("option", {value: d.name, text: `A copy of ${d.title}`})));
-  const err = h("span", {class: "b-err"});
-  const form = h("form", {class: "b-new", onsubmit: async (e) => {
-    e.preventDefault();
-    err.textContent = "";
-    try {
-      await call("POST", "/dashboards", {name: name.value.trim(), title: title.value.trim() || null,
-        audience: audience.value, from: from.value || null});
-      location.href = `/d/${encodeURIComponent(name.value.trim())}`;
-    } catch (x) { err.textContent = x.message; }
-  }},
-    h("label", {}, "Name (in the URL and the embed)", name), h("label", {}, "Title", title),
-    h("label", {}, "For", audience), h("label", {}, "Start from", from),
-    h("button", {class: "primary", type: "submit", text: "New dashboard"}), err);
+  const name = input({placeholder: "e.g. market-explorer", pattern: "[a-z][a-z0-9-]{1,62}", required: true,
+    title: "Lowercase letters, digits and dashes, starting with a letter"});
+  const title = input({placeholder: "e.g. Market Explorer"});
+  const audience = select({}, option("tenant", "Tenants (customers' pages)"), option("internal", "Internal (the team's tools)"));
+  const from = select({}, option("", "Blank"), ...list.map((d) => option(d.name, `A copy of ${d.title}`)));
+  const err = h("p", {class: `${C.err} empty:hidden sm:col-span-5`});
+  const form = h("form", {class: `grid gap-3 rounded-lg border ${C.line} bg-surface p-4 dark:bg-surface-dark-alt sm:grid-cols-[1fr_1fr_1fr_1fr_auto] sm:items-end`,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      err.textContent = "";
+      try {
+        await call("POST", "/dashboards", {name: name.value.trim(), title: title.value.trim() || null,
+          audience: audience.value, from: from.value || null});
+        location.href = `/d/${encodeURIComponent(name.value.trim())}`;
+      } catch (x) { err.textContent = x.message; }
+    }},
+    field("Name (in the URL and the embed)", name), field("Title", title), field("For", audience), field("Start from", from),
+    h("button", {class: C.primary, type: "submit", text: "New dashboard"}), err);
   fill(document.getElementById("b-new"), form);
 }
 
@@ -100,13 +142,12 @@ const S = {
   name: body.dataset.name, editor: false, widgets: new Map(), dims: {}, providers: [], tenants: [], embeds: [],
   dash: null, layout: null, version: 0, status: "draft", published: null, problems: [],
   device: "desktop", mode: "edit", sel: null, tab: {}, tenant: null, saving: "", saveTimer: null, scale: 1,
-  undo: [], redo: [], geo: null, matched: [],
+  undo: [], redo: [], geo: null, matched: [], hideDrawers: false,
 };
 const UNDO_LIMIT = 100;
 const lay = (dev = S.device) => S.layout.layouts[dev];
 const derived = (dev = S.device) => !lay(dev) || !!lay(dev).derived_from;
 const meta = (name) => S.widgets.get(name);
-const editable = () => S.editor && S.mode === "edit";
 
 function itemsOf(l) {   // [{spec, where}] of a device layout: canvas, then each drawer state
   const out = (l?.canvas || []).map((spec) => ({spec, where: "canvas"}));
@@ -128,8 +169,10 @@ function emitters(param) {   // items in this layout whose widget emits `param` 
     return m && (m.emits || []).length && (!param || m.emits.includes(param));
   });
 }
+const itemTitle = (spec) => (spec.kind === "filters" ? "Filters" : meta(spec.widget)?.title || spec.widget);
+const select_ = (sel) => { S.sel = sel; renderStage(); renderInspector(); };
 
-/** Change the layout: redraw, and save the draft a moment later. */
+/** Change the layout: redraw, and save the draft a moment later (undo keeps what it was). */
 function change(fn, {redraw = true, before = null} = {}) {
   if (!S.editor) return;
   const was = before || clone(S.layout);
@@ -191,14 +234,13 @@ function duplicate(id) {
 
 function keys(e) {
   if (S.mode !== "edit" || e.defaultPrevented) return;
-  const t = e.target;
-  if (t.closest?.("input, textarea, select, [contenteditable]")) return;   // typing in a field
+  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;   // typing in a field
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); undoRedo(!e.shiftKey); return; }
   if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); undoRedo(false); return; }
   if (e.key === "Escape") {
-    document.querySelectorAll(".b-pop").forEach((x) => { x.hidden = true; });
-    if (S.sel) { S.sel = null; renderStage(); renderInspector(); }
+    document.querySelectorAll(".js-pop").forEach((x) => { x.hidden = true; });
+    if (S.sel) select_(null);
     return;
   }
   const item = S.sel?.kind === "item" ? findItem(S.sel.id) : null;
@@ -232,7 +274,7 @@ async function save() {
     S.saving = `error: ${e.message}`;
   }
   status();
-  if (S.sel === null || S.sel?.kind !== "item") renderProblems();
+  renderProblems();
 }
 
 // --- one dashboard: the page -----------------------------------------------------------------------
@@ -258,7 +300,7 @@ async function dashboardPage() {
     S.tenants = (tenants.tenants || []).filter((t) => t.current);
     S.embeds = embeds;
   } catch (e) {
-    fill(document.getElementById("b-toolbar"), h("span", {class: "b-err", text: e.message}));
+    fill(document.getElementById("b-toolbar"), h("span", {class: C.err, text: e.message}));
     return;
   }
   window.addEventListener("resize", () => renderStage());
@@ -269,7 +311,12 @@ async function dashboardPage() {
 
 function render() {
   // Preview gives the dashboard the whole width (the palette and the inspector are for editing).
-  document.querySelector(".b-work")?.classList.toggle("previewing", S.mode === "preview");
+  const preview = S.mode === "preview";
+  const work = document.getElementById("b-work");
+  work.classList.toggle("grid-cols-[260px_minmax(0,1fr)_360px]", !preview);
+  work.classList.toggle("grid-cols-1", preview);
+  document.getElementById("b-palette").hidden = preview;
+  document.getElementById("b-inspector").hidden = preview;
   if (S.tenant === null) S.tenant = S.layout.audience === "tenant" ? (S.matched[0] || "") : "";
   renderToolbar(); renderPalette(); renderStage(); renderInspector();
 }
@@ -278,7 +325,7 @@ function status() {
   const el = document.getElementById("b-save");
   if (!el) return;
   const s = S.saving;
-  el.className = `b-status ${s.startsWith("error") ? "bad" : ""}`;
+  el.className = `shrink-0 text-xs ${s.startsWith("error") ? "text-danger" : C.muted}`;
   el.textContent = !S.editor ? "read-only (dashboard editors change it)" : s === "unsaved" ? "Unsaved changes…"
     : s === "saving" ? "Saving…" : s.startsWith("error") ? `Not saved: ${s.slice(7)}`
     : s === "saved" ? `Draft v${S.version} saved` : S.status === "published" ? "Up to date" : `Draft v${S.version}`;
@@ -289,76 +336,79 @@ function status() {
 function versionPills() {
   const errors = S.problems.filter((p) => p.level === "error").length;
   return [
-    S.published ? h("span", {class: "b-pill ok", text: `published v${S.published.version}`}) : h("span", {class: "b-pill", text: "not published"}),
-    S.status === "draft" && (!S.published || S.version > S.published.version) ? h("span", {class: "b-pill warn", text: `draft v${S.version}`}) : null,
-    errors ? h("span", {class: "b-pill bad", text: `${errors} error${errors > 1 ? "s" : ""}`}) : null,
+    S.published ? h("span", {class: pill("ok"), text: `published v${S.published.version}`}) : h("span", {class: pill(), text: "not published"}),
+    S.status === "draft" && (!S.published || S.version > S.published.version) ? h("span", {class: pill("warn"), text: `draft v${S.version}`}) : null,
+    errors ? h("span", {class: pill("bad"), text: `${errors} error${errors > 1 ? "s" : ""}`}) : null,
   ];
 }
 
+const seg = (items, current, onPick) => h("span", {class: C.seg}, ...items.map(([v, text]) =>
+  h("button", {type: "button", class: C.segBtn, "aria-pressed": String(v === current), text, onclick: () => onPick(v)})));
+
 function renderToolbar() {
-  const seg = (items, current, onPick) => h("span", {class: "b-seg"}, ...items.map(([v, text]) =>
-    h("button", {type: "button", "aria-pressed": String(v === current), text, onclick: () => onPick(v)})));
-  const note = h("input", {placeholder: "What changed (optional)", "aria-label": "What changed"});
-  const publishErr = h("div", {class: "b-err"});
-  const tenantSel = h("select", {"aria-label": "Preview as", onchange: (e) => { S.tenant = e.target.value; renderStage(); }},
-    h("option", {value: "", text: "Preview as: staff (no tenant)"}),
-    ...S.tenants.map((t) => h("option", {value: t.tenant, text: `as ${t.name}`, selected: t.tenant === S.tenant})));
-  fill(document.getElementById("b-toolbar"), 
-    h("a", {href: "/dashboards", class: "small", text: "← Dashboards"}),
-    h("h1", {text: S.layout.title || S.name}), h("code", {class: "small", text: S.name}),
-    h("span", {class: `b-pill ${S.layout.audience === "tenant" ? "ok" : ""}`, text: S.layout.audience === "tenant" ? "for tenants" : "internal"}),
-    h("span", {id: "b-ver"}, ...versionPills()),
-    h("span", {class: "grow"}),
+  const note = input({placeholder: "What changed (optional)", "aria-label": "What changed"});
+  const publishErr = h("p", {class: C.err});
+  const tenantSel = select({"aria-label": "Preview as", class: `${C.input} w-auto`, onchange: (e) => { S.tenant = e.target.value; renderStage(); }},
+    option("", "Preview as staff (no tenant)"),
+    ...S.tenants.map((t) => option(t.tenant, `Preview as ${t.name}`, t.tenant === S.tenant)));
+  const pop = h("div", {class: `js-pop absolute right-0 top-[calc(100%+6px)] z-50 grid w-80 gap-2 rounded-lg border ${C.line} bg-surface p-3 shadow-xl dark:bg-surface-dark-alt`, hidden: true},
+    h("b", {class: C.ink, text: "Publish the draft"}),
+    h("p", {class: C.note, text: "Embeds show it within a minute. It's checked against the widgets on main first."}),
+    note,
+    h("div", {class: "flex gap-2"},
+      h("button", {type: "button", class: C.primary, text: "Publish", onclick: async () => {
+        publishErr.textContent = "";
+        await save();
+        try {
+          const r = await call("POST", `/dashboards/${encodeURIComponent(S.name)}/publish`, {version: S.version, note: note.value});
+          S.published = {version: r.version, note: note.value};
+          S.status = "published";
+          S.problems = r.problems;
+          note.value = "";
+          pop.hidden = true;
+          status();
+          renderInspector();
+        } catch (x) {
+          if (x.problems) { S.problems = x.problems; S.sel = null; renderInspector(); }
+          publishErr.textContent = x.message;
+        }
+      }}),
+      h("button", {type: "button", class: C.ghost, text: "Cancel", onclick: () => { pop.hidden = true; }})),
+    publishErr);
+  fill(document.getElementById("b-toolbar"),
+    h("a", {href: "/dashboards", class: "shrink-0 text-sm text-cprimary-500 hover:underline dark:text-cprimary", text: "← Dashboards"}),
+    h("h1", {class: `m-0 shrink-0 truncate text-lg font-bold ${C.ink}`, text: S.layout.title || S.name}),
+    h("code", {class: C.code, text: S.name}),
+    h("span", {class: pill(S.layout.audience === "tenant" ? "ok" : ""), text: S.layout.audience === "tenant" ? "for tenants" : "internal"}),
+    h("span", {id: "b-ver", class: "flex shrink-0 gap-1.5"}, ...versionPills()),
+    h("span", {class: "flex-1"}),
     seg(DEVICES.map((d) => [d, d[0].toUpperCase() + d.slice(1)]), S.device, (d) => { S.device = d; S.sel = null; render(); }),
     seg([["edit", "Edit"], ["preview", "Preview"]], S.mode, async (m) => { await save(); S.mode = m; render(); }),
     S.mode === "preview" && S.layout.audience === "tenant" ? tenantSel : null,
-    h("span", {id: "b-save", class: "b-status"}),
-    h("button", {type: "button", class: "ghost", text: "History", onclick: () => { S.sel = {kind: "history"}; renderInspector(); renderStage(); }}),
-    S.editor ? h("span", {class: "b-publish"},
-      h("button", {type: "button", class: "primary", text: "Publish…", "aria-expanded": "false", onclick: (e) => {
-        const panel = e.currentTarget.nextElementSibling;
-        panel.hidden = !panel.hidden;
-        e.currentTarget.setAttribute("aria-expanded", String(!panel.hidden));
-        if (!panel.hidden) note.focus();
-      }}),
-      h("div", {class: "b-pop", hidden: true},
-        h("b", {text: "Publish the draft"}),
-        h("p", {class: "muted small", text: "Embeds show it within a minute. It's checked against the widgets on main first."}),
-        note,
-        h("div", {class: "b-row"},
-          h("button", {type: "button", class: "primary", text: "Publish", onclick: async (e) => {
-            publishErr.textContent = "";
-            await save();
-            try {
-              const r = await call("POST", `/dashboards/${encodeURIComponent(S.name)}/publish`, {version: S.version, note: note.value});
-              S.published = {version: r.version, note: note.value};
-              S.status = "published";
-              S.problems = r.problems;
-              note.value = "";
-              e.target.closest(".b-pop").hidden = true;
-              status();
-              renderInspector();
-            } catch (x) {
-              if (x.problems) { S.problems = x.problems; S.sel = null; renderInspector(); }
-              publishErr.textContent = x.message;
-            }
-          }}),
-          h("button", {type: "button", class: "ghost", text: "Cancel", onclick: (e) => { e.target.closest(".b-pop").hidden = true; }})),
-        publishErr)) : null);
+    h("span", {id: "b-save"}),
+    h("button", {type: "button", class: C.ghost, text: "History", onclick: () => select_({kind: "history"})}),
+    S.editor ? h("span", {class: "relative shrink-0"},
+      h("button", {type: "button", class: C.primary, text: "Publish…", "aria-expanded": "false", onclick: (e) => {
+        pop.hidden = !pop.hidden;
+        e.currentTarget.setAttribute("aria-expanded", String(!pop.hidden));
+        if (!pop.hidden) note.focus();
+      }}), pop) : null);
   status();
 }
 
-// --- the palette ------------------------------------------------------------------------------------
+// --- the palette and layers --------------------------------------------------------------------------
+
+const heading = (text) => h("div", {class: C.section, text});
 
 function renderPalette() {
   const box = document.getElementById("b-palette");
   if (S.mode !== "edit" || derived()) {
-    fill(box, h("p", {class: "muted small", text: S.mode !== "edit" ? "Previewing: switch to Edit to change it."
+    fill(box, h("p", {class: C.note, text: S.mode !== "edit" ? "Previewing: switch to Edit to change it."
       : "This device follows the desktop layout: lay it out by hand to change it."}));
     return;
   }
-  const q = h("input", {type: "search", placeholder: "Search widgets…", "aria-label": "Search widgets"});
-  const list = h("div");
+  const q = input({type: "search", placeholder: "Search widgets…", "aria-label": "Search widgets"});
+  const list = h("div", {class: "grid grid-cols-[minmax(0,1fr)] gap-1.5"});
   const draw = () => {
     const term = q.value.trim().toLowerCase();
     const groups = new Map();
@@ -367,10 +417,10 @@ function renderPalette() {
       if (!groups.has(m.category || "Other")) groups.set(m.category || "Other", []);
       groups.get(m.category || "Other").push(m);
     }
-    fill(list, 
-      h("div", {class: "b-cat", text: "Layout"}),
+    fill(list,
+      heading("Layout"),
       palItem({kind: "filters"}, "Filters panel", "chips for the dashboard's filters"),
-      ...[...groups.entries()].sort().flatMap(([cat, ms]) => [h("div", {class: "b-cat", text: cat}),
+      ...[...groups.entries()].sort().flatMap(([cat, ms]) => [heading(cat),
         ...ms.sort((a, b) => a.title.localeCompare(b.title)).map((m) => {
           const off = S.layout.audience === "tenant" && !m.tenant;
           return palItem({widget: m.name}, m.title, off ? "internal only: not on a tenant dashboard" : `${m.name}${m.kind ? ` · ${m.kind}` : ""}`, off);
@@ -378,43 +428,54 @@ function renderPalette() {
   };
   q.oninput = draw;
   draw();
-  fill(box, h("div", {class: "b-cat", text: "Layers"}), layers(), h("div", {class: "b-cat", text: "Add"}), q,
-    S.editor ? h("p", {class: "muted small", text: "Drag onto the canvas or into a drawer, or click to add."}) : null, list);
+  fill(box, h("div", {class: `${C.section} mt-0`, text: "Layers"}), layers(),
+    h("div", {class: C.section, text: "Add"}), q,
+    S.editor ? h("p", {class: `mt-1.5 ${C.note}`, text: "Drag onto the canvas or into a drawer, or press +."}) : null, list);
 }
 
 /** Every item of this layout, front to back, then each drawer's states: select one even when it's covered. */
 function layers() {
   const L = lay();
-  const row = (spec, depth = 0) => {
-    const m = spec.widget && meta(spec.widget);
-    return h("div", {class: `b-layer ${S.sel?.id === spec.id ? "sel" : ""}`, style: `padding-left:${8 + depth * 12}px`, role: "button",
-      tabindex: "0", title: spec.id, onclick: () => { S.sel = {kind: "item", id: spec.id}; renderStage(); renderInspector(); }},
-    h("span", {text: spec.kind === "filters" ? "Filters" : m?.title || spec.widget}), h("code", {text: spec.id}),
-    S.editor ? h("button", {type: "button", class: "b-x", title: `Remove ${spec.id}`, "aria-label": `Remove ${spec.id}`, text: "✕",
-      onclick: (e) => { e.stopPropagation(); removeItem(spec.id); }}) : null);
-  };
+  const row = (spec, depth = 0) => h("div", {
+    class: `group flex cursor-pointer items-center gap-2 rounded-radius py-1 pr-1 text-[13px] ${C.ink} hover:bg-surface-alt dark:hover:bg-surface-dark
+      data-[sel]:bg-cprimary/15`,
+    style: `padding-left:${8 + depth * 12}px`, role: "button", tabindex: "0", title: spec.id,
+    "data-sel": S.sel?.id === spec.id ? "" : null, onclick: () => select_({kind: "item", id: spec.id})},
+  h("span", {class: "min-w-0 flex-1 truncate", text: itemTitle(spec)}),
+  h("code", {class: `max-w-[5.5rem] shrink-0 truncate font-mono text-[11px] ${C.muted}`, text: spec.id}),
+  S.editor ? h("button", {type: "button", class: `${C.icon} invisible group-hover:visible group-data-[sel]:visible`,
+    title: `Remove ${spec.id}`, "aria-label": `Remove ${spec.id}`, text: "✕",
+    onclick: (e) => { e.stopPropagation(); removeItem(spec.id); }}) : null);
+  const group = (text, sel, onclick) => h(onclick ? "button" : "div", {type: onclick ? "button" : null, onclick,
+    "data-sel": sel ? "" : null,
+    class: `mt-1.5 w-full rounded-radius px-2 py-1 text-left text-[11px] font-semibold ${C.muted} ${onclick ? "hover:bg-surface-alt dark:hover:bg-surface-dark" : ""} data-[sel]:bg-cprimary/15`, text});
   // Front first: a higher layer, or on the same layer the later one (it's drawn over the earlier).
   const canvas = (L.canvas || []).map((c, i) => [c, i]).sort((a, b) => (b[0].z || 0) - (a[0].z || 0) || b[1] - a[1]).map(([c]) => c);
-  const out = [h("div", {class: "b-layer-group", text: "Canvas (front first)"}), ...canvas.map((c) => row(c))];
-  if (!canvas.length) out.push(h("div", {class: "muted small b-layer-empty", text: "Nothing yet"}));
+  const out = [group("Canvas · front first"), ...canvas.map((c) => row(c))];
+  if (!canvas.length) out.push(h("p", {class: `px-2 ${C.note}`, text: "Nothing yet"}));
   for (const side of ["left", "right"]) {
     if (!L[side]) continue;
-    out.push(h("button", {type: "button", class: `b-layer b-layer-group ${S.sel?.kind === "drawer" && S.sel.side === side ? "sel" : ""}`,
-      text: `${side === "left" ? "Left" : "Right"} drawer`, onclick: () => { S.sel = {kind: "drawer", side}; renderStage(); renderInspector(); }}));
+    out.push(group(`${side === "left" ? "Left" : "Right"} drawer`, S.sel?.kind === "drawer" && S.sel.side === side,
+      () => select_({kind: "drawer", side})));
     for (const st of L[side].states) {
-      out.push(h("div", {class: "b-layer-state", text: stateLabel(st)}));
+      out.push(h("div", {class: `px-3 pt-1 text-[11px] italic ${C.muted}`, text: stateLabel(st)}));
       for (const it of st.items || []) out.push(row(it, 1));
     }
   }
-  return h("div", {class: "b-layers"}, ...out);
+  return h("div", {class: "js-layers grid max-h-[40vh] grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto overflow-x-hidden"}, ...out);
 }
 
 function palItem(spec, title, sub, off = false) {
-  const item = h("div", {class: "b-pal", "aria-disabled": off ? "true" : null, title: off ? sub : `Drag ${title} onto the canvas or into a drawer`},
-    h("span", {class: "t", text: title}), h("small", {text: sub}),
-    !off && S.editor ? h("button", {type: "button", class: "b-add", title: `Add ${title} to the canvas`, "aria-label": `Add ${title} to the canvas`,
-      text: "+", onclick: (e) => { e.stopPropagation(); addToCanvas(spec, 0, nextFreeRow()); }}) : null);
-  if (!off && S.editor) item.addEventListener("pointerdown", (e) => { if (!e.target.closest(".b-add")) dragNew(e, spec, title); });
+  const item = h("div", {
+    class: `relative select-none touch-none rounded-radius border ${C.line} bg-surface-alt py-2 pl-3 pr-10 dark:bg-surface-dark
+      ${off ? "cursor-not-allowed opacity-50" : "cursor-grab hover:border-cprimary"}`,
+    "aria-disabled": off ? "true" : null, title: off ? sub : `Drag ${title} onto the canvas or into a drawer`},
+  h("span", {class: `block truncate text-[13px] font-semibold ${C.ink}`, text: title}),
+  h("small", {class: `block truncate text-[11px] ${C.muted}`, text: sub}),
+  !off && S.editor ? h("button", {type: "button", class: `js-add absolute right-1.5 top-1/2 -translate-y-1/2 ${C.btn} size-7 p-0 text-base`,
+    title: `Add ${title} to the canvas`, "aria-label": `Add ${title} to the canvas`, text: "+",
+    onclick: (e) => { e.stopPropagation(); addToCanvas(spec, 0, nextFreeRow()); }}) : null);
+  if (!off && S.editor) item.addEventListener("pointerdown", (e) => { if (!e.target.closest(".js-add")) dragNew(e, spec, title); });
   return item;
 }
 
@@ -427,28 +488,28 @@ function dragNew(e, spec, title) {
   let ghost = null, target = null;
   const find = (x, y) => {
     const under = document.elementFromPoint(x, y);
-    return under?.closest(".b-items[data-side]") || under?.closest(".b-canvas") || null;
+    return under?.closest(".js-items") || under?.closest(".js-canvas") || null;
   };
   const move = (ev) => {
     if (!ghost) {
       if (Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) < 6) return;
-      ghost = h("div", {class: "b-ghost", text: title});
+      ghost = h("div", {class: "pointer-events-none fixed left-0 top-0 z-[5000] rounded-radius bg-cprimary px-2.5 py-1.5 text-xs font-semibold text-on-cprimary shadow-xl", text: title});
       document.body.append(ghost);
-      document.body.classList.add("b-dragging");
+      document.body.classList.add("dragging");
     }
     ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`;
     const t = find(ev.clientX, ev.clientY);
-    if (t !== target) { target?.classList.remove("b-drop"); t?.classList.add("b-drop"); target = t; }
+    if (t !== target) { target?.classList.remove("drop-target"); t?.classList.add("drop-target"); target = t; }
   };
   const up = (ev) => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     window.removeEventListener("pointercancel", up);
-    document.body.classList.remove("b-dragging");
+    document.body.classList.remove("dragging");
     ghost?.remove();
-    target?.classList.remove("b-drop");
+    target?.classList.remove("drop-target");
     if (!ghost || !target || ev.type === "pointercancel") return;
-    if (target.matches(".b-canvas")) {
+    if (target.matches(".js-canvas")) {
       const r = target.getBoundingClientRect();
       addToCanvas(spec, Math.round((ev.clientX - r.left) / S.geo.col), Math.round((ev.clientY - r.top) / S.geo.row));
     } else addToState(target.dataset.side, target.dataset.state, spec);
@@ -498,44 +559,45 @@ function renderStage() {
   const stage = document.getElementById("b-stage");
   const [fw, fh] = FRAME[S.device];
   if (S.mode === "preview") return renderPreview(stage, fw, fh);
-  const bar = h("div", {class: "b-stagebar"});
+  const bar = h("div", {class: "mb-3 flex flex-wrap items-center gap-2"});
   const parts = [bar];
   if (derived()) {
-    parts.push(h("div", {class: "b-note"},
-      h("b", {text: `${S.device[0].toUpperCase() + S.device.slice(1)}: follows the desktop layout. `}),
-      "The canvas stacks (full-height items fill what is left) and drawers become bottom sheets; Preview shows it. ",
-      S.editor ? h("button", {type: "button", text: "Lay it out by hand", onclick: () => change(() => {
+    parts.push(h("div", {class: `mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-dashed ${C.line} px-4 py-3 ${C.note}`},
+      h("span", {}, h("b", {class: C.ink, text: `${S.device[0].toUpperCase() + S.device.slice(1)} follows the desktop layout. `}),
+        "The canvas stacks (full-height items take what's left) and drawers become bottom sheets, as shown below."),
+      S.editor ? h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "Lay it out by hand", onclick: () => change(() => {
         S.layout.layouts[S.device] = clone(lay("desktop"));
       })}) : null));
     // What it looks like now: the dashboard itself at this device's size.
-    const live = h("div", {class: "b-derived"});
+    const live = h("div", {class: "js-derived"});
     parts.push(live);
     fill(stage, ...parts);
     renderPreview(live, fw, fh, {note: false});
     return;
   }
   if (S.device !== "desktop" && S.editor)
-    bar.append(h("button", {type: "button", class: "ghost", text: "Follow the desktop layout again",
+    bar.append(h("button", {type: "button", class: `${C.ghost} ${C.small}`, text: "Follow the desktop layout again",
       onclick: () => change(() => { S.layout.layouts[S.device] = {derived_from: "desktop"}; S.sel = null; })}));
   for (const side of ["left", "right"]) if (S.editor && !lay()[side])
-    bar.append(h("button", {type: "button", text: `+ ${side === "left" ? "Left" : "Right"} drawer`, onclick: () => change(() => {
+    bar.append(h("button", {type: "button", class: `${C.btn} ${C.small}`, text: `+ ${side === "left" ? "Left" : "Right"} drawer`, onclick: () => change(() => {
       lay()[side] = {width: 380, mode: "overlay", open: true, states: [{id: "default", title: "", when: null, items: []}]};
       S.sel = {kind: "drawer", side};
     })}));
   if (lay().left || lay().right)
-    bar.append(h("label", {class: "b-toggle"}, h("input", {type: "checkbox", checked: !!S.hideDrawers,
+    bar.append(h("label", {class: `${C.check} ml-1`}, h("input", {type: "checkbox", class: "accent-cprimary", checked: S.hideDrawers,
       onchange: (e) => { S.hideDrawers = e.target.checked; renderStage(); }}), "Hide drawers (to arrange the canvas under them)"));
-  bar.append(h("span", {class: "muted small b-gridnote", text: `${GRID} columns · rows of ${ROW}px · ${fw}×${fh}`}));
+  bar.append(h("span", {class: `ml-auto ${C.note}`, text: `${GRID} columns · rows of ${ROW}px · ${fw}×${fh}`}));
 
   const availW = Math.max(320, stage.clientWidth - 34);
   const availH = Math.max(240, stage.clientHeight - 80);
   const scale = (S.scale = Math.min(1, availW / fw, availH / fh));
   const col = (fw / GRID) * scale;
   S.geo = {col, row: ROW * scale};
-  const frame = h("div", {class: "b-frame", style: `width:${fw * scale}px;height:${fh * scale}px`});
-  const canvas = h("div", {class: "b-canvas", style: `--col:${col}px;--row8:${ROW * 4 * scale}px`});
+  const frame = h("div", {class: `relative mx-auto overflow-hidden rounded-md border ${C.line} bg-surface shadow-sm dark:bg-surface-dark-alt`,
+    style: `width:${fw * scale}px;height:${fh * scale}px`});
+  const canvas = h("div", {class: "js-canvas canvas-grid absolute inset-0", style: `--col:${col}px;--row8:${ROW * 4 * scale}px`});
   frame.append(canvas);
-  canvas.addEventListener("pointerdown", (e) => { if (e.target === canvas) { S.sel = null; renderStage(); renderInspector(); } });
+  canvas.addEventListener("pointerdown", (e) => { if (e.target === canvas) select_(null); });
   for (const spec of lay().canvas || []) canvas.append(box(spec, col, scale, fh));
   if (!S.hideDrawers) for (const side of ["left", "right"]) if (lay()[side]) frame.append(drawerEdit(side, scale));
   parts.push(frame);
@@ -554,19 +616,33 @@ function boxGeometry(el, spec, col, scale, fh) {
 function box(spec, col, scale, fh) {
   const m = spec.widget && meta(spec.widget);
   const gone = spec.widget && (!m || (S.layout.audience === "tenant" && !m.tenant));
-  const el = h("div", {class: `b-box ${spec.kind === "filters" ? "filters" : ""} ${spec.h === "auto" ? "auto" : ""} ${gone ? "gone" : ""} ${S.sel?.id === spec.id ? "sel" : ""}`},
-    h("b", {text: spec.kind === "filters" ? "Filters" : m?.title || spec.widget}),
-    h("code", {text: `${spec.id}${spec.h === "fill" ? " · fills" : spec.h === "auto" ? " · auto height" : ""}`}),
-    S.editor ? h("div", {class: "b-resize"}) : null);
+  // Opaque tints (mixed with the surface): boxes stacked on each other don't add up to a bright fill.
+  const tone = gone ? "border-danger bg-[color-mix(in_srgb,var(--color-danger)_12%,var(--color-surface))] dark:bg-[color-mix(in_srgb,var(--color-danger)_18%,var(--color-surface-dark-alt))]"
+    : spec.kind === "filters" ? "border-dashed border-csecondary-700 bg-[color-mix(in_srgb,var(--color-csecondary)_14%,var(--color-surface))] dark:bg-[color-mix(in_srgb,var(--color-csecondary)_16%,var(--color-surface-dark-alt))]"
+    : "border-cprimary bg-[color-mix(in_srgb,var(--color-cprimary)_12%,var(--color-surface))] dark:bg-[color-mix(in_srgb,var(--color-cprimary)_16%,var(--color-surface-dark-alt))]";
+  const el = h("div", {
+    class: `js-box absolute cursor-move touch-none select-none overflow-hidden rounded border px-2 py-1.5 text-xs ${tone} ${C.ink}
+      ${spec.h === "auto" ? "border-dashed" : ""} data-[sel]:ring-2 data-[sel]:ring-cprimary data-[sel]:ring-offset-1
+      data-[dragging]:opacity-85 data-[dragging]:shadow-xl data-[dragging]:cursor-grabbing`,
+    "data-sel": S.sel?.id === spec.id ? "" : null},
+  h("b", {class: "block truncate", text: itemTitle(spec)}),
+  h("code", {class: `block truncate font-mono text-[11px] ${C.muted}`, text: `${spec.id}${spec.h === "fill" ? " · fills" : spec.h === "auto" ? " · auto height" : ""}`}),
+  S.editor ? h("div", {class: "resize-handle"}) : null);
   boxGeometry(el, spec, col, scale, fh);
   el.addEventListener("pointerdown", (e) => {
     e.stopPropagation();
-    if (S.sel?.id !== spec.id) { S.sel = {kind: "item", id: spec.id}; renderInspector(); document.querySelectorAll(".b-box.sel").forEach((b) => b.classList.remove("sel")); el.classList.add("sel"); }
+    if (S.sel?.id !== spec.id) {
+      S.sel = {kind: "item", id: spec.id};
+      renderInspector();
+      document.querySelectorAll(".js-box[data-sel]").forEach((b) => b.removeAttribute("data-sel"));
+      el.setAttribute("data-sel", "");
+    }
     if (!S.editor) return;
-    const resizing = e.target.classList.contains("b-resize");
+    const resizing = e.target.classList.contains("resize-handle");
     // The pointer's start (px, py) apart from the item's own grid place (x, y, w).
     const start = {...clone(spec), px: e.clientX, py: e.clientY,
       rows: typeof spec.h === "number" ? spec.h : Math.round(el.offsetHeight / (ROW * scale))};
+    const before = clone(S.layout);
     el.setPointerCapture(e.pointerId);
     let moved = false;
     const move = (ev) => {
@@ -586,10 +662,10 @@ function box(spec, col, scale, fh) {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", up);
-      el.classList.remove("dragging");
-      if (moved) { change(() => {}, {redraw: false}); renderInspector(); }
+      el.removeAttribute("data-dragging");
+      if (moved) { change(() => {}, {redraw: false, before}); renderInspector(); }
     };
-    el.classList.add("dragging");
+    el.setAttribute("data-dragging", "");
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
@@ -602,35 +678,43 @@ function drawerEdit(side, scale) {
   const current = S.tab[side] && dr.states.some((s) => s.id === S.tab[side]) ? S.tab[side] : dr.states[0].id;
   S.tab[side] = current;
   const st = dr.states.find((s) => s.id === current);
-  const items = h("div", {class: "b-items", "data-side": side, "data-state": current},
+  const small = `${C.icon} border ${C.line}`;
+  const items = h("div", {class: "js-items grid min-h-16 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-1.5 overflow-y-auto p-2", "data-side": side, "data-state": current},
     ...(st.items || []).map((spec, i) => {
-      const m = spec.widget && meta(spec.widget);
       const move = (d) => change(() => { const a = st.items; [a[i], a[i + d]] = [a[i + d], a[i]]; });
-      return h("div", {class: `b-card ${S.sel?.id === spec.id ? "sel" : ""}`, onclick: () => { S.sel = {kind: "item", id: spec.id}; renderStage(); renderInspector(); }},
-        h("span", {text: spec.kind === "filters" ? "Filters" : m?.title || spec.widget}),
-        S.editor && i > 0 ? h("button", {type: "button", text: "↑", title: "Up", onclick: (e) => { e.stopPropagation(); move(-1); }}) : null,
-        S.editor && i < st.items.length - 1 ? h("button", {type: "button", text: "↓", title: "Down", onclick: (e) => { e.stopPropagation(); move(1); }}) : null);
+      return h("div", {
+        class: `flex cursor-pointer items-center gap-1.5 rounded border border-cprimary bg-cprimary/10 px-2 py-1.5 text-xs ${C.ink} data-[sel]:ring-2 data-[sel]:ring-cprimary`,
+        "data-sel": S.sel?.id === spec.id ? "" : null, onclick: () => select_({kind: "item", id: spec.id})},
+      h("span", {class: "min-w-0 flex-1 truncate", text: itemTitle(spec)}),
+      S.editor && i > 0 ? h("button", {type: "button", class: small, text: "↑", title: "Up", onclick: (e) => { e.stopPropagation(); move(-1); }}) : null,
+      S.editor && i < st.items.length - 1 ? h("button", {type: "button", class: small, text: "↓", title: "Down", onclick: (e) => { e.stopPropagation(); move(1); }}) : null);
     }),
-    S.editor ? h("div", {class: "b-hint", text: (st.items || []).length ? "Drop more widgets here" : "Drop widgets for this state here"}) : null);
-  return h("div", {class: `b-drawer ${side} ${S.sel?.kind === "drawer" && S.sel.side === side ? "sel" : ""}`,
+    S.editor ? h("div", {class: `rounded border border-dashed ${C.line} px-2 py-3 text-center text-xs ${C.muted}`,
+      text: (st.items || []).length ? "Drop more widgets here" : "Drop widgets for this state here"}) : null);
+  const selected = S.sel?.kind === "drawer" && S.sel.side === side;
+  return h("div", {
+    class: `absolute bottom-2 top-2 z-[1000] flex min-w-[150px] flex-col rounded-md border ${C.line} bg-surface/95 text-xs shadow-lg backdrop-blur
+      dark:bg-surface-dark-alt/95 ${side === "left" ? "left-2" : "right-2"} ${selected ? "ring-2 ring-cprimary" : ""}`,
     style: `width:${Math.max(150, (dr.width || 380) * scale)}px`},
-    h("header", {text: `${side === "left" ? "Left" : "Right"} drawer · ${dr.mode || "overlay"}`, title: "Drawer settings",
-      onclick: () => { S.sel = {kind: "drawer", side}; renderStage(); renderInspector(); }}),
-    h("div", {class: "b-tabs"}, ...dr.states.map((s) => h("button", {type: "button", "aria-pressed": String(s.id === current),
-      title: s.when ? "Shown when something is selected" : "Shown when nothing is selected",
-      text: stateLabel(s), onclick: () => { S.tab[side] = s.id; renderStage(); }}))),
-    items);
+  h("button", {type: "button", class: `border-b ${C.line} px-2.5 py-1.5 text-left font-semibold ${C.ink} hover:bg-surface-alt dark:hover:bg-surface-dark`,
+    title: "Drawer settings", text: `${side === "left" ? "Left" : "Right"} drawer · ${dr.mode === "push" ? "beside" : "over"} the canvas`,
+    onclick: () => select_({kind: "drawer", side})}),
+  h("div", {class: `flex flex-wrap gap-1 border-b ${C.line} px-2 py-1.5`}, ...dr.states.map((s) => h("button", {type: "button",
+    class: `rounded-full border ${C.line} px-2 py-0.5 text-[11px] ${C.ink} hover:border-cprimary aria-pressed:border-cprimary aria-pressed:bg-cprimary aria-pressed:text-on-cprimary`,
+    "aria-pressed": String(s.id === current), title: s.when ? "Shown when something is selected" : "Shown when nothing is selected",
+    text: stateLabel(s), onclick: () => { S.tab[side] = s.id; renderStage(); }}))),
+  items);
 }
 
 async function renderPreview(stage, fw, fh, {note: withNote = true} = {}) {
   const width = Math.min(fw, Math.max(320, stage.clientWidth - 34));
-  const room = stage.classList.contains("b-derived") ? document.getElementById("b-stage").clientHeight - stage.offsetTop - 24
+  const room = stage.classList.contains("js-derived") ? document.getElementById("b-stage").clientHeight - stage.offsetTop - 24
     : stage.clientHeight - 60;
   fh = Math.min(fh, Math.max(320, room));
-  const el = h("pg-dashboard", {api: API, device: S.device,
+  const el = h("pg-dashboard", {api: API, device: S.device, class: "block h-full [--pg-font:var(--font-sans)] [--pg-accent:var(--color-cprimary)] [--pg-radius:8px]",
     params: S.tenant ? JSON.stringify({_tenant: S.tenant, _dash: S.name}) : null});
-  const wrap = h("div", {class: "b-preview", style: `width:${width}px;height:${fh}px`}, el);
-  const note = h("p", {class: "muted small", text: S.tenant
+  const wrap = h("div", {class: `mx-auto overflow-hidden rounded-md border ${C.line} shadow-sm`, style: `width:${width}px;height:${fh}px`}, el);
+  const note = h("p", {class: `mb-2 ${C.note}`, text: S.tenant
     ? `As ${S.tenants.find((t) => t.tenant === S.tenant)?.name || S.tenant} would see it if it were assigned to them (their own data only).`
     : "As staff see it: no tenant, every row."});
   fill(stage, withNote ? note : null, wrap);
@@ -638,7 +722,7 @@ async function renderPreview(stage, fw, fh, {note: withNote = true} = {}) {
     const dash = await call("POST", "/dashboards/preview", S.layout, {_tenant: S.tenant || null});
     await customElements.whenDefined("pg-dashboard");
     el.setDashboard(dash);
-  } catch (e) { fill(wrap, h("p", {class: "b-err", style: "padding:16px", text: e.message})); }
+  } catch (e) { fill(wrap, h("p", {class: `p-4 ${C.err}`, text: e.message})); }
 }
 
 // --- the inspector -------------------------------------------------------------------------------
@@ -647,74 +731,75 @@ function renderInspector() {
   const box = document.getElementById("b-inspector");
   const parts = !S.sel ? dashboardSettings() : S.sel.kind === "item" ? itemSettings() : S.sel.kind === "drawer" ? drawerSettings()
     : S.sel.kind === "history" ? historyPanel() : dashboardSettings();
-  fill(box, S.editor ? null : h("p", {class: "b-readonly", text: "Read-only: dashboard editors change it."}), ...parts, h("div", {id: "b-problems"}));
+  fill(box, S.editor ? null : h("p", {class: `mb-3 rounded-radius bg-surface-alt px-3 py-2 ${C.note} dark:bg-surface-dark`, text: "Read-only: dashboard editors change it."}),
+    h("div", {class: "grid grid-cols-[minmax(0,1fr)] gap-3"}, ...parts), h("div", {id: "b-problems", class: "mt-6 grid gap-1.5"}));
   renderProblems();
-  if (!S.editor) box.querySelectorAll("input, select, textarea, button.edit").forEach((x) => { x.disabled = true; });
+  if (!S.editor) box.querySelectorAll("input, select, textarea").forEach((x) => { x.disabled = true; });
   // the Layers list follows the selection, however it was made
-  const old = document.querySelector(".b-layers");
+  const old = document.querySelector(".js-layers");
   if (old && S.mode === "edit" && !derived()) old.replaceWith(layers());
 }
 
 function renderProblems() {
   const box = document.getElementById("b-problems");
   if (!box) return;
-  box.className = "b-problems";
-  fill(box, ...(S.problems.length ? [h("h3", {text: "Problems"}),
-    ...S.problems.map((p) => h("div", {class: `b-problem ${p.level}`}, h("code", {text: p.where || "the dashboard"}), p.message))] : []));
+  fill(box, ...(S.problems.length ? [h("div", {class: `${C.section} mt-0`, text: "Problems"}),
+    ...S.problems.map((p) => h("div", {class: `rounded-radius border-l-[3px] px-2.5 py-1.5 text-xs ${C.ink}
+      ${p.level === "warning" ? "border-cdeepOrange bg-cdeepOrange/10" : "border-danger bg-danger/10"}`},
+    h("code", {class: `mb-0.5 block font-mono text-[11px] ${C.muted}`, text: p.where || "the dashboard"}), p.message))] : []));
 }
 
-const field = (label, input) => h("label", {class: "b-field"}, h("span", {text: label}), input);
+const title2 = (text, sub) => [h("h2", {class: C.h2, text}), sub ? h("p", {class: `-mt-2 ${C.note}`}, ...asList(sub)) : null];
+const two = (...kids) => h("div", {class: "grid grid-cols-2 gap-2"}, ...kids);
 
 function dashboardSettings() {
   const L = S.layout;
-  const out = [h("h2", {text: "Dashboard"}), h("p", {class: "muted small", text: "Select an item or a drawer to change it."}),
-    field("Title", h("input", {value: L.title || "", onchange: (e) => change(() => { L.title = e.target.value; })})),
-    field("Description (what the host's tabs or menu may show)", h("textarea", {rows: 4, value: L.description || "",
-      onchange: (e) => change(() => { L.description = e.target.value; })})),
-    field("For", h("select", {onchange: (e) => change(() => { L.audience = e.target.value; })},
-      h("option", {value: "tenant", text: "Tenants (customers' pages)", selected: L.audience === "tenant"}),
-      h("option", {value: "internal", text: "Internal (the team's tools)", selected: L.audience === "internal"}))),
-    h("p", {class: "muted small b-help", text: L.audience === "tenant"
+  const out = [...title2("Dashboard", "Select an item or a drawer to change it."),
+    field("Title", input({value: L.title || "", onchange: (e) => change(() => { L.title = e.target.value; })})),
+    field("Description (what the host's tabs or menu may show)", h("textarea", {class: `${C.input} min-h-20 resize-y`, rows: 4,
+      value: L.description || "", onchange: (e) => change(() => { L.description = e.target.value; })})),
+    field("For", select({onchange: (e) => change(() => { L.audience = e.target.value; })},
+      option("tenant", "Tenants (customers' pages)", L.audience === "tenant"), option("internal", "Internal (the team's tools)", L.audience === "internal"))),
+    h("p", {class: `-mt-1 ${C.note}`, text: L.audience === "tenant"
       ? "Tenant-safe widgets only; the tenants its rules match see it, through tenant embeds that list it."
       : "Any widget; only internal embeds that list it show it, never a tenant."}),
-    h("h3", {text: "Filters"}),
-    h("p", {class: "muted small", text: "Chips in a Filters panel: a widget parameter bound to a filter takes the chosen value. The choices are the parameter's, kept to each tenant's grants in the dimension."})];
+    heading("Filters"),
+    h("p", {class: `-mt-1 ${C.note}`, text: "Chips in a Filters panel: a widget parameter bound to a filter takes the chosen value. The choices are the parameter's, kept to each tenant's grants in the dimension."})];
   const dims = Object.keys(S.dims);
   for (const [i, f] of (L.filters || []).entries()) {
-    out.push(h("div", {class: "b-filter"},
-      h("div", {class: "b-two"},
-        h("label", {}, "label", h("input", {value: f.label || "", onchange: (e) => change(() => { f.label = e.target.value; })})),
-        h("label", {}, "id", h("input", {value: f.id, onchange: (e) => change(() => { f.id = e.target.value.trim(); })}))),
-      h("label", {class: "b-one"}, "choices from the grant dimension", h("select", {onchange: (e) => change(() => { f.dimension = e.target.value; })},
-        ...[...new Set([...dims, f.dimension])].filter(Boolean).map((d) => h("option", {value: d, text: d, selected: d === f.dimension})))),
-      S.editor ? h("button", {type: "button", class: "b-x", title: "Remove this filter", "aria-label": "Remove this filter", text: "✕",
+    out.push(h("div", {class: `${C.card} grid gap-2 pr-9`},
+      two(field("Label", input({value: f.label || "", onchange: (e) => change(() => { f.label = e.target.value; })})),
+        field("Id", input({value: f.id, onchange: (e) => change(() => { f.id = e.target.value.trim(); })}))),
+      field("Choices from the grant dimension", select({onchange: (e) => change(() => { f.dimension = e.target.value; })},
+        ...[...new Set([...dims, f.dimension])].filter(Boolean).map((d) => option(d, d, d === f.dimension)))),
+      S.editor ? h("button", {type: "button", class: `${C.icon} absolute right-2 top-2`, title: "Remove this filter", "aria-label": "Remove this filter", text: "✕",
         onclick: () => change(() => { L.filters.splice(i, 1); })}) : null));
   }
-  if (S.editor) out.push(h("button", {type: "button", text: "+ Filter", onclick: () => change(() => {
+  if (S.editor) out.push(h("div", {}, h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "+ Filter", onclick: () => change(() => {
     const d = dims[0] || "region";
     (L.filters ||= []).push({id: d.replace(/_.*/, "").slice(0, 20) || "filter", label: d.replace(/_/g, " "), dimension: d});
-  })}));
+  })})));
   out.push(...whoSeesIt());
   return out;
 }
 
 function whoSeesIt() {
-  const out = [h("h3", {text: "Who sees it"})];
+  const out = [heading("Who sees it")];
   const listing = S.embeds.filter((e) => (e.dashboards || []).some((n) => n === "*" || n === S.name));
   if (S.layout.audience !== "tenant") {
-    out.push(h("p", {class: "small", text: "Internal: shown only through internal (unscoped) embeds that list it, never to a tenant."}));
+    out.push(h("p", {class: C.note, text: "Internal: shown only through internal (unscoped) embeds that list it, never to a tenant."}));
   } else {
-    const rules = (S.dash.assignments || []);
-    out.push(rules.length ? h("div", {}, ...rules.map((a) => h("div", {class: "b-rule"}, h("span", {text: a.describe || describe(a.rule)}),
-      S.editor ? h("button", {type: "button", class: "ghost danger", text: "Remove", onclick: async () => {
+    const rules = S.dash.assignments || [];
+    out.push(rules.length ? h("div", {class: `divide-y ${C.line} divide-outline dark:divide-outline-dark`}, ...rules.map((a) => h("div", {class: "flex items-center justify-between gap-2 py-2"},
+      h("span", {class: `text-[13px] ${C.ink}`, text: a.describe || describe(a.rule)}),
+      S.editor ? h("button", {type: "button", class: `${C.danger} ${C.small}`, text: "Remove", onclick: async () => {
         await call("DELETE", `/dashboards/${encodeURIComponent(S.name)}/rules/${a.id}`);
         await reloadRules();
-      }}) : null))) : h("p", {class: "muted small", text: "No rules yet: no tenant sees it."}));
+      }}) : null))) : h("p", {class: C.note, text: "No rules yet: no tenant sees it."}));
     if (S.editor) out.push(ruleForm());
   }
-  out.push(h("p", {class: "muted small", text: listing.length
-    ? `Embeds that list it: ${listing.map((e) => e.name).join(", ")}.`
-    : `No embed lists it yet (task ctl -- add-embed NAME --dashboard ${S.name}).`}));
+  out.push(h("p", {class: C.note}, listing.length ? `Embeds that list it: ${listing.map((e) => e.name).join(", ")}.`
+    : ["No embed lists it yet (", h("code", {class: C.code, text: `task ctl -- add-embed NAME --dashboard ${S.name}`}), ")."]));
   return out;
 }
 
@@ -725,21 +810,23 @@ async function reloadRules() {
 }
 
 function ruleForm() {
-  const tenants = h("select", {multiple: true, size: Math.min(4, Math.max(2, S.tenants.length))},
-    ...S.tenants.map((t) => h("option", {value: t.tenant, text: `${t.name} (${t.tenant})`})));
-  const provider = h("select", {}, h("option", {value: "", text: "any provider"}), ...S.providers.map((p) => h("option", {value: p, text: p})));
-  const grants = h("div");
+  const tenants = select({multiple: true, size: Math.min(4, Math.max(2, S.tenants.length))},
+    ...S.tenants.map((t) => option(t.tenant, `${t.name} (${t.tenant})`)));
+  const provider = select({}, option("", "any provider"), ...S.providers.map((p) => option(p, p)));
+  const grants = h("div", {class: "grid gap-2"});
   const addGrant = () => {
-    const dim = h("select", {}, ...Object.keys(S.dims).map((d) => h("option", {value: d, text: d})));
-    const val = h("select");
-    const fill = () => fill(val, ...(S.dims[dim.value] || []).map((v) => h("option", {value: v, text: v})));
-    dim.onchange = fill; fill();
-    const exactly = h("input", {type: "checkbox"});
-    grants.append(h("div", {class: "b-row", "data-grant": "1"}, dim, h("span", {text: "has"}), val,
-      h("label", {title: "Only tenants granted this value by name (not those granted all of the dimension)"}, exactly, "exactly"),
-      h("button", {type: "button", class: "ghost", text: "✕", onclick: (e) => e.target.closest(".b-row").remove()})));
+    const dim = select({class: `${C.input} w-auto flex-1`}, ...Object.keys(S.dims).map((d) => option(d, d)));
+    const val = select({class: `${C.input} w-auto flex-1`});
+    const refill = () => fill(val, ...(S.dims[dim.value] || []).map((v) => option(v, v)));
+    dim.onchange = refill;
+    refill();
+    const exactly = h("input", {type: "checkbox", class: "accent-cprimary"});
+    grants.append(h("div", {class: "flex flex-wrap items-center gap-1.5", "data-grant": "1"}, dim, h("span", {class: C.note, text: "has"}), val,
+      h("label", {class: C.check, title: "Only tenants granted this value by name (not those granted all of the dimension)"}, exactly, "exactly"),
+      h("button", {type: "button", class: C.icon, title: "Remove", "aria-label": "Remove this condition", text: "✕",
+        onclick: (e) => e.currentTarget.closest("[data-grant]").remove()})));
   };
-  const result = h("p", {class: "small"});
+  const result = h("p", {class: "text-xs"});
   const rule = () => {
     const r = {};
     const ts = [...tenants.selectedOptions].map((o) => o.value);
@@ -754,21 +841,21 @@ function ruleForm() {
   };
   const check = async () => {
     const r = await call("POST", "/dashboards/rule-check", {rule: rule()});
-    result.className = `small ${r.ok ? "" : "b-err"}`;
+    result.className = `text-xs ${r.ok ? C.ink : "text-danger"}`;
     result.textContent = !r.ok ? r.problem : r.tenants.length ? `Matches now: ${r.tenants.map((t) => t.name).join(", ")}` : "Matches no current tenant.";
     return r.ok;
   };
-  return h("div", {class: "b-state"},
-    h("b", {class: "small", text: "Add a rule (every condition must hold)"}),
+  return h("div", {class: `${C.card} grid gap-2.5`},
+    h("b", {class: `text-xs ${C.ink}`, text: "Add a rule (every condition must hold)"}),
     field("Tenants (any of)", tenants), field("Provider", provider),
-    h("span", {class: "small muted", text: "Granted values"}), grants,
-    h("div", {class: "b-row"},
-      h("button", {type: "button", text: "+ Granted value", onclick: addGrant}),
-      h("button", {type: "button", text: "Check", onclick: check}),
-      h("button", {type: "button", class: "primary", text: "Add rule", onclick: async () => {
+    h("span", {class: C.note, text: "Granted values"}), grants,
+    h("div", {class: "flex flex-wrap gap-1.5"},
+      h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "+ Granted value", onclick: addGrant}),
+      h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "Check", onclick: check}),
+      h("button", {type: "button", class: `${C.primary} ${C.small}`, text: "Add rule", onclick: async () => {
         if (!(await check())) return;
         try { await call("POST", `/dashboards/${encodeURIComponent(S.name)}/rules`, {rule: rule()}); await reloadRules(); }
-        catch (e) { result.className = "small b-err"; result.textContent = e.message; }
+        catch (e) { result.className = "text-xs text-danger"; result.textContent = e.message; }
       }})),
     result);
 }
@@ -778,11 +865,11 @@ function itemSettings() {
   if (!found) { S.sel = null; return dashboardSettings(); }
   const {spec, where} = found;
   const m = spec.widget && meta(spec.widget);
-  const out = [h("h2", {text: spec.kind === "filters" ? "Filters panel" : m?.title || spec.widget}),
-    h("p", {class: "muted small"}, h("code", {text: spec.widget || "filters"}), ` · in ${where === "canvas" ? "the canvas" : `the ${where.replace("/", " drawer, state ")}`}`),
-    m?.description ? h("p", {class: "muted small", text: m.description}) : null,
-    !m && spec.widget ? h("p", {class: "b-err", text: "This widget isn't on main any more."}) : null,
-    field("Item id (what other items and drawer states refer to)", h("input", {value: spec.id, onchange: (e) => change(() => {
+  const out = [...title2(itemTitle(spec), [h("code", {class: C.code, text: spec.widget || "filters"}),
+      ` · in ${where === "canvas" ? "the canvas" : `the ${where.replace("/", " drawer, state ")}`}`]),
+    m?.description ? h("p", {class: C.note, text: m.description}) : null,
+    !m && spec.widget ? h("p", {class: C.err, text: "This widget isn't on main any more."}) : null,
+    field("Item id (what other items and drawer states refer to)", input({value: spec.id, onchange: (e) => change(() => {
       const old = spec.id, id = e.target.value.trim();
       spec.id = id;
       S.sel = {kind: "item", id};
@@ -792,32 +879,32 @@ function itemSettings() {
         if (st.when) st.when.from = Array.isArray(st.when.from) ? st.when.from.map((f) => (f === old ? id : f)) : st.when.from === old ? id : st.when.from;
     })}))];
   if (where === "canvas") {
-    const num = (k, min, max) => h("input", {type: "number", min, max, value: spec[k], onchange: (e) => change(() => { spec[k] = Math.max(min, Math.min(max, +e.target.value || 0)); })});
+    const num = (k, min, max) => input({type: "number", min, max, value: spec[k], onchange: (e) => change(() => { spec[k] = Math.max(min, Math.min(max, +e.target.value || 0)); })});
     const hKind = typeof spec.h === "number" ? "rows" : spec.h;
-    out.push(h("h3", {text: "Place"}), h("div", {class: "b-grid4"},
-      h("label", {}, "x (col)", num("x", 0, GRID - 1)), h("label", {}, "y (row)", num("y", 0, 9999)),
-      h("label", {}, "w (cols)", num("w", 1, GRID)),
-      h("label", {}, "height", h("select", {onchange: (e) => change(() => { spec.h = e.target.value === "rows" ? 40 : e.target.value; })},
-        ...[["rows", "rows"], ["fill", "fill"], ["auto", "auto"]].map(([v, t]) => h("option", {value: v, text: t, selected: v === hKind}))))),
-      typeof spec.h === "number" ? h("div", {class: "b-grid4"}, h("label", {}, "h (rows)", num("h", 1, 9999)),
-        h("label", {}, "layer", num("z", 0, 99))) : h("div", {class: "b-grid4"}, h("label", {}, "layer", num("z", 0, 99))));
+    out.push(heading("Place"), h("div", {class: "grid grid-cols-4 gap-2"},
+      field("x (col)", num("x", 0, GRID - 1)), field("y (row)", num("y", 0, 9999)), field("w (cols)", num("w", 1, GRID)),
+      field("height", select({onchange: (e) => change(() => { spec.h = e.target.value === "rows" ? 40 : e.target.value; })},
+        ...[["rows", "rows"], ["fill", "fill"], ["auto", "auto"]].map(([v, t]) => option(v, t, v === hKind))))),
+    h("div", {class: "grid grid-cols-4 items-end gap-2"},
+      typeof spec.h === "number" ? field("h (rows)", num("h", 1, 9999)) : null, field("layer", num("z", 0, 99)),
+      S.editor ? h("div", {class: "col-span-2"}, layering(spec)) : null));
   }
   if (spec.widget) {
     const A = (spec.attrs ||= {});
-    const flag = (k, label) => h("label", {}, h("input", {type: "checkbox", checked: !!A[k], onchange: (e) => change(() => { if (e.target.checked) A[k] = true; else delete A[k]; })}), label);
-    out.push(h("h3", {text: "Look"}), h("div", {class: "b-checks"}, flag("fill", "fill its space (maps)"), flag("frameless", "no frame")),
-      h("div", {class: "b-grid4", style: "grid-template-columns:1fr 1fr"},
-        h("label", {}, "header", h("select", {onchange: (e) => change(() => { if (e.target.value) A.header = e.target.value; else delete A.header; })},
-          h("option", {value: "", text: "the widget's title"}), h("option", {value: "none", text: "none", selected: A.header === "none"}))),
-        h("label", {}, "map buttons", h("select", {onchange: (e) => change(() => { if (e.target.value) A["map-controls"] = e.target.value; else delete A["map-controls"]; })},
-          ...["", "top-left", "top-right", "bottom-left", "bottom-right"].map((v) => h("option", {value: v, text: v || "default (top right)", selected: (A["map-controls"] || "") === v}))))));
-    out.push(h("h3", {text: "Parameters"}), ...paramEditors(spec, m));
+    const flag = (k, label) => h("label", {class: C.check}, h("input", {type: "checkbox", class: "accent-cprimary", checked: !!A[k],
+      onchange: (e) => change(() => { if (e.target.checked) A[k] = true; else delete A[k]; })}), label);
+    out.push(heading("Look"), h("div", {class: "flex flex-wrap gap-4"}, flag("fill", "fill its space (maps)"), flag("frameless", "no frame")),
+      two(field("Header", select({onchange: (e) => change(() => { if (e.target.value) A.header = e.target.value; else delete A.header; })},
+          option("", "the widget's title"), option("none", "none", A.header === "none"))),
+        field("Map buttons", select({onchange: (e) => change(() => { if (e.target.value) A["map-controls"] = e.target.value; else delete A["map-controls"]; })},
+          ...["", "top-left", "top-right", "bottom-left", "bottom-right"].map((v) => option(v, v || "default (top right)", (A["map-controls"] || "") === v))))));
+    out.push(heading("Parameters"), ...paramEditors(spec, m));
   }
-  if (S.editor) out.push(h("div", {class: "b-row", style: "margin-top:14px"},
-    where === "canvas" ? layering(spec) : null,
-    h("button", {type: "button", title: "Ctrl+D", text: "Duplicate", onclick: () => duplicate(spec.id)}),
-    h("button", {type: "button", class: "danger", title: "Delete", text: "Remove", onclick: () => removeItem(spec.id)})),
-    h("p", {class: "muted small b-keys", text: "Keys: Delete removes · Ctrl+D duplicates · arrows move (Shift: 4) · Ctrl+Z undoes · Esc deselects"}));
+  if (S.editor) out.push(h("div", {class: "mt-2 flex flex-wrap gap-2"},
+    h("button", {type: "button", class: `${C.btn} ${C.small}`, title: "Ctrl+D", text: "Duplicate", onclick: () => duplicate(spec.id)}),
+    h("button", {type: "button", class: `${C.danger} ${C.small}`, title: "Delete", text: "Remove", onclick: () => removeItem(spec.id)})),
+  h("p", {class: C.note}, ...["Delete", "removes ·", "Ctrl+D", "duplicates ·", "arrows", "move (Shift: 4) ·", "Ctrl+Z", "undoes ·", "Esc", "deselects"]
+    .map((t, i) => (i % 2 ? ` ${t} ` : h("kbd", {class: `rounded border ${C.line} px-1 font-mono text-[10px]`, text: t})))));
   return out;
 }
 
@@ -841,14 +928,14 @@ function layering(spec) {
     const low = Math.min(...zs());
     if (low < 0) for (const c of canvas()) c.z = (c.z || 0) - low;      // keep layers 0 and up
   });
-  return h("span", {class: "b-seg b-layering", title: "Layer: what covers what on the canvas"},
-    h("button", {type: "button", text: "⤒ Front", onclick: () => change(() => { spec.z = Math.max(0, ...zs()) + 1; })}),
-    h("button", {type: "button", text: "↑", title: "Forward", onclick: () => step(1)}),
-    h("button", {type: "button", text: "↓", title: "Backward", onclick: () => step(-1)}),
-    h("button", {type: "button", text: "⤓ Back", onclick: () => change(() => {
+  const b = (text, title, onclick) => h("button", {type: "button", class: `${C.segBtn} px-2 py-1 text-xs`, text, title, onclick});
+  return h("span", {class: C.seg, title: "Layer: what covers what on the canvas"},
+    b("⤒", "To the front", () => change(() => { spec.z = Math.max(0, ...zs()) + 1; })),
+    b("↑", "Forward", () => step(1)), b("↓", "Backward", () => step(-1)),
+    b("⤓", "To the back", () => change(() => {
       for (const c of canvas()) if (c !== spec) c.z = (c.z || 0) + 1;
       spec.z = 0;
-    })}));
+    })));
 }
 
 function paramEditors(spec, m) {
@@ -856,122 +943,122 @@ function paramEditors(spec, m) {
   const P = (spec.params ||= {});
   const out = [];
   const others = (param) => emitters(param).filter((i) => i.spec.id !== spec.id);
+  const checks = (items, isOn, toggle) => h("div", {class: "flex flex-wrap gap-x-3 gap-y-1"}, ...items.map((i) =>
+    h("label", {class: C.check}, h("input", {type: "checkbox", class: "accent-cprimary", checked: isOn(i), onchange: (e) => toggle(i, e.target.checked)}), i.spec.id)));
+  const setOf = (v, add, id) => {
+    const set = new Set(asList(v));
+    if (add) set.add(id); else set.delete(id);
+    return set.size === 1 ? [...set][0] : [...set];
+  };
   for (const p of m.params || []) {
     const b = P[p.name];
     const mode = !b ? "" : "value" in b ? "value" : "filter" in b ? "filter" : "from" in b ? "from" : "";
-    const detail = h("div");
-    if (mode === "value") detail.append((p.choices || []).length
-      ? h("select", {onchange: (e) => change(() => { b.value = e.target.value; })}, ...p.choices.map((c) => h("option", {value: c, text: c, selected: String(c) === String(b.value)})))
-      : h("input", {value: b.value ?? "", placeholder: p.example ?? "", onchange: (e) => change(() => { b.value = e.target.value; })}));
-    if (mode === "filter") detail.append(h("select", {onchange: (e) => change(() => { b.filter = e.target.value; })},
-      ...(S.layout.filters || []).map((f) => h("option", {value: f.id, text: `${f.label || f.id} (${f.dimension})`, selected: f.id === b.filter}))));
+    let detail = null;
+    if (mode === "value") detail = (p.choices || []).length
+      ? select({onchange: (e) => change(() => { b.value = e.target.value; })}, ...p.choices.map((c) => option(c, c, String(c) === String(b.value))))
+      : input({value: b.value ?? "", placeholder: p.example ?? "", onchange: (e) => change(() => { b.value = e.target.value; })});
+    if (mode === "filter") detail = select({onchange: (e) => change(() => { b.filter = e.target.value; })},
+      ...(S.layout.filters || []).map((f) => option(f.id, `${f.label || f.id} (${f.dimension})`, f.id === b.filter)));
     if (mode === "from") {
       const srcs = others(p.name);
-      detail.append(srcs.length ? h("div", {class: "b-checks"}, ...srcs.map((i) => h("label", {},
-        h("input", {type: "checkbox", checked: asList(b.from).includes(i.spec.id), onchange: (e) => change(() => {
-          const set = new Set(asList(b.from));
-          if (e.target.checked) set.add(i.spec.id); else set.delete(i.spec.id);
-          b.from = set.size === 1 ? [...set][0] : [...set];
-        })}), i.spec.id))) : h("span", {class: "muted small", text: `no item here emits ${p.name}`}));
+      detail = srcs.length ? checks(srcs, (i) => asList(b.from).includes(i.spec.id), (i, on) => change(() => { b.from = setOf(b.from, on, i.spec.id); }))
+        : h("span", {class: C.note, text: `no item here emits ${p.name}`});
     }
-    out.push(h("div", {class: "b-param"},
-      h("div", {}, h("b", {text: p.label || p.name}), h("code", {class: "small", text: p.name + (p.required ? " · needed" : "")})),
-      h("select", {onchange: (e) => change(() => {
+    out.push(h("div", {class: `${C.card} grid gap-2`},
+      h("div", {class: "flex items-baseline justify-between gap-2"}, h("b", {class: `text-[13px] ${C.ink}`, text: p.label || p.name}),
+        h("code", {class: C.code, text: p.name}), p.required ? h("span", {class: pill(b ? "" : "warn"), text: "needed"}) : null),
+      select({onchange: (e) => change(() => {
         const v = e.target.value;
         if (!v) delete P[p.name];
         else if (v === "value") P[p.name] = {value: p.default ?? (p.choices || [])[0] ?? ""};
         else if (v === "filter") P[p.name] = {filter: (S.layout.filters || [])[0]?.id || ""};
         else P[p.name] = {from: others(p.name)[0]?.spec.id || ""};
       })},
-        h("option", {value: "", text: "not set", selected: !mode}),
-        h("option", {value: "value", text: "a fixed value", selected: mode === "value"}),
-        h("option", {value: "filter", text: "a filter's choice", selected: mode === "filter", disabled: !(S.layout.filters || []).length}),
-        h("option", {value: "from", text: "what is selected in…", selected: mode === "from", disabled: !others(p.name).length})),
+        option("", "not set", !mode),
+        option("value", "a fixed value", mode === "value"),
+        option("filter", "a filter's choice", mode === "filter", !(S.layout.filters || []).length),
+        option("from", "what is selected in…", mode === "from", !others(p.name).length)),
       detail));
   }
   const star = P["*"];
   const any = others(null);
-  if (any.length) out.push(h("div", {class: "b-param"},
-    h("div", {}, h("b", {text: "Everything selected in…"}), h("code", {class: "small", text: "*"})),
-    h("p", {class: "muted small", text: "Takes every parameter those items emit that this widget accepts (a ward, or a drawn area)."}),
-    h("div", {class: "b-checks"}, ...any.map((i) => h("label", {}, h("input", {type: "checkbox", checked: !!star && asList(star.from).includes(i.spec.id),
-      onchange: (e) => change(() => {
-        const set = new Set(star ? asList(star.from) : []);
-        if (e.target.checked) set.add(i.spec.id); else set.delete(i.spec.id);
-        if (!set.size) delete P["*"]; else P["*"] = {from: set.size === 1 ? [...set][0] : [...set]};
-      })}), i.spec.id)))));
+  if (any.length) out.push(h("div", {class: `${C.card} grid gap-2`},
+    h("div", {class: "flex items-baseline justify-between gap-2"}, h("b", {class: `text-[13px] ${C.ink}`, text: "Everything selected in…"}), h("code", {class: C.code, text: "*"})),
+    h("p", {class: C.note, text: "Takes every parameter those items emit that this widget accepts (a ward, or a drawn area)."}),
+    checks(any, (i) => !!star && asList(star.from).includes(i.spec.id), (i, on) => change(() => {
+      const from = setOf(star ? star.from : [], on, i.spec.id);
+      if (!asList(from).length) delete P["*"]; else P["*"] = {from};
+    }))));
   return out;
 }
 
 function drawerSettings() {
   const side = S.sel.side, dr = lay()[side];
   if (!dr) { S.sel = null; return dashboardSettings(); }
-  const out = [h("h2", {text: `${side === "left" ? "Left" : "Right"} drawer`}),
-    h("p", {class: "muted small", text: "A panel at the side; what it shows (its state) follows what is selected. On a phone it becomes a bottom sheet."}),
-    h("div", {class: "b-two"},
-      h("label", {}, "width (px)", h("input", {type: "number", min: 160, max: 800, value: dr.width || 380, onchange: (e) => change(() => { dr.width = Math.max(160, Math.min(800, +e.target.value || 380)); })})),
-      h("label", {}, "mode", h("select", {onchange: (e) => change(() => { dr.mode = e.target.value; })},
-        h("option", {value: "overlay", text: "over the canvas", selected: dr.mode !== "push"}), h("option", {value: "push", text: "beside it", selected: dr.mode === "push"}))),
-      h("label", {}, "at first", h("select", {onchange: (e) => change(() => { dr.open = e.target.value === "open"; })},
-        h("option", {value: "open", text: "open", selected: dr.open !== false}), h("option", {value: "closed", text: "closed", selected: dr.open === false})))),
-    h("h3", {text: "States"})];
+  const out = [...title2(`${side === "left" ? "Left" : "Right"} drawer`,
+      "A panel at the side; what it shows (its state) follows what is selected. On a phone it becomes a bottom sheet."),
+    h("div", {class: "grid grid-cols-3 gap-2"},
+      field("Width (px)", input({type: "number", min: 160, max: 800, value: dr.width || 380,
+        onchange: (e) => change(() => { dr.width = Math.max(160, Math.min(800, +e.target.value || 380)); })})),
+      field("Sits", select({onchange: (e) => change(() => { dr.mode = e.target.value; })},
+        option("overlay", "over the canvas", dr.mode !== "push"), option("push", "beside it", dr.mode === "push"))),
+      field("At first", select({onchange: (e) => change(() => { dr.open = e.target.value === "open"; })},
+        option("open", "open", dr.open !== false), option("closed", "closed", dr.open === false)))),
+    heading("States")];
   const sources = emitters(null);
   for (const [i, st] of dr.states.entries()) {
     const isDefault = !st.when;
     const params = [...new Set(asList(st.when?.from).flatMap((f) => meta(findItem(f)?.spec.widget)?.emits || []))];
-    out.push(h("div", {class: "b-state"},
-      h("div", {class: "b-grid4", style: "grid-template-columns:1fr 1fr"},
-        h("label", {}, "id", h("input", {value: st.id, onchange: (e) => change(() => { const v = e.target.value.trim(); if (S.tab[side] === st.id) S.tab[side] = v; st.id = v; })})),
-        h("label", {}, "title (shown at the top)", h("input", {value: st.title || "", onchange: (e) => change(() => { st.title = e.target.value; })}))),
-      isDefault ? h("p", {class: "small", text: "The default state: shown when nothing (else) is selected, and by the back button."})
-        : h("div", {},
-          h("span", {class: "small muted", text: "Shown when something is selected in:"}),
-          h("div", {class: "b-checks"}, ...sources.map((s) => h("label", {}, h("input", {type: "checkbox", checked: asList(st.when.from).includes(s.spec.id),
-            onchange: (e) => change(() => {
-              const set = new Set(asList(st.when.from));
-              if (e.target.checked) set.add(s.spec.id); else set.delete(s.spec.id);
-              st.when.from = set.size === 1 ? [...set][0] : [...set];
-            })}), s.spec.id))),
-          h("span", {class: "small muted", text: "…that sets:"}),
-          h("div", {class: "b-checks"}, ...params.map((p) => h("label", {}, h("input", {type: "checkbox", checked: asList(st.when.param).includes(p),
-            onchange: (e) => change(() => {
-              const set = new Set(asList(st.when.param));
-              if (e.target.checked) set.add(p); else set.delete(p);
-              st.when.param = set.size === 1 ? [...set][0] : [...set];
-            })}), p)))),
-      S.editor && !isDefault ? h("button", {type: "button", class: "ghost danger", text: "Remove state", onclick: () => change(() => { dr.states.splice(i, 1); })}) : null));
+    const ticks = (items, isOn, onToggle) => h("div", {class: "flex flex-wrap gap-x-3 gap-y-1"}, ...items.map((x) =>
+      h("label", {class: C.check}, h("input", {type: "checkbox", class: "accent-cprimary", checked: isOn(x), onchange: (e) => onToggle(x, e.target.checked)}), x.label)));
+    const toggle = (key) => (x, on) => change(() => {
+      const set = new Set(asList(st.when[key]));
+      if (on) set.add(x.value); else set.delete(x.value);
+      st.when[key] = set.size === 1 ? [...set][0] : [...set];
+    });
+    out.push(h("div", {class: `${C.card} grid gap-2`},
+      two(field("Id", input({value: st.id, onchange: (e) => change(() => { const v = e.target.value.trim(); if (S.tab[side] === st.id) S.tab[side] = v; st.id = v; })})),
+        field("Title (at the top)", input({value: st.title || "", onchange: (e) => change(() => { st.title = e.target.value; })}))),
+      isDefault ? h("p", {class: C.note, text: "The default state: shown when nothing (else) is selected, and by the back button."})
+        : h("div", {class: "grid gap-1.5"},
+          h("span", {class: C.note, text: "Shown when something is selected in:"}),
+          ticks(sources.map((s) => ({value: s.spec.id, label: s.spec.id})), (x) => asList(st.when.from).includes(x.value), toggle("from")),
+          h("span", {class: C.note, text: "…that sets:"}),
+          ticks(params.map((p) => ({value: p, label: p})), (x) => asList(st.when.param).includes(x.value), toggle("param"))),
+      S.editor && !isDefault ? h("div", {}, h("button", {type: "button", class: `${C.danger} ${C.small}`, text: "Remove state",
+        onclick: () => change(() => { dr.states.splice(i, 1); })})) : null));
   }
-  if (S.editor) out.push(h("div", {class: "b-row"},
-    h("button", {type: "button", text: "+ State", disabled: !sources.length ? true : null, onclick: () => change(() => {
-      const s = sources[0];
-      const taken = new Set(dr.states.map((x) => x.id));
-      let id = "selected", n = 2;
-      while (taken.has(id)) id = `selected${n++}`;
-      dr.states.push({id, title: "", when: {from: s.spec.id, param: (meta(s.spec.widget)?.emits || [])[0]}, items: []});
-      S.tab[side] = id;
-    })}),
-    h("button", {type: "button", class: "danger", text: "Remove drawer", onclick: () => change(() => { delete lay()[side]; S.sel = null; })})));
+  if (S.editor) out.push(h("div", {class: "flex flex-wrap gap-2"},
+    h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "+ State", disabled: !sources.length ? true : null,
+      title: sources.length ? null : "Nothing on this layout emits a selection yet", onclick: () => change(() => {
+        const s = sources[0];
+        const taken = new Set(dr.states.map((x) => x.id));
+        let id = "selected", n = 2;
+        while (taken.has(id)) id = `selected${n++}`;
+        dr.states.push({id, title: "", when: {from: s.spec.id, param: (meta(s.spec.widget)?.emits || [])[0]}, items: []});
+        S.tab[side] = id;
+      })}),
+    h("button", {type: "button", class: `${C.danger} ${C.small}`, text: "Remove drawer", onclick: () => change(() => { delete lay()[side]; S.sel = null; })})));
   return out;
 }
 
 function historyPanel() {
-  const list = h("ul", {class: "b-history"}, h("li", {class: "muted", text: "Loading…"}));
+  const list = h("ul", {class: `m-0 grid list-none divide-y divide-outline p-0 dark:divide-outline-dark`}, h("li", {class: `py-2 ${C.note}`, text: "Loading…"}));
   call("GET", `/dashboards/${encodeURIComponent(S.name)}/history`).then((r) => {
-    fill(list, ...r.versions.map((v) => h("li", {},
-      h("b", {text: `v${v.version}`}), " ", h("span", {class: `b-pill ${v.status === "published" ? "ok" : "warn"}`, text: v.status}),
-      h("div", {class: "muted small", text: `${v.by} · ${(v.at || "").slice(0, 16)}${v.note ? ` · ${v.note}` : ""}`}),
+    fill(list, ...r.versions.map((v) => h("li", {class: "grid gap-1 py-2.5"},
+      h("div", {class: "flex items-center gap-2"}, h("b", {class: C.ink, text: `v${v.version}`}), h("span", {class: pill(v.status === "published" ? "ok" : "warn"), text: v.status})),
+      h("div", {class: C.note, text: `${v.by} · ${(v.at || "").slice(0, 16)}${v.note ? ` · ${v.note}` : ""}`}),
       S.editor && v.status === "published" && v.version !== S.published?.version
-        ? h("button", {type: "button", text: "Publish this again", onclick: async () => {
-          const out = await call("POST", `/dashboards/${encodeURIComponent(S.name)}/rollback`, {version: v.version});
+        ? h("div", {}, h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "Publish this again", onclick: async () => {
+          await call("POST", `/dashboards/${encodeURIComponent(S.name)}/rollback`, {version: v.version});
           location.reload();
-          return out;
-        }}) : null)));
-  }).catch((e) => fill(list, h("li", {class: "b-err", text: e.message})));
+        }})) : null)));
+  }).catch((e) => fill(list, h("li", {class: `py-2 ${C.err}`, text: e.message})));
   let armed = false;
-  return [h("h2", {text: "History"}), h("p", {class: "muted small", text: "Every version is kept. Publishing an earlier one again makes it the newest."}),
-    h("button", {type: "button", class: "ghost", text: "← Back to the dashboard", onclick: () => { S.sel = null; renderInspector(); }}), list,
-    S.editor ? h("div", {class: "b-row", style: "margin-top:16px"}, h("button", {type: "button", class: "danger", text: "Archive this dashboard", onclick: async (e) => {
-      if (!armed) { armed = true; e.target.textContent = "Click again to archive (embeds stop showing it)"; return; }
+  return [...title2("History", "Every version is kept. Publishing an earlier one again makes it the newest."),
+    h("div", {}, h("button", {type: "button", class: `${C.ghost} ${C.small}`, text: "← Back to the dashboard", onclick: () => select_(null)})), list,
+    S.editor ? h("div", {class: "mt-4"}, h("button", {type: "button", class: `${C.danger} ${C.small}`, text: "Archive this dashboard", onclick: async (e) => {
+      if (!armed) { armed = true; e.currentTarget.textContent = "Click again to archive (embeds stop showing it)"; return; }
       await call("POST", `/dashboards/${encodeURIComponent(S.name)}/archive`);
       location.href = "/dashboards";
     }})) : null];

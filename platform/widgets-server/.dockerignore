@@ -1,3 +1,4 @@
 **/__pycache__
 **/*.pyc
 tests
+playground_widgets_server/static/build

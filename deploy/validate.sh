@@ -61,6 +61,15 @@ for c in "${CHARTS[@]}"; do
     "$work/$c-vetinari.home.arpa.yaml"
 done
 
+echo "== theme"
+# The gallery's Tailwind theme is M360's (task theme:sync copies it). Only a warning: ../frontend may be absent
+# or ahead.
+if [ -d "${FRONTEND:-../frontend}" ]; then
+  bash deploy/theme-sync.sh --check || echo "  (warning only: run task theme:sync when M360's theme should be taken over)"
+else
+  echo "  no ../frontend here: not compared"
+fi
+
 echo "== Tiltfile"
 # Its own Tilt instance (named after the port): tilt writes the kubeconfig it
 # hands to commands under /run/user/<uid>/tilt-dev/<instance>/, so evaluating

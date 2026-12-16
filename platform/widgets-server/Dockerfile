@@ -5,9 +5,13 @@ FROM playground-notebook
 
 USER root
 COPY vendor.py /tmp/vendor.py
-RUN /opt/conda/bin/python /tmp/vendor.py /opt/widgets-vendor && chmod -R a+rX /opt/widgets-vendor && rm /tmp/vendor.py
+RUN /opt/conda/bin/python /tmp/vendor.py /opt/widgets-vendor /opt/tools && chmod -R a+rX /opt/widgets-vendor /opt/tools \
+    && rm /tmp/vendor.py
 COPY playground_widgets_server /opt/widgets-server/playground_widgets_server
-RUN chown -R ${NB_UID}:${NB_GID} /opt/widgets-server
+# The gallery's stylesheet (Tailwind; styles/app.css). Tilt's live update rebuilds it when its inputs change.
+RUN /opt/tools/tailwindcss -i /opt/widgets-server/playground_widgets_server/styles/app.css \
+      -o /opt/widgets-server/playground_widgets_server/static/build/app.css --minify \
+    && chown -R ${NB_UID}:${NB_GID} /opt/widgets-server
 USER ${NB_UID}
 
 ENV PYTHONPATH=/opt/widgets-server

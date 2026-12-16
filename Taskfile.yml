@@ -198,6 +198,11 @@ tasks:
     cmds:
       - uv run --quiet --project platform/ops/playgroundctl playgroundctl {{.CLI_ARGS}}
 
+  theme:sync:
+    desc: "Copy M360's Tailwind theme (../frontend, or FRONTEND=path) into the gallery's (styles/theme.css)"
+    cmds:
+      - bash deploy/theme-sync.sh
+
   validate:
     desc: "Static checks of the deployment, no cluster needed: the charts (lint, render, schemas), Tiltfile, Helmsman file, shell scripts"
     cmds:

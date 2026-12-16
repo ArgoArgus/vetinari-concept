@@ -1,15 +1,21 @@
 {% extends "base.html" %}
 {% block title %}{{ name }} · Dashboards{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/builder.css?v={{ v }}"><script type="module" src="/static/builder.js?v={{ v }}"></script>{% endblock %}
+{# On Tailwind (styles/app.css, built to static/build/app.css): it brings the older CSS in a layer of its own. #}
+{% block styles %}<link rel="stylesheet" href="/static/build/app.css?v={{ v }}">{% endblock %}
+{% block head %}<script type="module" src="/static/builder.js?v={{ v }}"></script>{% endblock %}
 {% block bodyattrs %} data-name="{{ name }}"{% endblock %}
-{% block mainclass %} b-wide{% endblock %}
+{% block mainclass %} max-w-none p-0{% endblock %}
 {% block main %}
-<section class="b-page">
-  <div class="b-toolbar" id="b-toolbar"><span class="muted">Loading…</span></div>
-  <div class="b-work">
-    <aside class="b-palette" id="b-palette" aria-label="Widgets"></aside>
-    <div class="b-stage" id="b-stage"></div>
-    <aside class="b-inspector" id="b-inspector" aria-label="Settings"></aside>
+<section class="tw flex h-[calc(100vh-var(--vt-bar))] flex-col text-sm text-on-surface dark:text-on-surface-dark">
+  <div id="b-toolbar" class="flex shrink-0 items-center gap-3 overflow-x-auto border-b border-outline bg-surface px-4 py-2 dark:border-outline-dark dark:bg-surface-dark-alt">
+    <span>Loading…</span>
+  </div>
+  <div id="b-work" class="grid min-h-0 flex-1 grid-cols-[260px_minmax(0,1fr)_360px]">
+    <aside id="b-palette" aria-label="Widgets and layers"
+           class="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden border-r border-outline bg-surface p-3 dark:border-outline-dark dark:bg-surface-dark-alt"></aside>
+    <div id="b-stage" class="relative min-h-0 overflow-auto bg-surface-alt p-4 dark:bg-surface-dark"></div>
+    <aside id="b-inspector" aria-label="Settings"
+           class="min-h-0 min-w-0 overflow-y-auto overflow-x-hidden border-l border-outline bg-surface p-4 dark:border-outline-dark dark:bg-surface-dark-alt"></aside>
   </div>
 </section>
 {% endblock %}
