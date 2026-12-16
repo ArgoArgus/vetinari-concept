@@ -682,12 +682,11 @@ export async function mount(box, b, ctx) {
   const hint = document.createElement("div");
   hint.className = "pg-toolbar-hint";
   hint.hidden = true;
-  // Each with its words beside the icon: a pencil and a bin alone don't say what they do to the map.
-  const tool = (icon, title, onclick, words = "") => {
+  // Icon buttons, as in M360's own map toolbar; what each does is in its tooltip and accessible name.
+  const tool = (icon, title, onclick) => {
     const btn = document.createElement("button");
     btn.type = "button"; btn.title = title; btn.setAttribute("aria-label", title);
-    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${icon}"/></svg>`
-      + (words ? `<span>${esc(words)}</span>` : "");
+    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${icon}"/></svg>`;
     btn.onclick = onclick;
     return btn;
   };
@@ -699,7 +698,7 @@ export async function mount(box, b, ctx) {
   };
   const groups = [];
   if (drillable.length) {
-    groups.push(group(tool(ICONS.home, "Back to all areas", () => goTo(0), "All areas")));
+    groups.push(group(tool(ICONS.home, "Back to all areas", () => goTo(0))));
   }
   let start = null;
   const setDrawing = (on) => {
@@ -711,14 +710,14 @@ export async function mount(box, b, ctx) {
     if (on) map.dragPan.disable(); else map.dragPan.enable();
   };
   if (b.draw) {
-    start = tool(ICONS.draw, "Draw an area to select what's in it", () => setDrawing(!drawing), "Draw an area");
+    start = tool(ICONS.draw, "Draw an area to select what's in it", () => setDrawing(!drawing));
     hint.textContent = "Drag on the map to draw an area";
     const clear = tool(ICONS.clear, "Clear the selection (a drawn area or a clicked shape)", () => {
       setDrawing(false);
       map.getSource("selection").setData({type: "FeatureCollection", features: []});
       highlight(null);
       ctx.select(b, {kind: "cleared"}, null, withCleared({}));
-    }, "Clear");
+    });
     groups.push(group(start, clear));
   }
   if (groups.length) {

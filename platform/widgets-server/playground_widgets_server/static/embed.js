@@ -341,11 +341,10 @@ button:disabled { opacity: .4; cursor: default; }
 .pg-toolbar button { position: relative; display: grid; place-items: center; border: 0; border-radius: 8px; padding: 8px 12px;
   background: rgba(255, 255, 255, .85); color: #404040; cursor: pointer; transition: background .2s, color .2s, box-shadow .2s; }
 .pg-toolbar button svg { width: 20px; height: 20px; }
-.pg-toolbar button:has(span) { display: flex; gap: 6px; font: 600 12px var(--_font); }
 /* A drawer over the map (a dashboard's overlay drawer): its controls, toolbar and credits stay in the part showing. */
 .pg .maplibregl-ctrl-top-right, .pg .maplibregl-ctrl-bottom-right { right: var(--pg-inset-right, 0px); transition: right .2s; }
 .pg .maplibregl-ctrl-top-left, .pg .maplibregl-ctrl-bottom-left { left: var(--pg-inset-left, 0px); transition: left .2s; }
-.pg-toolbar, .pg-toolbar-hint { left: calc(50% + (var(--pg-inset-left, 0px) - var(--pg-inset-right, 0px)) / 2); }
+
 .pg-toolbar button::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 4px; height: 2px; border-radius: 999px;
   background: var(--_accent); transform: scaleX(0); transition: transform .2s; }
 .pg-toolbar button:hover { background: rgba(0, 0, 0, .05); color: #171717; box-shadow: 0 0 6px rgba(0, 0, 0, .08); }
