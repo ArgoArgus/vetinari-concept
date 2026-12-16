@@ -265,8 +265,9 @@ button:disabled { opacity: .4; cursor: default; }
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { display: flex; align-items: center; gap: 10px; padding: 7px 2px; border-bottom: 1px solid var(--_line);
   cursor: pointer; } .list li:last-child { border-bottom: 0; }
+/* A label gets two lines before it is cut short (an action, "Add Bread & bakery at 54 locations", on a phone). */
 .list .l { flex: 1; min-width: 0; } .list .t { color: var(--_ink); font-weight: 600; overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; } .list .s { color: var(--_muted); font-size: 12px; }
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; } .list .s { color: var(--_muted); font-size: 12px; }
 .list .v { font-weight: 700; font-variant-numeric: tabular-nums; }
 .badge { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px;
   background: color-mix(in srgb, var(--_primary) 15%, transparent); color: var(--_primary); white-space: nowrap; }
