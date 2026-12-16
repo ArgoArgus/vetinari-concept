@@ -249,6 +249,11 @@ A second pass (in Chrome, after the move to Tailwind) on the layout:
 - The palette and the inspector fold to a rail (their buttons, or `[` and `]`), remembered in the browser: the
   canvas and the drawer panels take the width (at 1568×705, about 80% of real size against half).
 
+Publishing is a modal (the toolbar's "Publish…", or its "N unpublished changes"): what the draft changes since
+the published version, in words ("Right drawer now over the canvas", "Card added to the top bar"), the errors
+(they stop it) and warnings (each a link to its item), and a note for the history. The toolbar says whether
+there are unpublished changes. (It was a popover in the toolbar, which scrolls sideways and cut it off.)
+
 ## Filters: dropdowns, placed anywhere, options from the server
 
 Filters stay part of the dashboard, not a widget: a filter is shared state that several widgets bind to
