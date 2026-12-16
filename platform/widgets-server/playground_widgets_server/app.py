@@ -916,6 +916,26 @@ async def g_dashboard_rollback(request: Request):
 
 
 @_api(gallery=True)
+async def g_dashboard_discard(request: Request):
+    """Set the draft aside {base}: kept as 'discarded' (History restores it); answers the published version."""
+    user = _editor(request)
+    b = await _body(request)
+    if not isinstance(b.get("base"), int):
+        raise ApiError("param_invalid", 400, "send {base}: the draft's version")
+    return _json({"published": await _write(D.discard, request.path_params["name"], b["base"], user)})
+
+
+@_api(gallery=True)
+async def g_dashboard_restore(request: Request):
+    """Make an earlier version the draft again {version, base}; a current draft is set aside first."""
+    user = _editor(request)
+    b = await _body(request)
+    if not isinstance(b.get("version"), int) or not isinstance(b.get("base"), int):
+        raise ApiError("param_invalid", 400, "send {version, base}")
+    return _json({"version": await _write(D.restore, request.path_params["name"], b["version"], b["base"], user)})
+
+
+@_api(gallery=True)
 async def g_dashboard_archive(request: Request):
     user = _editor(request)
     return _json({"archived": await _write(D.archive, request.path_params["name"], user)})
@@ -1184,6 +1204,8 @@ routes = [
     Route("/gallery-api/v1/dashboards/{name}", g_dashboard),
     Route("/gallery-api/v1/dashboards/{name}/draft", g_dashboard_draft, methods=["PUT"]),
     Route("/gallery-api/v1/dashboards/{name}/publish", g_dashboard_publish, methods=["POST"]),
+    Route("/gallery-api/v1/dashboards/{name}/discard", g_dashboard_discard, methods=["POST"]),
+    Route("/gallery-api/v1/dashboards/{name}/restore", g_dashboard_restore, methods=["POST"]),
     Route("/gallery-api/v1/dashboards/{name}/rollback", g_dashboard_rollback, methods=["POST"]),
     Route("/gallery-api/v1/dashboards/{name}/archive", g_dashboard_archive, methods=["POST"]),
     Route("/gallery-api/v1/dashboards/{name}/history", g_dashboard_history),

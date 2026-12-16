@@ -154,13 +154,18 @@ CREATE TABLE IF NOT EXISTS dashboards.dashboards (
 CREATE TABLE IF NOT EXISTS dashboards.versions (
   dashboard  text NOT NULL REFERENCES dashboards.dashboards,
   version    int  NOT NULL CHECK (version > 0),
-  status     text NOT NULL CHECK (status IN ('draft', 'published')),
+  status     text NOT NULL CHECK (status IN ('draft', 'published', 'discarded')),
   layout     jsonb NOT NULL,
   note       text,
   created_by text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (dashboard, version)
 );
+-- A draft set aside (the builder's Discard, or publishing an earlier version over it): kept, and History can
+-- bring it back as the draft. (Tables made before 'discarded' get the wider check here.)
+ALTER TABLE dashboards.versions DROP CONSTRAINT IF EXISTS versions_status_check;
+ALTER TABLE dashboards.versions ADD CONSTRAINT versions_status_check
+  CHECK (status IN ('draft', 'published', 'discarded'));
 CREATE TABLE IF NOT EXISTS dashboards.assignments (
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   dashboard  text NOT NULL REFERENCES dashboards.dashboards,

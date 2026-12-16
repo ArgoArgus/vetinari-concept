@@ -159,6 +159,13 @@ const select_ = (sel) => { S.sel = sel; renderStage(); renderInspector(); };
 /** Change the layout: redraw, and save the draft a moment later (undo keeps what it was). */
 function change(fn, {redraw = true, before = null} = {}) {
   if (!S.editor) return;
+  // The first edit of a draft that was there when the page opened: continue it, or start from what is published?
+  if (S.askDraft) {
+    S.askDraft = false;
+    askDraft(() => change(fn, {redraw, before}));
+    if (before) { S.layout = clone(before); render(); }    // a drag already moved the box: put it back meanwhile
+    return;
+  }
   const was = before || clone(S.layout);
   fn();
   if (JSON.stringify(was) === JSON.stringify(S.layout)) { if (redraw) render(); return; }   // nothing changed
@@ -287,6 +294,7 @@ async function dashboardPage() {
       : (await call("GET", `/dashboards/${encodeURIComponent(S.name)}`, undefined, {version: d.published.version}).catch(() => null))?.layout || null;
     S.problems = d.problems || [];
     S.matched = d.matched || [];
+    S.draftInfo = d.version.status === "draft" ? {version: d.version.version, by: d.version.by, at: d.version.at} : null;
     for (const m of w.widgets) S.widgets.set(m.name, m);
     S.dims = dims.dimensions || {};
     S.providers = dims.providers || [];
@@ -296,6 +304,8 @@ async function dashboardPage() {
     fill(document.getElementById("b-toolbar"), h("span", {class: C.err, text: e.message}));
     return;
   }
+  // A draft with unpublished changes was already there (someone's, or an earlier session's): ask before the first edit.
+  S.askDraft = !!(S.editor && S.draftInfo && S.published && changes().length);
   window.addEventListener("resize", () => renderStage());
   document.addEventListener("keydown", keys);
   window.addEventListener("beforeunload", (e) => { if (S.saving === "unsaved" || S.saving === "saving") e.preventDefault(); });
@@ -337,8 +347,65 @@ function versionPills() {
     S.published && !changes().length ? h("span", {class: pill(), text: "no unpublished changes"})
       : h("button", {type: "button", class: `${pill("warn")} cursor-pointer hover:brightness-110`, onclick: () => openPublish(),
         title: "See what changed and publish", text: S.published ? `${changes().length} unpublished change${changes().length === 1 ? "" : "s"}` : `draft v${S.version}`}),
+    S.editor && S.status === "draft" && S.published && changes().length
+      ? h("button", {type: "button", class: `${pill()} cursor-pointer hover:brightness-110`, text: "Discard draft",
+        title: "Set the draft aside and go back to what is published (History can bring it back)", onclick: () => confirmDiscard()})
+      : null,
     errors ? h("span", {class: pill("bad"), text: `${errors} error${errors > 1 ? "s" : ""}`}) : null,
   ];
+}
+
+/** A small dialog: a title, what it means, and buttons ([label, onclick, kind]); Esc or a click outside cancels. */
+function confirmBox(title, body, buttons) {
+  const dlg = h("dialog", {class: `tw m-auto w-[min(480px,calc(100vw-32px))] rounded-lg border ${C.line} bg-surface p-0 text-sm ${C.ink} shadow-2xl backdrop:bg-black/50 dark:bg-surface-dark-alt`,
+    onclose: () => dlg.remove(), onclick: (e) => { if (e.target === dlg) dlg.close(); }});
+  const err = h("p", {class: `${C.err} empty:hidden`});
+  fill(dlg,
+    h("div", {class: `border-b ${C.line} px-5 py-3`}, h("h2", {class: C.h2, text: title})),
+    h("div", {class: "grid gap-2 px-5 py-4"}, ...(Array.isArray(body) ? body : [body]), err),
+    h("div", {class: `flex flex-wrap justify-end gap-2 border-t ${C.line} px-5 py-3`},
+      ...buttons.map(([label, run, kind]) => h("button", {type: "button", class: kind === "primary" ? C.primary : kind === "danger" ? C.danger : C.btn,
+        text: label, onclick: async (e) => {
+          if (!run) { dlg.close(); return; }
+          e.currentTarget.disabled = true;
+          try { await run(); dlg.close(); } catch (x) { err.textContent = x.message; e.currentTarget.disabled = false; }
+        }}))));
+  document.body.append(dlg);
+  dlg.showModal();
+  return dlg;
+}
+
+const when = (at) => (at || "").slice(0, 16).replace("T", " ");
+const changeList = () => {
+  const all = changes();
+  return h("ul", {class: `m-0 list-disc pl-5 ${C.muted}`}, ...all.slice(0, 8).map((c) => h("li", {text: c})),
+    all.length > 8 ? h("li", {text: `and ${all.length - 8} more`}) : null);
+};
+
+/** Discard the draft: set aside (kept as 'discarded'; History brings it back), back to the published version. */
+function confirmDiscard() {
+  confirmBox("Discard the draft?", [
+    h("p", {text: `Draft v${S.version} changes ${changes().length} thing${changes().length === 1 ? "" : "s"} from published v${S.published.version}:`}),
+    changeList(),
+    h("p", {class: C.note, text: "It is set aside, not deleted: History can bring it back."})],
+  [["Keep editing", null], ["Discard draft", async () => {
+    await save();
+    await call("POST", `/dashboards/${encodeURIComponent(S.name)}/discard`, {base: S.version});
+    location.reload();
+  }, "danger"]]);
+}
+
+/** The first edit of a draft that was already open: continue it, or start again from what is published. */
+function askDraft(goOn) {
+  const d = S.draftInfo;
+  confirmBox("This dashboard has an unpublished draft", [
+    h("p", {text: `Draft v${d.version}${d.by ? ` by ${d.by}` : ""}${d.at ? `, saved ${when(d.at)}` : ""}, changes ${changes().length} thing${changes().length === 1 ? "" : "s"} from published v${S.published.version}:`}),
+    changeList(),
+    h("p", {class: C.note, text: "Continue it, or start again from what is published (the draft is set aside: History can bring it back)."})],
+  [["Start from published", async () => {
+    await call("POST", `/dashboards/${encodeURIComponent(S.name)}/discard`, {base: S.version});
+    location.reload();
+  }], ["Continue the draft", async () => { goOn(); }, "primary"]]);
 }
 
 const seg = (items, current, onPick) => h("span", {class: C.seg}, ...items.map(([v, text]) =>
@@ -1477,16 +1544,40 @@ function historyPanel() {
   const list = h("ul", {class: `m-0 grid list-none divide-y divide-outline p-0 dark:divide-outline-dark`}, h("li", {class: `py-2 ${C.note}`, text: "Loading…"}));
   call("GET", `/dashboards/${encodeURIComponent(S.name)}/history`).then((r) => {
     fill(list, ...r.versions.map((v) => h("li", {class: "grid gap-1 py-2.5"},
-      h("div", {class: "flex items-center gap-2"}, h("b", {class: C.ink, text: `v${v.version}`}), h("span", {class: pill(v.status === "published" ? "ok" : "warn"), text: v.status})),
+      h("div", {class: "flex items-center gap-2"}, h("b", {class: C.ink, text: `v${v.version}`}),
+        h("span", {class: pill(v.status === "published" ? "ok" : v.status === "draft" ? "warn" : ""), text: v.status}),
+        v.version === S.version ? h("span", {class: pill(), text: "open now"}) : null),
       h("div", {class: C.note, text: `${v.by} · ${(v.at || "").slice(0, 16)}${v.note ? ` · ${v.note}` : ""}`}),
-      S.editor && v.status === "published" && v.version !== S.published?.version
-        ? h("div", {}, h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "Publish this again", onclick: async () => {
-          await call("POST", `/dashboards/${encodeURIComponent(S.name)}/rollback`, {version: v.version});
-          location.reload();
-        }})) : null)));
+      S.editor ? h("div", {class: "flex flex-wrap gap-2"},
+        v.status === "published" && v.version !== S.published?.version
+          ? h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "Publish this again", onclick: () => {
+            const open = S.status === "draft" && changes().length;
+            confirmBox(`Publish v${v.version} again?`, [
+              h("p", {text: `Embeds show v${v.version}'s layout again, as a new version.`}),
+              open ? h("p", {text: `Your open draft (v${S.version}, ${changes().length} unpublished change${changes().length === 1 ? "" : "s"}) is set aside; History can bring it back.`}) : null],
+            [["Cancel", null], ["Publish it again", async () => {
+              await call("POST", `/dashboards/${encodeURIComponent(S.name)}/rollback`, {version: v.version});
+              location.reload();
+            }, "primary"]]);
+          }}) : null,
+        v.version !== S.version
+          ? h("button", {type: "button", class: `${C.btn} ${C.small}`, text: v.status === "published" ? "Edit from this one" : "Bring back as the draft",
+            title: "Make this version the draft again (published stays as it is until you publish)", onclick: () => {
+              const open = S.status === "draft" && changes().length;
+              const go = async () => {
+                await save();
+                await call("POST", `/dashboards/${encodeURIComponent(S.name)}/restore`, {version: v.version, base: S.version});
+                location.reload();
+              };
+              if (!open) return go();
+              confirmBox(`Make v${v.version} the draft?`, [
+                h("p", {text: `Your open draft (v${S.version}) changes ${changes().length} thing${changes().length === 1 ? "" : "s"}:`}), changeList(),
+                h("p", {class: C.note, text: "It is set aside, not deleted: History can bring it back."})],
+              [["Cancel", null], [`Use v${v.version}`, go, "primary"]]);
+            }}) : null) : null)));
   }).catch((e) => fill(list, h("li", {class: `py-2 ${C.err}`, text: e.message})));
   let armed = false;
-  return [...title2("History", "Every version is kept. Publishing an earlier one again makes it the newest."),
+  return [...title2("History", "Every version is kept, discarded drafts too. Publishing an earlier one again makes it the newest; any version can come back as the draft."),
     h("div", {}, h("button", {type: "button", class: `${C.ghost} ${C.small}`, text: "← Back to the dashboard", onclick: () => select_(null)})), list,
     S.editor ? h("div", {class: "mt-4"}, h("button", {type: "button", class: `${C.danger} ${C.small}`, text: "Archive this dashboard", onclick: async (e) => {
       if (!armed) { armed = true; e.currentTarget.textContent = "Click again to archive (embeds stop showing it)"; return; }

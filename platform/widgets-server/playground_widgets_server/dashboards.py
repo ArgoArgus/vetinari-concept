@@ -544,7 +544,7 @@ def _load() -> dict[str, dict]:
             LEFT JOIN LATERAL (SELECT * FROM dashboards.versions v WHERE v.dashboard = d.name
                                AND v.status = 'published' ORDER BY version DESC LIMIT 1) p ON true
             LEFT JOIN LATERAL (SELECT * FROM dashboards.versions v WHERE v.dashboard = d.name
-                               ORDER BY version DESC LIMIT 1) l ON true
+                               AND v.status <> 'discarded' ORDER BY version DESC LIMIT 1) l ON true
             WHERE d.archived_at IS NULL ORDER BY d.name""").fetchall()
         assigned: dict[str, list] = {}
         for aid, name, rule, note, by, at in con.execute("""
@@ -565,11 +565,11 @@ def _load() -> dict[str, dict]:
 
 
 def load_version(name: str, version: int | None = None) -> dict | None:
-    """One version of a dashboard (default: the latest of any status), for staff."""
+    """One version of a dashboard (default: the current one, the latest that isn't a discarded draft), for staff."""
     with _connect() as con:
         row = con.execute(f"""
             SELECT version, status, layout, note, created_by, created_at::text FROM dashboards.versions
-            WHERE dashboard = %s {"AND version = %s" if version is not None else ""}
+            WHERE dashboard = %s {"AND version = %s" if version is not None else "AND status <> 'discarded'"}
             ORDER BY version DESC LIMIT 1""", (name, version) if version is not None else (name,)).fetchone()
     if row is None:
         return None
@@ -651,28 +651,73 @@ def create(name: str, layout: dict, by: str) -> int:
     return 1
 
 
+def _current(con, name: str) -> tuple[int, str, int]:
+    """(current version, its status, the highest version number) with the rows locked; WriteError if none. The
+    current version is the latest that isn't a discarded draft."""
+    rows = con.execute("SELECT version, status FROM dashboards.versions WHERE dashboard = %s ORDER BY version DESC "
+                       "FOR UPDATE", (name,)).fetchall()
+    if not rows:
+        raise WriteError("not_found", 404, f"no dashboard {name!r}")
+    cur = next(((v, s) for v, s in rows if s != "discarded"), None)
+    if cur is None:
+        raise WriteError("not_found", 404, f"{name} has only discarded drafts: restore one from History")
+    return cur[0], cur[1], rows[0][0]
+
+
 def save_draft(name: str, layout: dict, base: int, by: str) -> int:
-    """Save the layout as the draft: the latest version, if it is a draft and still the one the editor started
-    from (`base`), else a new draft after it. Returns the draft's version."""
+    """Save the layout as the draft: the current version, if it is a draft and still the one the editor started
+    from (`base`), else a new draft after the latest. Returns the draft's version."""
     from psycopg.types.json import Jsonb
 
     with _writer() as con, con.transaction():
-        row = con.execute("SELECT version, status FROM dashboards.versions WHERE dashboard = %s ORDER BY version DESC LIMIT 1 "
-                          "FOR UPDATE", (name,)).fetchone()
-        if row is None:
-            raise WriteError("not_found", 404, f"no dashboard {name!r}")
-        latest, status = row
-        if latest != base:
-            raise WriteError("stale_draft", 409, f"{name} has changed since you opened it (now version {latest}): "
+        cur, status, top = _current(con, name)
+        if cur != base:
+            raise WriteError("stale_draft", 409, f"{name} has changed since you opened it (now version {cur}): "
                                                  "reload to see the latest")
         con.execute("UPDATE dashboards.dashboards SET title = %s WHERE name = %s", (layout.get("title") or name, name))
         if status == "draft":
             con.execute("UPDATE dashboards.versions SET layout = %s, created_by = %s, created_at = now() "
-                        "WHERE dashboard = %s AND version = %s", (Jsonb(layout), by, name, latest))
-            return latest
+                        "WHERE dashboard = %s AND version = %s", (Jsonb(layout), by, name, cur))
+            return cur
         con.execute("INSERT INTO dashboards.versions (dashboard, version, status, layout, created_by) "
-                    "VALUES (%s, %s, 'draft', %s, %s)", (name, latest + 1, Jsonb(layout), by))
-        return latest + 1
+                    "VALUES (%s, %s, 'draft', %s, %s)", (name, top + 1, Jsonb(layout), by))
+        return top + 1
+
+
+def _set_aside(con, name: str, version: int, by: str, why: str) -> None:
+    con.execute("UPDATE dashboards.versions SET status = 'discarded', note = concat_ws(' · ', note, %s) "
+                "WHERE dashboard = %s AND version = %s AND status = 'draft'", (f"{why} by {by}", name, version))
+
+
+def discard(name: str, base: int, by: str) -> int | None:
+    """Set the draft (`base`, the current version) aside: it is kept as 'discarded' (History brings it back) and
+    the dashboard is back at its latest published version, which is returned (None: never published)."""
+    with _writer() as con, con.transaction():
+        cur, status, _ = _current(con, name)
+        if cur != base or status != "draft":
+            raise WriteError("stale_draft", 409, f"version {base} of {name} isn't its current draft: reload")
+        _set_aside(con, name, cur, by, "discarded")
+        row = con.execute("SELECT max(version) FROM dashboards.versions WHERE dashboard = %s AND status = 'published'",
+                          (name,)).fetchone()
+        return row[0] if row else None
+
+
+def restore(name: str, version: int, base: int, by: str) -> int:
+    """Make an earlier version (a draft, a discarded draft or a published one) the draft again, as a new version.
+    A current draft (`base`) is set aside first (kept, as 'discarded')."""
+    with _writer() as con, con.transaction():
+        cur, status, top = _current(con, name)
+        if cur != base:
+            raise WriteError("stale_draft", 409, f"{name} has changed since you opened it (now version {cur}): reload")
+        if con.execute("SELECT 1 FROM dashboards.versions WHERE dashboard = %s AND version = %s",
+                       (name, version)).fetchone() is None:
+            raise WriteError("not_found", 404, f"{name} has no version {version}")
+        if status == "draft":
+            _set_aside(con, name, cur, by, f"set aside for version {version}")
+        con.execute("INSERT INTO dashboards.versions (dashboard, version, status, layout, note, created_by) "
+                    "SELECT dashboard, %s, 'draft', layout, %s, %s FROM dashboards.versions "
+                    "WHERE dashboard = %s AND version = %s", (top + 1, f"from version {version}", by, name, version))
+        return top + 1
 
 
 def publish(name: str, version: int, note: str, by: str) -> int:
@@ -695,7 +740,9 @@ def rollback(name: str, version: int, by: str) -> int:
                           (name, version)).fetchone()
         if src is None:
             raise WriteError("not_found", 404, f"{name} has no version {version}")
-        latest = con.execute("SELECT max(version) FROM dashboards.versions WHERE dashboard = %s", (name,)).fetchone()[0]
+        cur, status, latest = _current(con, name)
+        if status == "draft":          # an open draft is set aside (kept: History brings it back)
+            _set_aside(con, name, cur, by, f"set aside when version {version} was published again")
         con.execute("INSERT INTO dashboards.versions (dashboard, version, status, layout, note, created_by) "
                     "SELECT %s, %s, 'published', layout, %s, %s FROM dashboards.versions WHERE dashboard = %s AND version = %s",
                     (name, latest + 1, f"rolled back to version {version}", by, name, version))
