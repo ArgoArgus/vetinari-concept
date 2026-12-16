@@ -29,15 +29,23 @@ and the wildcard Ingress.
 
 - [ ] The optional demo set, planned in `docs/demo-plan.md`: fake data in
       Centurion (its own PostGIS database and bucket, registered as a source
-      and a store), a movement-to-measurement pipeline, five widgets, two
-      demo tenants, an optional Martin. In order:
+      and a store), a movement-to-measurement pipeline, seven widgets, two
+      demo tenants, and Martin. In order:
   - Done: the chart and `demo-setup` (step 1), the seed and pictures (step 2), the pipeline,
     materialised by Dagster's automation sensor (step 3), the widgets and the scope kind
     `demo_location` (step 4), the two demo tenants (asset `demo_tenants`) and the embeds
     `demo-internal` / `demo-tenants` (step 5), and Martin: a private tile server
     (`add-tiles --upstream`) with the locations and a movement heatmap, scoped per tenant.
+  - Done: made-up wards (seed v3, Voronoi cells; Martin `demo_wards`, scope kind `demo_ward`),
+    area drawing on the map, and the selection widget `demo-area-summary` (a ward or a drawn area).
+  - Done: the M360 demo page at `demo.<domain>` (chart `vetinari-demo`, `files/site`): dashboard
+    tabs (Market Explorer, Movement), filters on the left from the tenant's grants, the selection's
+    widgets in a sidebar on the right, "Viewing as" standing in for M360's sign-in.
+  - [ ] The demo page, next: highlight the selected ward or location on the map; the movement
+        heatmap is washed out in dark mode; more dashboards (tabs) as they come.
   - [ ] Step 6, on hold until the demo is complete (not now): `task demo:remove` and
-        testing the teardown, a `demo` layer in `task check`, DEMO.md and README.
+        testing the teardown, a `demo` layer in `task check` (take in the live checks used so
+        far: tenant scoping, Martin and ward tile scoping, the dark-mode popup), DEMO.md and README.
 
   The old demo material isn't at the tag `demo-set-source` in this clone
   (it was local only); `9362c60^` has most of it.
@@ -125,7 +133,10 @@ Maintainers:
 
 ## 5. Decisions on hold
 
-- [ ] The rename to Vetinari: what people see, then code names
+- [ ] The rename to Vetinari. Done, what people see: the brand kit (`/static/brand` on the
+      widget server: tokens from ../frontend, Manrope, the Intrade arrow), the home page, the
+      widget gallery and integration docs, and the tool titles (Keycloak, Gitea, files,
+      CloudBeaver). Not yet: a Keycloak login theme in the brand. Then code names
       (`playground_helpers` with an alias, `playgroundctl`, `PLAYGROUND_*`),
       then names that hold state (hosts, realm, OpenBao paths, Gitea, the
       cluster), best at the deployable build. A branding check before the
