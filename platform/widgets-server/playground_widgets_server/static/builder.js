@@ -634,7 +634,8 @@ function renderPalette() {
       if (!groups.has(c)) groups.set(c, []);
       groups.get(c).push(m);
     }
-    const filtering = words.length || P.connects || P.unused || P.kind;
+    // Folding by default only helps when there is a lot to scroll past: several categories, many widgets.
+    const filtering = words.length || P.connects || P.unused || P.kind || groups.size < 2 || shown.length <= 40;
     const out = [];
     if (!words.length || "filters dropdowns layout".includes(words.join(" ")))
       out.push(heading("Layout"), palItem({kind: "filters"}, "Filters", "dropdowns: canvas, drawer or top bar"));
