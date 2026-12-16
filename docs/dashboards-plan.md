@@ -232,6 +232,18 @@ Done the same day (checked in Chrome): 1–7, and what the review turned up on t
   stage, so "Lay it out by hand" is a choice made having seen it.
 - Duplicate (Ctrl+D); the item's keys are listed under its settings.
 
+A second pass (in Chrome, after the move to Tailwind) on the layout:
+- Drawers are edited in panels beside the frame, or in a row below it when that leaves the canvas bigger; on
+  the frame a dashed outline shows where each sits, and a drawer "beside the canvas" narrows the canvas as in
+  the page. They no longer cover the canvas (and "Hide drawers" went).
+- The left column has two tabs, Add and Layers, each a single scroll the column's height.
+- The inspector's parts fold (Basics, Filters, Who sees it; Place, Look, Parameters; Size and place, States),
+  remembered while the page is open; section titles carry counts ("Parameters · 1 needed").
+- Problems say where they are in words ("card in the right drawer's state location") and select the item when
+  clicked; with an item selected its own come first, the rest folded.
+- A full-height box labels itself at the bottom (panels sit over its top); a box says how many items are
+  exactly under it.
+
 ## Styling: Tailwind v4 with the frontend's theme (proposed)
 
 The gallery, builder, home page and demo page carry hand-written CSS (`brand/vetinari.css`, `gallery.css`,

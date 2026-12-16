@@ -31,6 +31,10 @@ const C = {
   icon: `inline-grid size-6 shrink-0 place-items-center rounded-radius border border-transparent text-xs leading-none ${MUTED} hover:bg-surface-alt hover:text-danger dark:hover:bg-surface-dark`,
   input: `w-full min-w-0 rounded-radius border ${LINE} bg-surface px-2.5 py-1.5 text-sm ${INK} dark:bg-surface-dark
     focus:outline-2 focus:-outline-offset-1 focus:outline-cprimary disabled:opacity-60`,
+  // the same without a width, for a field that sizes to its content or a flex row (two width utilities on one
+  // element don't combine: the generated CSS's order decides, not the class order)
+  field: `min-w-0 rounded-radius border ${LINE} bg-surface px-2.5 py-1.5 text-sm ${INK} dark:bg-surface-dark
+    focus:outline-2 focus:-outline-offset-1 focus:outline-cprimary disabled:opacity-60`,
   label: `grid min-w-0 gap-1 text-xs ${MUTED}`,
   check: `inline-flex items-center gap-1.5 text-xs ${INK}`,
   h2: `text-base font-bold ${INK}`,
@@ -142,8 +146,9 @@ const S = {
   name: body.dataset.name, editor: false, widgets: new Map(), dims: {}, providers: [], tenants: [], embeds: [],
   dash: null, layout: null, version: 0, status: "draft", published: null, problems: [],
   device: "desktop", mode: "edit", sel: null, tab: {}, tenant: null, saving: "", saveTimer: null, scale: 1,
-  undo: [], redo: [], geo: null, matched: [], hideDrawers: false,
+  undo: [], redo: [], geo: null, matched: [], left: "add", closed: new Set(["p-rest-item"]),
 };
+const PANEL = 232;   // a drawer's editing panel beside the frame
 const UNDO_LIMIT = 100;
 const lay = (dev = S.device) => S.layout.layouts[dev];
 const derived = (dev = S.device) => !lay(dev) || !!lay(dev).derived_from;
@@ -348,7 +353,7 @@ const seg = (items, current, onPick) => h("span", {class: C.seg}, ...items.map((
 function renderToolbar() {
   const note = input({placeholder: "What changed (optional)", "aria-label": "What changed"});
   const publishErr = h("p", {class: C.err});
-  const tenantSel = select({"aria-label": "Preview as", class: `${C.input} w-auto`, onchange: (e) => { S.tenant = e.target.value; renderStage(); }},
+  const tenantSel = select({"aria-label": "Preview as", class: `${C.field} max-w-64 shrink-0`, onchange: (e) => { S.tenant = e.target.value; renderStage(); }},
     option("", "Preview as staff (no tenant)"),
     ...S.tenants.map((t) => option(t.tenant, `Preview as ${t.name}`, t.tenant === S.tenant)));
   const pop = h("div", {class: `js-pop absolute right-0 top-[calc(100%+6px)] z-50 grid w-80 gap-2 rounded-lg border ${C.line} bg-surface p-3 shadow-xl dark:bg-surface-dark-alt`, hidden: true},
@@ -378,7 +383,7 @@ function renderToolbar() {
   fill(document.getElementById("b-toolbar"),
     h("a", {href: "/dashboards", class: "shrink-0 text-sm text-cprimary-500 hover:underline dark:text-cprimary", text: "← Dashboards"}),
     h("h1", {class: `m-0 shrink-0 truncate text-lg font-bold ${C.ink}`, text: S.layout.title || S.name}),
-    h("code", {class: C.code, text: S.name}),
+    h("code", {class: `${C.code} shrink-0 whitespace-nowrap`, text: S.name}),
     h("span", {class: pill(S.layout.audience === "tenant" ? "ok" : ""), text: S.layout.audience === "tenant" ? "for tenants" : "internal"}),
     h("span", {id: "b-ver", class: "flex shrink-0 gap-1.5"}, ...versionPills()),
     h("span", {class: "flex-1"}),
@@ -400,6 +405,17 @@ function renderToolbar() {
 
 const heading = (text) => h("div", {class: C.section, text});
 
+/** A collapsible section of the inspector; S.closed remembers which are folded. */
+function section(key, title, ...kids) {
+  const d = h("details", {class: `group/s border-t ${C.line} pt-3 first:border-t-0 first:pt-0`, open: !S.closed.has(key) ? true : null},
+    h("summary", {class: `flex cursor-pointer list-none items-center justify-between py-1 text-[11px] font-semibold uppercase tracking-wider ${C.muted}
+      hover:text-on-surface-strong dark:hover:text-on-surface-dark-strong [&::-webkit-details-marker]:hidden`},
+      h("span", {text: title}), h("span", {class: "transition-transform group-open/s:rotate-90", text: "›"})),
+    h("div", {class: "mt-2 grid grid-cols-[minmax(0,1fr)] gap-3"}, ...kids));
+  d.addEventListener("toggle", () => { if (d.open) S.closed.delete(key); else S.closed.add(key); });
+  return d;
+}
+
 function renderPalette() {
   const box = document.getElementById("b-palette");
   if (S.mode !== "edit" || derived()) {
@@ -407,6 +423,11 @@ function renderPalette() {
       : "This device follows the desktop layout: lay it out by hand to change it."}));
     return;
   }
+  const count = itemsOf(lay()).length;
+  const tabs = h("div", {class: `${C.seg} mb-3 flex w-full`},
+    ...[["add", "Add"], ["layers", `Layers · ${count}`]].map(([v, text]) => h("button", {type: "button",
+      class: `${C.segBtn} flex-1`, "aria-pressed": String(S.left === v), text, onclick: () => { S.left = v; renderPalette(); }})));
+  if (S.left === "layers") { fill(box, tabs, layers()); return; }
   const q = input({type: "search", placeholder: "Search widgets…", "aria-label": "Search widgets"});
   const list = h("div", {class: "grid grid-cols-[minmax(0,1fr)] gap-1.5"});
   const draw = () => {
@@ -428,9 +449,7 @@ function renderPalette() {
   };
   q.oninput = draw;
   draw();
-  fill(box, h("div", {class: `${C.section} mt-0`, text: "Layers"}), layers(),
-    h("div", {class: C.section, text: "Add"}), q,
-    S.editor ? h("p", {class: `mt-1.5 ${C.note}`, text: "Drag onto the canvas or into a drawer, or press +."}) : null, list);
+  fill(box, tabs, q, S.editor ? h("p", {class: `mt-1.5 ${C.note}`, text: "Drag onto the canvas or into a drawer, or press +."}) : null, list);
 }
 
 /** Every item of this layout, front to back, then each drawer's states: select one even when it's covered. */
@@ -442,7 +461,7 @@ function layers() {
     style: `padding-left:${8 + depth * 12}px`, role: "button", tabindex: "0", title: spec.id,
     "data-sel": S.sel?.id === spec.id ? "" : null, onclick: () => select_({kind: "item", id: spec.id})},
   h("span", {class: "min-w-0 flex-1 truncate", text: itemTitle(spec)}),
-  h("code", {class: `max-w-[5.5rem] shrink-0 truncate font-mono text-[11px] ${C.muted}`, text: spec.id}),
+  h("code", {class: `max-w-16 shrink-0 truncate font-mono text-[10px] ${C.muted}`, text: spec.id}),
   S.editor ? h("button", {type: "button", class: `${C.icon} invisible group-hover:visible group-data-[sel]:visible`,
     title: `Remove ${spec.id}`, "aria-label": `Remove ${spec.id}`, text: "✕",
     onclick: (e) => { e.stopPropagation(); removeItem(spec.id); }}) : null);
@@ -462,7 +481,7 @@ function layers() {
       for (const it of st.items || []) out.push(row(it, 1));
     }
   }
-  return h("div", {class: "js-layers grid max-h-[40vh] grid-cols-[minmax(0,1fr)] gap-px overflow-y-auto overflow-x-hidden"}, ...out);
+  return h("div", {class: "js-layers grid grid-cols-[minmax(0,1fr)] gap-px"}, ...out);
 }
 
 function palItem(spec, title, sub, off = false) {
@@ -583,25 +602,48 @@ function renderStage() {
       lay()[side] = {width: 380, mode: "overlay", open: true, states: [{id: "default", title: "", when: null, items: []}]};
       S.sel = {kind: "drawer", side};
     })}));
-  if (lay().left || lay().right)
-    bar.append(h("label", {class: `${C.check} ml-1`}, h("input", {type: "checkbox", class: "accent-cprimary", checked: S.hideDrawers,
-      onchange: (e) => { S.hideDrawers = e.target.checked; renderStage(); }}), "Hide drawers (to arrange the canvas under them)"));
   bar.append(h("span", {class: `ml-auto ${C.note}`, text: `${GRID} columns · rows of ${ROW}px · ${fw}×${fh}`}));
 
-  const availW = Math.max(320, stage.clientWidth - 34);
-  const availH = Math.max(240, stage.clientHeight - 80);
-  const scale = (S.scale = Math.min(1, availW / fw, availH / fh));
-  const col = (fw / GRID) * scale;
+  // The drawers are edited in panels beside the frame (so they never cover the canvas); on the frame, a dashed
+  // outline shows where each will sit. A drawer "beside the canvas" narrows the canvas, as it does in the page.
+  const sides = ["left", "right"].filter((sd) => lay()[sd]);
+  // Drawer panels beside the frame, or in a row below it: whichever leaves the canvas bigger.
+  const W = Math.max(280, stage.clientWidth - 34), H = Math.max(240, stage.clientHeight - 72), BELOW = 230;
+  const beside = Math.min(1, (W - sides.length * (PANEL + 12)) / fw, H / fh);
+  const under = sides.length ? Math.min(1, W / fw, (H - BELOW - 12) / fh) : 0;
+  const below = under > beside;
+  const scale = (S.scale = Math.max(0.2, below ? under : beside));
+  const push = (sd) => (lay()[sd]?.mode === "push" && lay()[sd].open !== false ? Math.min(lay()[sd].width || 380, fw * 0.6) : 0);
+  const inset = {left: push("left") * scale, right: push("right") * scale};
+  const cw = fw * scale - inset.left - inset.right;
+  const col = cw / GRID;
   S.geo = {col, row: ROW * scale};
-  const frame = h("div", {class: `relative mx-auto overflow-hidden rounded-md border ${C.line} bg-surface shadow-sm dark:bg-surface-dark-alt`,
+  const frame = h("div", {class: `relative shrink-0 overflow-hidden rounded-md border ${C.line} bg-surface shadow-sm dark:bg-surface-dark-alt`,
     style: `width:${fw * scale}px;height:${fh * scale}px`});
-  const canvas = h("div", {class: "js-canvas canvas-grid absolute inset-0", style: `--col:${col}px;--row8:${ROW * 4 * scale}px`});
+  const canvas = h("div", {class: "js-canvas canvas-grid absolute inset-y-0", style: `left:${inset.left}px;right:${inset.right}px;--col:${col}px;--row8:${ROW * 4 * scale}px`});
   frame.append(canvas);
   canvas.addEventListener("pointerdown", (e) => { if (e.target === canvas) select_(null); });
   for (const spec of lay().canvas || []) canvas.append(box(spec, col, scale, fh));
-  if (!S.hideDrawers) for (const side of ["left", "right"]) if (lay()[side]) frame.append(drawerEdit(side, scale));
-  parts.push(frame);
+  for (const sd of sides) frame.append(drawerOutline(sd, scale, inset[sd]));
+  if (below) parts.push(h("div", {class: "grid justify-center gap-3"}, frame,
+    h("div", {class: "flex justify-between gap-3", style: `width:${fw * scale}px`},
+      lay().left ? drawerEdit("left", BELOW, true) : h("span"), lay().right ? drawerEdit("right", BELOW, true) : null)));
+  else parts.push(h("div", {class: "flex items-start justify-center gap-3"},
+    lay().left ? drawerEdit("left", fh * scale) : null, frame, lay().right ? drawerEdit("right", fh * scale) : null));
   fill(stage, ...parts);
+}
+
+/** Where a drawer sits on the frame: a dashed outline (clicks go through to the canvas below it). */
+function drawerOutline(side, scale, inset) {
+  const dr = lay()[side];
+  const w = inset || Math.min((dr.width || 380) * scale, FRAME[S.device][0] * scale * 0.6);
+  const selected = S.sel?.kind === "drawer" && S.sel.side === side;
+  return h("div", {
+    class: `pointer-events-none absolute border-2 border-dashed ${selected ? "border-cprimary" : "border-cprimary/40"} bg-cprimary/5
+      ${inset ? "inset-y-0" : "top-2 bottom-2"} ${side === "left" ? (inset ? "left-0" : "left-2") : (inset ? "right-0" : "right-2")} rounded`,
+    style: `width:${w}px;z-index:900`},
+  h("span", {class: `absolute left-1 top-1 rounded bg-surface/90 px-1.5 py-0.5 text-[10px] font-semibold ${C.muted} dark:bg-surface-dark-alt/90`,
+    text: `${side === "left" ? "Left" : "Right"} drawer · ${inset ? "beside" : "over"} the canvas`}));
 }
 
 function boxGeometry(el, spec, col, scale, fh) {
@@ -620,12 +662,20 @@ function box(spec, col, scale, fh) {
   const tone = gone ? "border-danger bg-[color-mix(in_srgb,var(--color-danger)_12%,var(--color-surface))] dark:bg-[color-mix(in_srgb,var(--color-danger)_18%,var(--color-surface-dark-alt))]"
     : spec.kind === "filters" ? "border-dashed border-csecondary-700 bg-[color-mix(in_srgb,var(--color-csecondary)_14%,var(--color-surface))] dark:bg-[color-mix(in_srgb,var(--color-csecondary)_16%,var(--color-surface-dark-alt))]"
     : "border-cprimary bg-[color-mix(in_srgb,var(--color-cprimary)_12%,var(--color-surface))] dark:bg-[color-mix(in_srgb,var(--color-cprimary)_16%,var(--color-surface-dark-alt))]";
+  // A full-height box (a map) labels itself at the bottom: panels placed over it sit at the top.
   const el = h("div", {
-    class: `js-box absolute cursor-move touch-none select-none overflow-hidden rounded border px-2 py-1.5 text-xs ${tone} ${C.ink}
+    class: `js-box absolute flex cursor-move touch-none select-none flex-col overflow-hidden rounded border px-2 py-1.5 text-xs ${tone} ${C.ink}
+      ${spec.h === "fill" ? "justify-end" : "justify-start"}
       ${spec.h === "auto" ? "border-dashed" : ""} data-[sel]:ring-2 data-[sel]:ring-cprimary data-[sel]:ring-offset-1
       data-[dragging]:opacity-85 data-[dragging]:shadow-xl data-[dragging]:cursor-grabbing`,
     "data-sel": S.sel?.id === spec.id ? "" : null},
-  h("b", {class: "block truncate", text: itemTitle(spec)}),
+  h("div", {class: "flex min-w-0 items-center gap-1.5"}, h("b", {class: "truncate", text: itemTitle(spec)}), (() => {   // items exactly under this one (same place, drawn before it): otherwise invisible
+    const all = lay().canvas || [];
+    const under = all.filter((o) => o !== spec && o.x === spec.x && o.y === spec.y && o.w === spec.w && o.h === spec.h
+      && ((o.z || 0) < (spec.z || 0) || ((o.z || 0) === (spec.z || 0) && all.indexOf(o) < all.indexOf(spec)))).length;
+    return under ? h("span", {class: "shrink-0 rounded bg-cdeepOrange/20 px-1.5 py-0.5 text-[10px] font-semibold text-cdeepOrange",
+      text: `+${under} under it`, title: "Items in exactly the same place: see Layers"}) : null;
+  })()),
   h("code", {class: `block truncate font-mono text-[11px] ${C.muted}`, text: `${spec.id}${spec.h === "fill" ? " · fills" : spec.h === "auto" ? " · auto height" : ""}`}),
   S.editor ? h("div", {class: "resize-handle"}) : null);
   boxGeometry(el, spec, col, scale, fh);
@@ -673,7 +723,7 @@ function box(spec, col, scale, fh) {
   return el;
 }
 
-function drawerEdit(side, scale) {
+function drawerEdit(side, height, wide = false) {
   const dr = lay()[side];
   const current = S.tab[side] && dr.states.some((s) => s.id === S.tab[side]) ? S.tab[side] : dr.states[0].id;
   S.tab[side] = current;
@@ -693,12 +743,13 @@ function drawerEdit(side, scale) {
       text: (st.items || []).length ? "Drop more widgets here" : "Drop widgets for this state here"}) : null);
   const selected = S.sel?.kind === "drawer" && S.sel.side === side;
   return h("div", {
-    class: `absolute bottom-2 top-2 z-[1000] flex min-w-[150px] flex-col rounded-md border ${C.line} bg-surface/95 text-xs shadow-lg backdrop-blur
-      dark:bg-surface-dark-alt/95 ${side === "left" ? "left-2" : "right-2"} ${selected ? "ring-2 ring-cprimary" : ""}`,
-    style: `width:${Math.max(150, (dr.width || 380) * scale)}px`},
-  h("button", {type: "button", class: `border-b ${C.line} px-2.5 py-1.5 text-left font-semibold ${C.ink} hover:bg-surface-alt dark:hover:bg-surface-dark`,
-    title: "Drawer settings", text: `${side === "left" ? "Left" : "Right"} drawer · ${dr.mode === "push" ? "beside" : "over"} the canvas`,
-    onclick: () => select_({kind: "drawer", side})}),
+    class: `flex shrink-0 flex-col overflow-hidden rounded-md border ${C.line} bg-surface text-xs shadow-sm dark:bg-surface-dark-alt
+      ${selected ? "ring-2 ring-cprimary" : ""}`,
+    style: `width:${wide ? "calc(50% - 6px)" : `${PANEL}px`};height:${height}px`},
+  h("button", {type: "button", class: `grid border-b ${C.line} px-2.5 py-1.5 text-left hover:bg-surface-alt dark:hover:bg-surface-dark`,
+    title: "Drawer settings", onclick: () => select_({kind: "drawer", side})},
+  h("span", {class: `font-semibold ${C.ink}`, text: `${side === "left" ? "Left" : "Right"} drawer`}),
+  h("span", {class: `text-[11px] ${C.muted}`, text: `${dr.width || 380}px · ${dr.mode === "push" ? "beside" : "over"} the canvas${dr.open === false ? " · closed at first" : ""}`})),
   h("div", {class: `flex flex-wrap gap-1 border-b ${C.line} px-2 py-1.5`}, ...dr.states.map((s) => h("button", {type: "button",
     class: `rounded-full border ${C.line} px-2 py-0.5 text-[11px] ${C.ink} hover:border-cprimary aria-pressed:border-cprimary aria-pressed:bg-cprimary aria-pressed:text-on-cprimary`,
     "aria-pressed": String(s.id === current), title: s.when ? "Shown when something is selected" : "Shown when nothing is selected",
@@ -740,13 +791,37 @@ function renderInspector() {
   if (old && S.mode === "edit" && !derived()) old.replaceWith(layers());
 }
 
+/** Where a problem is, in words, and the item it's about (to select it): "layouts.desktop.right/location.card.params.x"
+ *  is the item "card" in the right drawer's state "location" on desktop. */
+function problemPlace(where) {
+  const [root, dev, spot, id] = (where || "").split(".");
+  if (root !== "layouts" || !spot) return {label: where || "the dashboard"};
+  const place = spot === "canvas" ? "on the canvas" : spot.includes("/") ? `in the ${spot.split("/")[0]} drawer's state "${spot.split("/")[1]}"`
+    : `the ${spot} drawer`;
+  return {id: id && !id.startsWith("params") ? id : null, dev,
+    label: `${id && spot !== "left" && spot !== "right" ? `${id} ` : ""}${place}${dev && dev !== "desktop" ? ` (${dev})` : ""}`};
+}
+
 function renderProblems() {
   const box = document.getElementById("b-problems");
   if (!box) return;
-  fill(box, ...(S.problems.length ? [h("div", {class: `${C.section} mt-0`, text: "Problems"}),
-    ...S.problems.map((p) => h("div", {class: `rounded-radius border-l-[3px] px-2.5 py-1.5 text-xs ${C.ink}
-      ${p.level === "warning" ? "border-cdeepOrange bg-cdeepOrange/10" : "border-danger bg-danger/10"}`},
-    h("code", {class: `mb-0.5 block font-mono text-[11px] ${C.muted}`, text: p.where || "the dashboard"}), p.message))] : []));
+  const card = (p) => {
+    const at = problemPlace(p.where);
+    const go = at.id && at.dev === S.device && findItem(at.id) ? () => select_({kind: "item", id: at.id}) : null;
+    return h(go ? "button" : "div", {type: go ? "button" : null, onclick: go,
+      class: `w-full rounded-radius border-l-[3px] px-2.5 py-1.5 text-left text-xs ${C.ink}
+        ${p.level === "warning" ? "border-cdeepOrange bg-cdeepOrange/10" : "border-danger bg-danger/10"} ${go ? "cursor-pointer hover:brightness-110" : ""}`},
+    h("span", {class: `mb-0.5 block text-[11px] font-semibold ${C.muted}`, text: at.label}), p.message);
+  };
+  if (!S.problems.length) { fill(box); return; }
+  const mine = S.sel?.kind === "item" ? S.problems.filter((p) => problemPlace(p.where).id === S.sel.id) : [];
+  const rest = S.problems.filter((p) => !mine.includes(p));
+  const errors = S.problems.filter((p) => p.level === "error").length, warnings = S.problems.length - errors;
+  const count = [errors ? `${errors} error${errors > 1 ? "s" : ""}` : "", warnings ? `${warnings} warning${warnings > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
+  fill(box,
+    mine.length ? section("p-mine", "This item's problems", ...mine.map(card)) : null,
+    rest.length ? section(S.sel?.kind === "item" ? "p-rest-item" : "p-rest", mine.length ? `Elsewhere · ${rest.length}` : `Problems · ${count}`,
+      ...rest.map(card)) : null);
 }
 
 const title2 = (text, sub) => [h("h2", {class: C.h2, text}), sub ? h("p", {class: `-mt-2 ${C.note}`}, ...asList(sub)) : null];
@@ -754,7 +829,7 @@ const two = (...kids) => h("div", {class: "grid grid-cols-2 gap-2"}, ...kids);
 
 function dashboardSettings() {
   const L = S.layout;
-  const out = [...title2("Dashboard", "Select an item or a drawer to change it."),
+  const basics = [
     field("Title", input({value: L.title || "", onchange: (e) => change(() => { L.title = e.target.value; })})),
     field("Description (what the host's tabs or menu may show)", h("textarea", {class: `${C.input} min-h-20 resize-y`, rows: 4,
       value: L.description || "", onchange: (e) => change(() => { L.description = e.target.value; })})),
@@ -762,12 +837,11 @@ function dashboardSettings() {
       option("tenant", "Tenants (customers' pages)", L.audience === "tenant"), option("internal", "Internal (the team's tools)", L.audience === "internal"))),
     h("p", {class: `-mt-1 ${C.note}`, text: L.audience === "tenant"
       ? "Tenant-safe widgets only; the tenants its rules match see it, through tenant embeds that list it."
-      : "Any widget; only internal embeds that list it show it, never a tenant."}),
-    heading("Filters"),
-    h("p", {class: `-mt-1 ${C.note}`, text: "Chips in a Filters panel: a widget parameter bound to a filter takes the chosen value. The choices are the parameter's, kept to each tenant's grants in the dimension."})];
+      : "Any widget; only internal embeds that list it show it, never a tenant."})];
+  const filters = [h("p", {class: C.note, text: "Chips in a Filters panel: a widget parameter bound to a filter takes the chosen value. The choices are the parameter's, kept to each tenant's grants in the dimension."})];
   const dims = Object.keys(S.dims);
   for (const [i, f] of (L.filters || []).entries()) {
-    out.push(h("div", {class: `${C.card} grid gap-2 pr-9`},
+    filters.push(h("div", {class: `${C.card} grid gap-2 pr-9`},
       two(field("Label", input({value: f.label || "", onchange: (e) => change(() => { f.label = e.target.value; })})),
         field("Id", input({value: f.id, onchange: (e) => change(() => { f.id = e.target.value.trim(); })}))),
       field("Choices from the grant dimension", select({onchange: (e) => change(() => { f.dimension = e.target.value; })},
@@ -775,16 +849,19 @@ function dashboardSettings() {
       S.editor ? h("button", {type: "button", class: `${C.icon} absolute right-2 top-2`, title: "Remove this filter", "aria-label": "Remove this filter", text: "✕",
         onclick: () => change(() => { L.filters.splice(i, 1); })}) : null));
   }
-  if (S.editor) out.push(h("div", {}, h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "+ Filter", onclick: () => change(() => {
+  if (S.editor) filters.push(h("div", {}, h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "+ Filter", onclick: () => change(() => {
     const d = dims[0] || "region";
     (L.filters ||= []).push({id: d.replace(/_.*/, "").slice(0, 20) || "filter", label: d.replace(/_/g, " "), dimension: d});
   })})));
-  out.push(...whoSeesIt());
-  return out;
+  const rules = S.layout.audience === "tenant" ? (S.dash.assignments || []).length : 0;
+  return [...title2("Dashboard", "Select an item on the canvas, in a drawer or in Layers to change it."),
+    section("d-basics", "Basics", ...basics),
+    section("d-filters", `Filters · ${(L.filters || []).length}`, ...filters),
+    section("d-who", S.layout.audience === "tenant" ? `Who sees it · ${rules} rule${rules === 1 ? "" : "s"}` : "Who sees it", ...whoSeesIt())];
 }
 
 function whoSeesIt() {
-  const out = [heading("Who sees it")];
+  const out = [];
   const listing = S.embeds.filter((e) => (e.dashboards || []).some((n) => n === "*" || n === S.name));
   if (S.layout.audience !== "tenant") {
     out.push(h("p", {class: C.note, text: "Internal: shown only through internal (unscoped) embeds that list it, never to a tenant."}));
@@ -815,8 +892,8 @@ function ruleForm() {
   const provider = select({}, option("", "any provider"), ...S.providers.map((p) => option(p, p)));
   const grants = h("div", {class: "grid gap-2"});
   const addGrant = () => {
-    const dim = select({class: `${C.input} w-auto flex-1`}, ...Object.keys(S.dims).map((d) => option(d, d)));
-    const val = select({class: `${C.input} w-auto flex-1`});
+    const dim = select({class: `${C.field} flex-1`}, ...Object.keys(S.dims).map((d) => option(d, d)));
+    const val = select({class: `${C.field} flex-1`});
     const refill = () => fill(val, ...(S.dims[dim.value] || []).map((v) => option(v, v)));
     dim.onchange = refill;
     refill();
@@ -878,10 +955,11 @@ function itemSettings() {
       for (const side of ["left", "right"]) for (const st of lay()[side]?.states || [])
         if (st.when) st.when.from = Array.isArray(st.when.from) ? st.when.from.map((f) => (f === old ? id : f)) : st.when.from === old ? id : st.when.from;
     })}))];
+  const place = [], look = [], params = [];
   if (where === "canvas") {
     const num = (k, min, max) => input({type: "number", min, max, value: spec[k], onchange: (e) => change(() => { spec[k] = Math.max(min, Math.min(max, +e.target.value || 0)); })});
     const hKind = typeof spec.h === "number" ? "rows" : spec.h;
-    out.push(heading("Place"), h("div", {class: "grid grid-cols-4 gap-2"},
+    place.push(h("div", {class: "grid grid-cols-4 gap-2"},
       field("x (col)", num("x", 0, GRID - 1)), field("y (row)", num("y", 0, 9999)), field("w (cols)", num("w", 1, GRID)),
       field("height", select({onchange: (e) => change(() => { spec.h = e.target.value === "rows" ? 40 : e.target.value; })},
         ...[["rows", "rows"], ["fill", "fill"], ["auto", "auto"]].map(([v, t]) => option(v, t, v === hKind))))),
@@ -893,13 +971,17 @@ function itemSettings() {
     const A = (spec.attrs ||= {});
     const flag = (k, label) => h("label", {class: C.check}, h("input", {type: "checkbox", class: "accent-cprimary", checked: !!A[k],
       onchange: (e) => change(() => { if (e.target.checked) A[k] = true; else delete A[k]; })}), label);
-    out.push(heading("Look"), h("div", {class: "flex flex-wrap gap-4"}, flag("fill", "fill its space (maps)"), flag("frameless", "no frame")),
+    look.push(h("div", {class: "flex flex-wrap gap-4"}, flag("fill", "fill its space (maps)"), flag("frameless", "no frame")),
       two(field("Header", select({onchange: (e) => change(() => { if (e.target.value) A.header = e.target.value; else delete A.header; })},
           option("", "the widget's title"), option("none", "none", A.header === "none"))),
         field("Map buttons", select({onchange: (e) => change(() => { if (e.target.value) A["map-controls"] = e.target.value; else delete A["map-controls"]; })},
           ...["", "top-left", "top-right", "bottom-left", "bottom-right"].map((v) => option(v, v || "default (top right)", (A["map-controls"] || "") === v))))));
-    out.push(heading("Parameters"), ...paramEditors(spec, m));
+    params.push(...paramEditors(spec, m));
   }
+  const needed = (m?.params || []).filter((q) => q.required && !(spec.params || {})[q.name] && !(spec.params || {})["*"]).length;
+  if (place.length) out.push(section("i-place", "Place", ...place));
+  if (look.length) out.push(section("i-look", "Look", ...look));
+  if (params.length) out.push(section("i-params", `Parameters${needed ? ` · ${needed} needed` : ""}`, ...params));
   if (S.editor) out.push(h("div", {class: "mt-2 flex flex-wrap gap-2"},
     h("button", {type: "button", class: `${C.btn} ${C.small}`, title: "Ctrl+D", text: "Duplicate", onclick: () => duplicate(spec.id)}),
     h("button", {type: "button", class: `${C.danger} ${C.small}`, title: "Delete", text: "Remove", onclick: () => removeItem(spec.id)})),
@@ -997,14 +1079,14 @@ function drawerSettings() {
   if (!dr) { S.sel = null; return dashboardSettings(); }
   const out = [...title2(`${side === "left" ? "Left" : "Right"} drawer`,
       "A panel at the side; what it shows (its state) follows what is selected. On a phone it becomes a bottom sheet."),
-    h("div", {class: "grid grid-cols-3 gap-2"},
+    section("r-size", "Size and place", h("div", {class: "grid grid-cols-3 gap-2"},
       field("Width (px)", input({type: "number", min: 160, max: 800, value: dr.width || 380,
         onchange: (e) => change(() => { dr.width = Math.max(160, Math.min(800, +e.target.value || 380)); })})),
       field("Sits", select({onchange: (e) => change(() => { dr.mode = e.target.value; })},
         option("overlay", "over the canvas", dr.mode !== "push"), option("push", "beside it", dr.mode === "push"))),
       field("At first", select({onchange: (e) => change(() => { dr.open = e.target.value === "open"; })},
-        option("open", "open", dr.open !== false), option("closed", "closed", dr.open === false)))),
-    heading("States")];
+        option("open", "open", dr.open !== false), option("closed", "closed", dr.open === false)))))];
+  const states = [];
   const sources = emitters(null);
   for (const [i, st] of dr.states.entries()) {
     const isDefault = !st.when;
@@ -1016,7 +1098,7 @@ function drawerSettings() {
       if (on) set.add(x.value); else set.delete(x.value);
       st.when[key] = set.size === 1 ? [...set][0] : [...set];
     });
-    out.push(h("div", {class: `${C.card} grid gap-2`},
+    states.push(h("div", {class: `${C.card} grid gap-2`},
       two(field("Id", input({value: st.id, onchange: (e) => change(() => { const v = e.target.value.trim(); if (S.tab[side] === st.id) S.tab[side] = v; st.id = v; })})),
         field("Title (at the top)", input({value: st.title || "", onchange: (e) => change(() => { st.title = e.target.value; })}))),
       isDefault ? h("p", {class: C.note, text: "The default state: shown when nothing (else) is selected, and by the back button."})
@@ -1028,7 +1110,7 @@ function drawerSettings() {
       S.editor && !isDefault ? h("div", {}, h("button", {type: "button", class: `${C.danger} ${C.small}`, text: "Remove state",
         onclick: () => change(() => { dr.states.splice(i, 1); })})) : null));
   }
-  if (S.editor) out.push(h("div", {class: "flex flex-wrap gap-2"},
+  if (S.editor) states.push(h("div", {class: "flex flex-wrap gap-2"},
     h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "+ State", disabled: !sources.length ? true : null,
       title: sources.length ? null : "Nothing on this layout emits a selection yet", onclick: () => change(() => {
         const s = sources[0];
@@ -1039,6 +1121,7 @@ function drawerSettings() {
         S.tab[side] = id;
       })}),
     h("button", {type: "button", class: `${C.danger} ${C.small}`, text: "Remove drawer", onclick: () => change(() => { delete lay()[side]; S.sel = null; })})));
+  out.push(section("r-states", `States · ${dr.states.length}`, ...states));
   return out;
 }
 
