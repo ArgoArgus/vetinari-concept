@@ -425,7 +425,7 @@ function renderToolbar() {
     h("span", {id: "b-ver", class: "flex shrink-0 gap-1.5"}, ...versionPills()),
     h("span", {class: "flex-1"}),
     seg(DEVICES.map((d) => [d, d[0].toUpperCase() + d.slice(1)]), S.device, (d) => { S.device = d; S.sel = null; S.scrollTop = 0; render(); }),
-    seg([["edit", "Edit"], ["preview", "Preview"]], S.mode, async (m) => { await save(); S.mode = m; render(); }),
+    seg([["edit", "Edit"], ["preview", "Preview"]], S.mode, async (m) => { await save(); S.mode = m; S.viewing = null; render(); }),
     S.mode === "preview" && S.layout.audience === "tenant" ? tenantSel : null,
     h("span", {id: "b-save"}),
     h("button", {type: "button", class: C.ghost, text: "History", onclick: () => select_({kind: "history"})}),
@@ -1092,9 +1092,19 @@ async function renderPreview(stage, fw, fh, {note: withNote = true} = {}) {
   const note = h("p", {class: `mb-2 ${C.note}`, text: S.tenant
     ? `As ${S.tenants.find((t) => t.tenant === S.tenant)?.name || S.tenant} would see it if it were assigned to them (their own data only).`
     : "As staff see it: no tenant, every row."});
-  fill(stage, withNote ? note : null, wrap);
+  const v = S.viewing;     // an earlier version from History, looked at without publishing or editing it
+  const banner = v ? h("div", {class: "mb-2 flex flex-wrap items-center gap-2 rounded-radius border border-cdeepOrange/60 bg-cdeepOrange/10 px-3 py-2"},
+    h("span", {class: `text-xs ${C.ink}`}, h("b", {text: `Looking at v${v.version}`}),
+      ` · ${v.status}${v.by ? ` by ${v.by}` : ""}${v.at ? `, ${when(v.at)}` : ""} · read-only: nothing is published or changed`),
+    h("span", {class: "ml-auto flex flex-wrap gap-2"},
+      h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "Back to the draft", onclick: () => { S.viewing = null; render(); }}),
+      S.editor && v.status === "published" && v.version !== S.published?.version
+        ? h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "Publish this again", onclick: () => republish(v)}) : null,
+      S.editor ? h("button", {type: "button", class: `${C.btn} ${C.small}`, text: v.status === "published" ? "Edit from this one" : "Bring back as the draft",
+        onclick: () => bringBack(v)}) : null)) : null;
+  fill(stage, banner, withNote ? note : null, wrap);
   try {
-    const dash = await call("POST", "/dashboards/preview", S.layout, {_tenant: S.tenant || null});
+    const dash = await call("POST", "/dashboards/preview", v ? v.layout : S.layout, {_tenant: S.tenant || null});
     await customElements.whenDefined("pg-dashboard");
     el.setDashboard(dash);
   } catch (e) { fill(wrap, h("p", {class: `p-4 ${C.err}`, text: e.message})); }
@@ -1550,33 +1560,15 @@ function historyPanel() {
         h("span", {class: pill(v.status === "published" ? "ok" : v.status === "draft" ? "warn" : ""), text: v.status}),
         v.version === S.version ? h("span", {class: pill(), text: "open now"}) : null),
       h("div", {class: C.note, text: `${v.by} · ${(v.at || "").slice(0, 16)}${v.note ? ` · ${v.note}` : ""}`}),
-      S.editor ? h("div", {class: "flex flex-wrap gap-2"},
-        v.status === "published" && v.version !== S.published?.version
-          ? h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "Publish this again", onclick: () => {
-            const open = S.status === "draft" && changes().length;
-            confirmBox(`Publish v${v.version} again?`, [
-              h("p", {text: `Embeds show v${v.version}'s layout again, as a new version.`}),
-              open ? h("p", {text: `Your open draft (v${S.version}, ${changes().length} unpublished change${changes().length === 1 ? "" : "s"}) is set aside; History can bring it back.`}) : null],
-            [["Cancel", null], ["Publish it again", async () => {
-              await call("POST", `/dashboards/${encodeURIComponent(S.name)}/rollback`, {version: v.version});
-              location.reload();
-            }, "primary"]]);
-          }}) : null,
+      h("div", {class: "flex flex-wrap gap-2"},
         v.version !== S.version
+          ? h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "Preview",
+            title: "Look at this version as it was, without publishing or editing it", onclick: () => viewVersion(v)}) : null,
+        S.editor && v.status === "published" && v.version !== S.published?.version
+          ? h("button", {type: "button", class: `${C.btn} ${C.small}`, text: "Publish this again", onclick: () => republish(v)}) : null,
+        S.editor && v.version !== S.version
           ? h("button", {type: "button", class: `${C.btn} ${C.small}`, text: v.status === "published" ? "Edit from this one" : "Bring back as the draft",
-            title: "Make this version the draft again (published stays as it is until you publish)", onclick: () => {
-              const open = S.status === "draft" && changes().length;
-              const go = async () => {
-                await save();
-                await call("POST", `/dashboards/${encodeURIComponent(S.name)}/restore`, {version: v.version, base: S.version});
-                location.reload();
-              };
-              if (!open) return go();
-              confirmBox(`Make v${v.version} the draft?`, [
-                h("p", {text: `Your open draft (v${S.version}) changes ${changes().length} thing${changes().length === 1 ? "" : "s"}:`}), changeList(),
-                h("p", {class: C.note, text: "It is set aside, not deleted: History can bring it back."})],
-              [["Cancel", null], [`Use v${v.version}`, go, "primary"]]);
-            }}) : null) : null)));
+            title: "Make this version the draft again (published stays as it is until you publish)", onclick: () => bringBack(v)}) : null))));
   }).catch((e) => fill(list, h("li", {class: `py-2 ${C.err}`, text: e.message})));
   let armed = false;
   return [...title2("History", "Every version is kept, discarded drafts too. Publishing an earlier one again makes it the newest; any version can come back as the draft."),
@@ -1586,6 +1578,45 @@ function historyPanel() {
       await call("POST", `/dashboards/${encodeURIComponent(S.name)}/archive`);
       location.href = "/dashboards";
     }})) : null];
+}
+
+/** An earlier version in the preview, read-only (the banner over it says which, and what can be done with it). */
+async function viewVersion(v) {
+  try {
+    const got = await call("GET", `/dashboards/${encodeURIComponent(S.name)}`, undefined, {version: v.version});
+    await save();
+    S.viewing = {version: v.version, status: v.status, by: v.by, at: v.at, layout: got.layout};
+    S.mode = "preview";
+    S.sel = null;
+    render();
+  } catch (e) { confirmBox(`Couldn't open v${v.version}`, h("p", {text: e.message}), [["Close", null]]); }
+}
+
+/** Publish an earlier version again (a new version); an open draft is set aside, and the dialog says so. */
+function republish(v) {
+  const open = S.status === "draft" && changes().length;
+  confirmBox(`Publish v${v.version} again?`, [
+    h("p", {text: `Embeds show v${v.version}'s layout again, as a new version.`}),
+    open ? h("p", {text: `Your open draft (v${S.version}, ${changes().length} unpublished change${changes().length === 1 ? "" : "s"}) is set aside; History can bring it back.`}) : null],
+  [["Cancel", null], ["Publish it again", async () => {
+    await call("POST", `/dashboards/${encodeURIComponent(S.name)}/rollback`, {version: v.version});
+    location.reload();
+  }, "primary"]]);
+}
+
+/** Make an earlier version the draft again; an open draft is set aside first (asked). */
+function bringBack(v) {
+  const open = S.status === "draft" && changes().length;
+  const go = async () => {
+    await save();
+    await call("POST", `/dashboards/${encodeURIComponent(S.name)}/restore`, {version: v.version, base: S.version});
+    location.reload();
+  };
+  if (!open) return go();
+  confirmBox(`Make v${v.version} the draft?`, [
+    h("p", {text: `Your open draft (v${S.version}) changes ${changes().length} thing${changes().length === 1 ? "" : "s"}:`}), changeList(),
+    h("p", {class: C.note, text: "It is set aside, not deleted: History can bring it back."})],
+  [["Cancel", null], [`Use v${v.version}`, go, "primary"]]);
 }
 
 if (body.dataset.page === "dashboards") listPage();
