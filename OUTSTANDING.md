@@ -42,13 +42,17 @@ and the wildcard Ingress.
     tabs (Market Explorer, Movement), filters on the left from the tenant's grants, the selection's
     widgets in a sidebar on the right, "Viewing as" standing in for M360's sign-in.
   - [ ] The demo page, next: highlight the selected ward or location on the map; the movement
-        heatmap is washed out in dark mode; more dashboards (tabs) as they come.
+        heatmap is washed out in dark mode.
   - [ ] Step 6, on hold until the demo is complete (not now): `task demo:remove` and
         testing the teardown, a `demo` layer in `task check` (take in the live checks used so
         far: tenant scoping, Martin and ward tile scoping, the dark-mode popup), DEMO.md and README.
 
   The old demo material isn't at the tag `demo-set-source` in this clone
   (it was local only); `9362c60^` has most of it.
+- [ ] Dashboards, planned in `docs/dashboards-plan.md`: built by staff in the gallery (drag and
+      drop, a freeform canvas per device type, left/right drawers), stored with versions, assigned
+      to named tenants or whole providers, embedded with `<pg-dashboard>`. In order: storage and the
+      API, `<pg-dashboard>` (the demo page rebuilt on it), assignment, the builder.
 - [ ] Examples to build on real data: a dlt load, GeoParquet in `curated` with
       an app map on it, `llm_embed` with pgvector in a pipeline, a per-source
       run limit in Dagster, and an end-to-end check of a MySQL source
