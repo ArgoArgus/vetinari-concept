@@ -243,6 +243,8 @@ A second pass (in Chrome, after the move to Tailwind) on the layout:
   clicked; with an item selected its own come first, the rest folded.
 - A full-height box labels itself at the bottom (panels sit over its top); a box says how many items are
   exactly under it.
+- The palette and the inspector fold to a rail (their buttons, or `[` and `]`), remembered in the browser: the
+  canvas and the drawer panels take the width (at 1568×705, about 80% of real size against half).
 
 ## Styling: Tailwind v4 with the frontend's theme (proposed)
 

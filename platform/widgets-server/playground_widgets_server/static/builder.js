@@ -149,6 +149,37 @@ const S = {
   undo: [], redo: [], geo: null, matched: [], left: "add", closed: new Set(["p-rest-item"]),
 };
 const PANEL = 232;   // a drawer's editing panel beside the frame
+
+// The palette (left) and the inspector (right) fold to a rail, so the canvas can take the width. Remembered in
+// this browser only (a viewer's convenience; nothing breaks without it).
+const FOLD_KEY = "vetinari-builder-folded";
+const folded = (() => {
+  try { return {left: false, right: false, ...JSON.parse(localStorage.getItem(FOLD_KEY) || "{}")}; }
+  catch (e) { return {left: false, right: false}; }
+})();
+function fold(side, on = !folded[side]) {
+  folded[side] = on;
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify(folded)); } catch (e) { /* private mode: not remembered */ }
+  render();
+}
+// Literal class names (Tailwind finds them in this file): the columns for each combination.
+const COLUMNS = {
+  "open/open": "grid-cols-[260px_minmax(0,1fr)_360px]", "folded/open": "grid-cols-[44px_minmax(0,1fr)_360px]",
+  "open/folded": "grid-cols-[260px_minmax(0,1fr)_44px]", "folded/folded": "grid-cols-[44px_minmax(0,1fr)_44px]",
+};
+
+/** A folded column: a rail with a button to open it again (and what it holds, written down the rail). */
+function rail(side, label, extra = null) {
+  return h("button", {type: "button", onclick: () => fold(side, false),
+    class: `flex h-full w-full flex-col items-center gap-3 rounded-radius py-2 ${C.muted} hover:bg-surface-alt hover:text-on-surface-strong
+      dark:hover:bg-surface-dark dark:hover:text-on-surface-dark-strong`,
+    title: `Open ${label} (${side === "left" ? "[" : "]"})`, "aria-label": `Open ${label}`},
+  h("span", {class: "text-base leading-none", text: side === "left" ? "»" : "«"}),
+  h("span", {class: "text-[11px] font-semibold uppercase tracking-wider [writing-mode:vertical-rl]", text: label}), extra);
+}
+const foldButton = (side, label) => h("button", {type: "button", class: `${C.icon} border ${C.line} shrink-0 hover:text-on-surface-strong dark:hover:text-on-surface-dark-strong`,
+  title: `Fold ${label} (${side === "left" ? "[" : "]"})`, "aria-label": `Fold ${label}`, text: side === "left" ? "«" : "»",
+  onclick: () => fold(side, true)});
 const UNDO_LIMIT = 100;
 const lay = (dev = S.device) => S.layout.layouts[dev];
 const derived = (dev = S.device) => !lay(dev) || !!lay(dev).derived_from;
@@ -243,6 +274,7 @@ function keys(e) {
   const mod = e.ctrlKey || e.metaKey;
   if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); undoRedo(!e.shiftKey); return; }
   if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); undoRedo(false); return; }
+  if (!mod && (e.key === "[" || e.key === "]")) { e.preventDefault(); fold(e.key === "[" ? "left" : "right"); return; }
   if (e.key === "Escape") {
     document.querySelectorAll(".js-pop").forEach((x) => { x.hidden = true; });
     if (S.sel) select_(null);
@@ -318,8 +350,12 @@ function render() {
   // Preview gives the dashboard the whole width (the palette and the inspector are for editing).
   const preview = S.mode === "preview";
   const work = document.getElementById("b-work");
-  work.classList.toggle("grid-cols-[260px_minmax(0,1fr)_360px]", !preview);
-  work.classList.toggle("grid-cols-1", preview);
+  work.className = `grid min-h-0 flex-1 ${preview ? "grid-cols-1" : COLUMNS[`${folded.left ? "folded" : "open"}/${folded.right ? "folded" : "open"}`]}`;
+  for (const [id, side] of [["b-palette", "left"], ["b-inspector", "right"]]) {
+    const col = document.getElementById(id);
+    col.classList.toggle("p-3", !folded[side] || preview);
+    col.classList.toggle("p-1", folded[side] && !preview);
+  }
   document.getElementById("b-palette").hidden = preview;
   document.getElementById("b-inspector").hidden = preview;
   if (S.tenant === null) S.tenant = S.layout.audience === "tenant" ? (S.matched[0] || "") : "";
@@ -418,15 +454,17 @@ function section(key, title, ...kids) {
 
 function renderPalette() {
   const box = document.getElementById("b-palette");
+  if (folded.left && S.mode === "edit") { fill(box, rail("left", "Add and layers")); return; }
   if (S.mode !== "edit" || derived()) {
     fill(box, h("p", {class: C.note, text: S.mode !== "edit" ? "Previewing: switch to Edit to change it."
       : "This device follows the desktop layout: lay it out by hand to change it."}));
     return;
   }
   const count = itemsOf(lay()).length;
-  const tabs = h("div", {class: `${C.seg} mb-3 flex w-full`},
+  const tabs = h("div", {class: "mb-3 flex items-center gap-2"}, h("div", {class: `${C.seg} flex flex-1`},
     ...[["add", "Add"], ["layers", `Layers · ${count}`]].map(([v, text]) => h("button", {type: "button",
-      class: `${C.segBtn} flex-1`, "aria-pressed": String(S.left === v), text, onclick: () => { S.left = v; renderPalette(); }})));
+      class: `${C.segBtn} flex-1`, "aria-pressed": String(S.left === v), text, onclick: () => { S.left = v; renderPalette(); }}))),
+  foldButton("left", "the palette"));
   if (S.left === "layers") { fill(box, tabs, layers()); return; }
   const q = input({type: "search", placeholder: "Search widgets…", "aria-label": "Search widgets"});
   const list = h("div", {class: "grid grid-cols-[minmax(0,1fr)] gap-1.5"});
@@ -780,9 +818,16 @@ async function renderPreview(stage, fw, fh, {note: withNote = true} = {}) {
 
 function renderInspector() {
   const box = document.getElementById("b-inspector");
+  if (folded.right) {
+    const errors = S.problems.filter((p) => p.level === "error").length;
+    const what = S.sel?.kind === "item" ? itemTitle(findItem(S.sel.id)?.spec || {}) : S.sel?.kind === "drawer" ? `${S.sel.side} drawer` : "Settings";
+    fill(box, rail("right", what, errors ? h("span", {class: pill("bad"), text: String(errors), title: `${errors} error${errors > 1 ? "s" : ""}`}) : null));
+    return;
+  }
   const parts = !S.sel ? dashboardSettings() : S.sel.kind === "item" ? itemSettings() : S.sel.kind === "drawer" ? drawerSettings()
     : S.sel.kind === "history" ? historyPanel() : dashboardSettings();
-  fill(box, S.editor ? null : h("p", {class: `mb-3 rounded-radius bg-surface-alt px-3 py-2 ${C.note} dark:bg-surface-dark`, text: "Read-only: dashboard editors change it."}),
+  fill(box, h("div", {class: "-mb-1 flex justify-end"}, foldButton("right", "the settings")),
+    S.editor ? null : h("p", {class: `mb-3 rounded-radius bg-surface-alt px-3 py-2 ${C.note} dark:bg-surface-dark`, text: "Read-only: dashboard editors change it."}),
     h("div", {class: "grid grid-cols-[minmax(0,1fr)] gap-3"}, ...parts), h("div", {id: "b-problems", class: "mt-6 grid gap-1.5"}));
   renderProblems();
   if (!S.editor) box.querySelectorAll("input, select, textarea").forEach((x) => { x.disabled = true; });
@@ -985,7 +1030,7 @@ function itemSettings() {
   if (S.editor) out.push(h("div", {class: "mt-2 flex flex-wrap gap-2"},
     h("button", {type: "button", class: `${C.btn} ${C.small}`, title: "Ctrl+D", text: "Duplicate", onclick: () => duplicate(spec.id)}),
     h("button", {type: "button", class: `${C.danger} ${C.small}`, title: "Delete", text: "Remove", onclick: () => removeItem(spec.id)})),
-  h("p", {class: C.note}, ...["Delete", "removes ·", "Ctrl+D", "duplicates ·", "arrows", "move (Shift: 4) ·", "Ctrl+Z", "undoes ·", "Esc", "deselects"]
+  h("p", {class: C.note}, ...["Delete", "removes ·", "Ctrl+D", "duplicates ·", "arrows", "move (Shift: 4) ·", "Ctrl+Z", "undoes ·", "Esc", "deselects ·", "[ ]", "fold the side columns"]
     .map((t, i) => (i % 2 ? ` ${t} ` : h("kbd", {class: `rounded border ${C.line} px-1 font-mono text-[10px]`, text: t})))));
   return out;
 }
