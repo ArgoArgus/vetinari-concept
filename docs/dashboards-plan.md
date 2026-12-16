@@ -62,7 +62,8 @@ A dashboard has a name, a title, and a layout per **device type** (desktop, tabl
   text and dividers.
 - **A top bar** (`top: {items}`), fixed above the canvas and the drawers, holds filters items in a row (two
   columns on a phone). Filters can equally sit on the canvas (a box) or in a drawer state (a column).
-- **Drawers** (left, right): a width, `overlay` or `push`, open or closed at first, and **states**: which
+- **Drawers** (left, right): a width, `overlay` or `push` (both a full-height panel at the edge; over the
+  canvas it covers what's under it, beside it the canvas narrows), open or closed at first, and **states**: which
   widgets show, chosen by what's selected (`when`). The first state with `when: null` is the default; a back
   button returns to it. On a phone a drawer becomes a bottom sheet unless the phone layout says otherwise.
 - **Parameters** of a placed widget are fixed (`{"value": "7"}`), from a filter (`{"filter": "region"}`), or

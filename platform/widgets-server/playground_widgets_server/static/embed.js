@@ -941,8 +941,13 @@ const DASH_CSS = `
   max-width: calc(100% - 32px); display: flex; flex-direction: column; overflow: hidden; }
 .drawer.right { right: 16px; } .drawer.left { left: 16px; }
 .drawer[hidden] { display: none; }
-.drawer.push { top: 0; bottom: 0; max-height: none; max-width: 60%; border-radius: 0; box-shadow: none; }
-.drawer.push.right { right: 0; border-width: 0 0 0 1px; } .drawer.push.left { left: 0; border-width: 0 1px 0 0; }
+/* Beside the canvas (push) and over it (overlay) look the same: a full-height panel at the edge. Over it, a soft
+   shadow on the inner edge says the canvas carries on underneath. */
+.drawer.push, .drawer.overlay { top: 0; bottom: 0; max-height: none; max-width: 60%; border-radius: 0; box-shadow: none; }
+.drawer.push.right, .drawer.overlay.right { right: 0; border-width: 0 0 0 1px; }
+.drawer.push.left, .drawer.overlay.left { left: 0; border-width: 0 1px 0 0; }
+.drawer.overlay.right { box-shadow: -8px 0 24px -12px rgba(0, 0, 0, .35); }
+.drawer.overlay.left { box-shadow: 8px 0 24px -12px rgba(0, 0, 0, .35); }
 .drawer.sheet { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-width: none; max-height: 60%; }
 .drawer .bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0 16px; min-height: 36px; }
 .drawer .bar .title { font-size: 16px; font-weight: 700; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

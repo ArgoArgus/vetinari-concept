@@ -732,7 +732,7 @@ function drawerOutline(side, scale, inset, top = 0) {
   const selected = S.sel?.kind === "drawer" && S.sel.side === side;
   return h("div", {
     class: `pointer-events-none absolute border-2 border-dashed ${selected ? "border-cprimary" : "border-cprimary/40"} bg-cprimary/5
-      ${inset ? "inset-y-0" : "top-2 bottom-2"} ${side === "left" ? (inset ? "left-0" : "left-2") : (inset ? "right-0" : "right-2")} rounded`,
+      inset-y-0 ${side === "left" ? "left-0" : "right-0"}`,
     style: `width:${w}px;z-index:900;${top ? `margin-top:${top}px` : ""}`},
   h("span", {class: `absolute left-1 top-1 rounded bg-surface/90 px-1.5 py-0.5 text-[10px] font-semibold ${C.muted} dark:bg-surface-dark-alt/90`,
     text: `${side === "left" ? "Left" : "Right"} drawer · ${inset ? "beside" : "over"} the canvas`}));
