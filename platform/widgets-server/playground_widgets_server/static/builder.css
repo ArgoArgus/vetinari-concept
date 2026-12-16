@@ -30,7 +30,7 @@
 .b-pill.warn { background: color-mix(in srgb, var(--vt-warning) 16%, transparent); color: var(--vt-warning); }
 .b-pill.bad { background: color-mix(in srgb, var(--vt-danger) 16%, transparent); color: var(--vt-danger); }
 
-.b-work { flex: 1; display: grid; grid-template-columns: 240px minmax(0, 1fr) 340px; min-height: 0; }
+.b-work { flex: 1; display: grid; grid-template-columns: 250px minmax(0, 1fr) 360px; min-height: 0; }
 .b-palette, .b-inspector { overflow: auto; background: var(--vt-surface); padding: 12px; }
 .b-palette { border-right: 1px solid var(--vt-line); }
 .b-inspector { border-left: 1px solid var(--vt-line); }
@@ -39,10 +39,12 @@
 .b-palette input[type=search] { width: 100%; margin-bottom: 10px; }
 .b-cat { font-size: 11px; font-weight: 600; color: var(--vt-muted); text-transform: uppercase; letter-spacing: .05em;
   margin: 12px 0 6px; }
-.b-pal { display: block; width: 100%; text-align: left; padding: 7px 9px; margin-bottom: 5px; border: 1px solid var(--vt-line);
-  border-radius: var(--vt-radius); background: var(--vt-surface-2); cursor: grab; font-size: 13px; }
-.b-pal:hover { border-color: var(--vt-primary); }
-.b-pal small { display: block; color: var(--vt-muted); font-size: 11px; }
+.vt .b-pal { display: block; width: 100%; text-align: left; padding: 7px 10px; margin-bottom: 5px; border: 1px solid var(--vt-line);
+  border-radius: var(--vt-radius); background: var(--vt-surface-2); cursor: grab; font-size: 13px; line-height: 1.3; }
+.vt .b-pal:hover { border-color: var(--vt-primary); }
+.b-pal .t { display: block; font-weight: 600; color: var(--vt-ink); }
+.b-pal small { display: block; color: var(--vt-muted); font-size: 11px; margin-top: 2px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
 .b-pal[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
 
 .b-stagebar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; }
@@ -60,7 +62,8 @@
 .b-box.filters { border-style: dashed; background: color-mix(in srgb, var(--vt-secondary) 12%, var(--vt-surface)); }
 .b-box.auto { border-bottom-style: dashed; }
 .b-box.gone { border-color: var(--vt-danger); background: color-mix(in srgb, var(--vt-danger) 10%, var(--vt-surface)); }
-.b-box.sel { outline: 2px solid var(--vt-primary); outline-offset: 1px; z-index: 999 !important; }
+.b-box.sel { outline: 2px solid var(--vt-primary); outline-offset: 1px; }
+.b-box.dragging { opacity: .85; box-shadow: 0 6px 18px rgba(0, 0, 0, .25); cursor: grabbing; }
 .b-box b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .b-box code { font-size: 11px; color: var(--vt-muted); }
 .b-resize { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize;
@@ -116,4 +119,50 @@
 .b-history { padding: 0; margin: 0; }
 .vt button.danger { color: var(--vt-danger); }
 .b-readonly { font-size: 12px; color: var(--vt-muted); margin-bottom: 10px; }
-@media (max-width: 1100px) { .b-work { grid-template-columns: 200px minmax(0, 1fr) 300px; } }
+@media (max-width: 1100px) { .b-work { grid-template-columns: 210px minmax(0, 1fr) 320px; } }
+
+/* --- tidy-ups: toolbar, layers, inspector ------------------------------------------------------- */
+.b-toolbar { flex-wrap: nowrap; overflow-x: auto; }
+.b-toolbar > * { flex: none; }
+.b-toolbar h1 { white-space: nowrap; }
+.b-publish { position: relative; }
+.b-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 2000; width: 300px; padding: 12px; display: grid; gap: 8px;
+  background: var(--vt-surface); border: 1px solid var(--vt-line-strong); border-radius: var(--vt-radius-panel);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .22); }
+.b-pop[hidden] { display: none; }
+.b-pop p { margin: 0; }
+.b-pop input { width: 100%; }
+.b-toolbar:has(.b-pop:not([hidden])) { overflow: visible; }
+
+.b-layers { display: grid; gap: 2px; margin-bottom: 6px; max-height: 38vh; overflow: auto; }
+.vt .b-layer { display: flex; gap: 6px; align-items: baseline; width: 100%; text-align: left; border: 0; border-radius: var(--vt-radius);
+  background: transparent; padding: 4px 8px; font-size: 13px; color: var(--vt-ink); }
+.vt .b-layer:hover { background: var(--vt-surface-2); }
+.vt .b-layer.sel { background: color-mix(in srgb, var(--vt-primary) 16%, transparent); }
+.b-layer span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-layer code { font-size: 11px; color: var(--vt-muted); }
+.b-layer-group { font-size: 11px; font-weight: 600; color: var(--vt-muted); padding: 6px 8px 2px; }
+.vt .b-layer.b-layer-group { color: var(--vt-muted); font-weight: 600; font-size: 11px; }
+.b-layer-state { font-size: 11px; color: var(--vt-muted); padding: 2px 8px 0 14px; font-style: italic; }
+.b-layer-empty { padding: 2px 8px; }
+
+.b-stagebar { justify-content: flex-start; }
+.b-gridnote { margin-left: auto; }
+.b-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.b-dot { opacity: .8; font-weight: 400; }
+
+.b-help { margin: -4px 0 10px; }
+.b-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.b-two label, .b-one { display: grid; gap: 3px; font-size: 11px; color: var(--vt-muted); }
+.b-two input, .b-two select, .b-one select { width: 100%; min-width: 0; }
+.b-filter { position: relative; border: 1px solid var(--vt-line); border-radius: var(--vt-radius); padding: 8px 30px 8px 8px;
+  margin-bottom: 8px; }
+.vt .b-x { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; padding: 0; border: 0; background: transparent;
+  color: var(--vt-muted); display: grid; place-items: center; font-size: 12px; }
+.vt .b-x:hover { color: var(--vt-danger); background: var(--vt-surface-2); }
+.b-rule { align-items: center; }
+.vt .b-rule button { padding: 2px 8px; font-size: 12px; }
+.b-layering { margin-right: 6px; }
+.vt .b-layering button { padding: 4px 9px; font-size: 12px; }
+.b-inspector .b-field textarea { resize: vertical; min-height: 84px; }
+.vt .b-inspector .b-row button, .vt .b-inspector .b-state button { padding: 4px 10px; font-size: 12px; }

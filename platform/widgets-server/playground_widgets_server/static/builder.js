@@ -212,8 +212,8 @@ function versionPills() {
 function renderToolbar() {
   const seg = (items, current, onPick) => h("span", {class: "b-seg"}, ...items.map(([v, text]) =>
     h("button", {type: "button", "aria-pressed": String(v === current), text, onclick: () => onPick(v)})));
-  const note = h("input", {placeholder: "What changed (optional)", size: 22});
-  const publishErr = h("span", {class: "b-err"});
+  const note = h("input", {placeholder: "What changed (optional)", "aria-label": "What changed"});
+  const publishErr = h("div", {class: "b-err"});
   const tenantSel = h("select", {"aria-label": "Preview as", onchange: (e) => { S.tenant = e.target.value; renderStage(); }},
     h("option", {value: "", text: "Preview as: staff (no tenant)"}),
     ...S.tenants.map((t) => h("option", {value: t.tenant, text: `as ${t.name}`, selected: t.tenant === S.tenant})));
@@ -228,24 +228,37 @@ function renderToolbar() {
     S.mode === "preview" && S.layout.audience === "tenant" ? tenantSel : null,
     h("span", {id: "b-save", class: "b-status"}),
     h("button", {type: "button", class: "ghost", text: "History", onclick: () => { S.sel = {kind: "history"}; renderInspector(); renderStage(); }}),
-    S.editor ? note : null,
-    S.editor ? h("button", {type: "button", class: "primary", text: "Publish", onclick: async () => {
-      publishErr.textContent = "";
-      await save();
-      try {
-        const r = await call("POST", `/dashboards/${encodeURIComponent(S.name)}/publish`, {version: S.version, note: note.value});
-        S.published = {version: r.version, note: note.value};
-        S.status = "published";
-        S.problems = r.problems;
-        note.value = "";
-        status();
-        renderInspector();
-      } catch (e) {
-        if (e.problems) { S.problems = e.problems; S.sel = null; renderInspector(); }
-        publishErr.textContent = e.message;
-      }
-    }}) : null,
-    publishErr);
+    S.editor ? h("span", {class: "b-publish"},
+      h("button", {type: "button", class: "primary", text: "Publish…", "aria-expanded": "false", onclick: (e) => {
+        const panel = e.currentTarget.nextElementSibling;
+        panel.hidden = !panel.hidden;
+        e.currentTarget.setAttribute("aria-expanded", String(!panel.hidden));
+        if (!panel.hidden) note.focus();
+      }}),
+      h("div", {class: "b-pop", hidden: true},
+        h("b", {text: "Publish the draft"}),
+        h("p", {class: "muted small", text: "Embeds show it within a minute. It's checked against the widgets on main first."}),
+        note,
+        h("div", {class: "b-row"},
+          h("button", {type: "button", class: "primary", text: "Publish", onclick: async (e) => {
+            publishErr.textContent = "";
+            await save();
+            try {
+              const r = await call("POST", `/dashboards/${encodeURIComponent(S.name)}/publish`, {version: S.version, note: note.value});
+              S.published = {version: r.version, note: note.value};
+              S.status = "published";
+              S.problems = r.problems;
+              note.value = "";
+              e.target.closest(".b-pop").hidden = true;
+              status();
+              renderInspector();
+            } catch (x) {
+              if (x.problems) { S.problems = x.problems; S.sel = null; renderInspector(); }
+              publishErr.textContent = x.message;
+            }
+          }}),
+          h("button", {type: "button", class: "ghost", text: "Cancel", onclick: (e) => { e.target.closest(".b-pop").hidden = true; }})),
+        publishErr)) : null);
   status();
 }
 
@@ -279,14 +292,40 @@ function renderPalette() {
   };
   q.oninput = draw;
   draw();
-  fill(box, q, S.editor ? h("p", {class: "muted small", text: "Drag onto the canvas or into a drawer, or click to add."}) : null, list);
+  fill(box, h("div", {class: "b-cat", text: "Layers"}), layers(), h("div", {class: "b-cat", text: "Add"}), q,
+    S.editor ? h("p", {class: "muted small", text: "Drag onto the canvas or into a drawer, or click to add."}) : null, list);
+}
+
+/** Every item of this layout, front to back, then each drawer's states: select one even when it's covered. */
+function layers() {
+  const L = lay();
+  const row = (spec, depth = 0) => {
+    const m = spec.widget && meta(spec.widget);
+    return h("button", {type: "button", class: `b-layer ${S.sel?.id === spec.id ? "sel" : ""}`, style: `padding-left:${8 + depth * 12}px`,
+      onclick: () => { S.sel = {kind: "item", id: spec.id}; renderStage(); renderInspector(); }},
+    h("span", {text: spec.kind === "filters" ? "Filters" : m?.title || spec.widget}), h("code", {text: spec.id}));
+  };
+  const canvas = [...(L.canvas || [])].sort((a, b) => (b.z || 0) - (a.z || 0));
+  const out = [h("div", {class: "b-layer-group", text: "Canvas (front first)"}), ...canvas.map((c) => row(c))];
+  if (!canvas.length) out.push(h("div", {class: "muted small b-layer-empty", text: "Nothing yet"}));
+  for (const side of ["left", "right"]) {
+    if (!L[side]) continue;
+    out.push(h("button", {type: "button", class: `b-layer b-layer-group ${S.sel?.kind === "drawer" && S.sel.side === side ? "sel" : ""}`,
+      text: `${side === "left" ? "Left" : "Right"} drawer`, onclick: () => { S.sel = {kind: "drawer", side}; renderStage(); renderInspector(); }}));
+    for (const st of L[side].states) {
+      out.push(h("div", {class: "b-layer-state", text: stateLabel(st)}));
+      for (const it of st.items || []) out.push(row(it, 1));
+    }
+  }
+  return h("div", {class: "b-layers"}, ...out);
 }
 
 function palItem(spec, title, sub, off = false) {
   return h("button", {type: "button", class: "b-pal", draggable: off || !S.editor ? null : "true", "aria-disabled": off ? "true" : null,
+    title: off ? sub : `Add ${title}`,
     ondragstart: (e) => { e.dataTransfer.setData("text/x-vt-item", JSON.stringify(spec)); e.dataTransfer.effectAllowed = "copy"; },
     onclick: () => { if (!off && S.editor) addToCanvas(spec, 0, nextFreeRow()); }},
-  title, h("small", {text: sub}));
+  h("span", {class: "t", text: title}), h("small", {text: sub}));
 }
 
 function nextFreeRow() {
@@ -349,7 +388,10 @@ function renderStage() {
       lay()[side] = {width: 380, mode: "overlay", open: true, states: [{id: "default", title: "", when: null, items: []}]};
       S.sel = {kind: "drawer", side};
     })}));
-  bar.append(h("span", {class: "muted small", text: `${GRID} columns · rows of ${ROW}px · ${fw}×${fh} frame`}));
+  if (lay().left || lay().right)
+    bar.append(h("label", {class: "b-toggle"}, h("input", {type: "checkbox", checked: !!S.hideDrawers,
+      onchange: (e) => { S.hideDrawers = e.target.checked; renderStage(); }}), "Hide drawers (to arrange the canvas under them)"));
+  bar.append(h("span", {class: "muted small b-gridnote", text: `${GRID} columns · rows of ${ROW}px · ${fw}×${fh}`}));
 
   const avail = Math.max(320, stage.clientWidth - 34);
   const scale = (S.scale = Math.min(1, avail / fw));
@@ -369,7 +411,7 @@ function renderStage() {
   });
   canvas.addEventListener("pointerdown", (e) => { if (e.target === canvas) { S.sel = null; renderStage(); renderInspector(); } });
   for (const spec of lay().canvas || []) canvas.append(box(spec, col, scale, fh));
-  for (const side of ["left", "right"]) if (lay()[side]) frame.append(drawerEdit(side, scale));
+  if (!S.hideDrawers) for (const side of ["left", "right"]) if (lay()[side]) frame.append(drawerEdit(side, scale));
   parts.push(frame);
   fill(stage, ...parts);
 }
@@ -396,12 +438,13 @@ function box(spec, col, scale, fh) {
     if (S.sel?.id !== spec.id) { S.sel = {kind: "item", id: spec.id}; renderInspector(); document.querySelectorAll(".b-box.sel").forEach((b) => b.classList.remove("sel")); el.classList.add("sel"); }
     if (!S.editor) return;
     const resizing = e.target.classList.contains("b-resize");
-    const start = {x: e.clientX, y: e.clientY, ...clone(spec),
+    // The pointer's start (px, py) apart from the item's own grid place (x, y, w).
+    const start = {...clone(spec), px: e.clientX, py: e.clientY,
       rows: typeof spec.h === "number" ? spec.h : Math.round(el.offsetHeight / (ROW * scale))};
     el.setPointerCapture(e.pointerId);
     let moved = false;
     const move = (ev) => {
-      const dc = Math.round((ev.clientX - start.x) / col), dr = Math.round((ev.clientY - start.y) / (ROW * scale));
+      const dc = Math.round((ev.clientX - start.px) / col), dr = Math.round((ev.clientY - start.py) / (ROW * scale));
       if (!dc && !dr && !moved) return;
       moved = true;
       if (resizing) {
@@ -416,10 +459,14 @@ function box(spec, col, scale, fh) {
     const up = () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      el.classList.remove("dragging");
       if (moved) { change(() => {}, {redraw: false}); renderInspector(); }
     };
+    el.classList.add("dragging");
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
   });
   return el;
 }
@@ -451,7 +498,8 @@ function drawerEdit(side, scale) {
     h("header", {text: `${side === "left" ? "Left" : "Right"} drawer · ${dr.mode || "overlay"}`, title: "Drawer settings",
       onclick: () => { S.sel = {kind: "drawer", side}; renderStage(); renderInspector(); }}),
     h("div", {class: "b-tabs"}, ...dr.states.map((s) => h("button", {type: "button", "aria-pressed": String(s.id === current),
-      text: s.when ? s.title || s.id : `${s.title || s.id} (default)`, onclick: () => { S.tab[side] = s.id; renderStage(); }}))),
+      title: s.when ? "Shown when something is selected" : "Shown when nothing is selected",
+      text: stateLabel(s), onclick: () => { S.tab[side] = s.id; renderStage(); }}))),
     items);
 }
 
@@ -480,6 +528,9 @@ function renderInspector() {
   fill(box, S.editor ? null : h("p", {class: "b-readonly", text: "Read-only: dashboard editors change it."}), ...parts, h("div", {id: "b-problems"}));
   renderProblems();
   if (!S.editor) box.querySelectorAll("input, select, textarea, button.edit").forEach((x) => { x.disabled = true; });
+  // the Layers list follows the selection, however it was made
+  const old = document.querySelector(".b-layers");
+  if (old && S.mode === "edit" && !derived()) old.replaceWith(layers());
 }
 
 function renderProblems() {
@@ -496,21 +547,26 @@ function dashboardSettings() {
   const L = S.layout;
   const out = [h("h2", {text: "Dashboard"}), h("p", {class: "muted small", text: "Select an item or a drawer to change it."}),
     field("Title", h("input", {value: L.title || "", onchange: (e) => change(() => { L.title = e.target.value; })})),
-    field("Description (what the host's tabs or menu may show)", h("textarea", {rows: 2, value: L.description || "",
+    field("Description (what the host's tabs or menu may show)", h("textarea", {rows: 4, value: L.description || "",
       onchange: (e) => change(() => { L.description = e.target.value; })})),
     field("For", h("select", {onchange: (e) => change(() => { L.audience = e.target.value; })},
-      h("option", {value: "tenant", text: "Tenants (customers' pages): tenant-safe widgets, by rules", selected: L.audience === "tenant"}),
-      h("option", {value: "internal", text: "Internal (the team's tools): any widget, internal embeds", selected: L.audience === "internal"}))),
+      h("option", {value: "tenant", text: "Tenants (customers' pages)", selected: L.audience === "tenant"}),
+      h("option", {value: "internal", text: "Internal (the team's tools)", selected: L.audience === "internal"}))),
+    h("p", {class: "muted small b-help", text: L.audience === "tenant"
+      ? "Tenant-safe widgets only; the tenants its rules match see it, through tenant embeds that list it."
+      : "Any widget; only internal embeds that list it show it, never a tenant."}),
     h("h3", {text: "Filters"}),
     h("p", {class: "muted small", text: "Chips in a Filters panel: a widget parameter bound to a filter takes the chosen value. The choices are the parameter's, kept to each tenant's grants in the dimension."})];
   const dims = Object.keys(S.dims);
   for (const [i, f] of (L.filters || []).entries()) {
-    out.push(h("div", {class: "b-grid4"},
-      h("label", {}, "id", h("input", {value: f.id, onchange: (e) => change(() => { f.id = e.target.value.trim(); })})),
-      h("label", {}, "label", h("input", {value: f.label || "", onchange: (e) => change(() => { f.label = e.target.value; })})),
-      h("label", {}, "dimension", h("select", {onchange: (e) => change(() => { f.dimension = e.target.value; })},
+    out.push(h("div", {class: "b-filter"},
+      h("div", {class: "b-two"},
+        h("label", {}, "label", h("input", {value: f.label || "", onchange: (e) => change(() => { f.label = e.target.value; })})),
+        h("label", {}, "id", h("input", {value: f.id, onchange: (e) => change(() => { f.id = e.target.value.trim(); })}))),
+      h("label", {class: "b-one"}, "choices from the grant dimension", h("select", {onchange: (e) => change(() => { f.dimension = e.target.value; })},
         ...[...new Set([...dims, f.dimension])].filter(Boolean).map((d) => h("option", {value: d, text: d, selected: d === f.dimension})))),
-      h("label", {}, " ", h("button", {type: "button", class: "danger edit", text: "Remove", onclick: () => change(() => { L.filters.splice(i, 1); })}))));
+      S.editor ? h("button", {type: "button", class: "b-x", title: "Remove this filter", "aria-label": "Remove this filter", text: "✕",
+        onclick: () => change(() => { L.filters.splice(i, 1); })}) : null));
   }
   if (S.editor) out.push(h("button", {type: "button", text: "+ Filter", onclick: () => change(() => {
     const d = dims[0] || "region";
@@ -636,13 +692,43 @@ function itemSettings() {
     out.push(h("h3", {text: "Parameters"}), ...paramEditors(spec, m));
   }
   if (S.editor) out.push(h("div", {class: "b-row", style: "margin-top:14px"},
-    where === "canvas" ? h("button", {type: "button", text: "Bring to front", onclick: () => change(() => { spec.z = Math.max(0, ...(lay().canvas || []).map((c) => c.z || 0)) + 1; })}) : null,
+    where === "canvas" ? layering(spec) : null,
     h("button", {type: "button", class: "danger", text: "Remove", onclick: () => change(() => {
       if (where === "canvas") lay().canvas = lay().canvas.filter((c) => c !== spec);
       else { const [side, sid] = where.split("/"); const st = lay()[side].states.find((s) => s.id === sid); st.items = st.items.filter((c) => c !== spec); }
       S.sel = null;
     })})));
   return out;
+}
+
+/** A drawer state's name where it is listed: its title or id, the default one marked once. */
+function stateLabel(st) {
+  const name = st.title || st.id;
+  return st.when ? name : /^default$/i.test(name) ? "Default" : `${name} (default)`;
+}
+
+function layering(spec) {
+  const canvas = () => lay().canvas || [];
+  const zs = () => canvas().map((c) => c.z || 0);
+  const step = (d) => change(() => {
+    // swap places with the nearest item in front (d = 1) or behind (d = -1)
+    const others = canvas().filter((c) => c !== spec).sort((a, b) => d * ((a.z || 0) - (b.z || 0)));
+    const next = others.find((c) => d > 0 ? (c.z || 0) >= (spec.z || 0) : (c.z || 0) <= (spec.z || 0));
+    if (!next) return;
+    const z = spec.z || 0;
+    spec.z = next.z || 0;
+    next.z = z === spec.z ? z - d : z;
+    const low = Math.min(...zs());
+    if (low < 0) for (const c of canvas()) c.z = (c.z || 0) - low;      // keep layers 0 and up
+  });
+  return h("span", {class: "b-seg b-layering", title: "Layer: what covers what on the canvas"},
+    h("button", {type: "button", text: "⤒ Front", onclick: () => change(() => { spec.z = Math.max(0, ...zs()) + 1; })}),
+    h("button", {type: "button", text: "↑", title: "Forward", onclick: () => step(1)}),
+    h("button", {type: "button", text: "↓", title: "Backward", onclick: () => step(-1)}),
+    h("button", {type: "button", text: "⤓ Back", onclick: () => change(() => {
+      for (const c of canvas()) if (c !== spec) c.z = (c.z || 0) + 1;
+      spec.z = 0;
+    })}));
 }
 
 function paramEditors(spec, m) {
@@ -702,7 +788,7 @@ function drawerSettings() {
   if (!dr) { S.sel = null; return dashboardSettings(); }
   const out = [h("h2", {text: `${side === "left" ? "Left" : "Right"} drawer`}),
     h("p", {class: "muted small", text: "A panel at the side; what it shows (its state) follows what is selected. On a phone it becomes a bottom sheet."}),
-    h("div", {class: "b-grid4", style: "grid-template-columns:1fr 1fr 1fr"},
+    h("div", {class: "b-two"},
       h("label", {}, "width (px)", h("input", {type: "number", min: 160, max: 800, value: dr.width || 380, onchange: (e) => change(() => { dr.width = Math.max(160, Math.min(800, +e.target.value || 380)); })})),
       h("label", {}, "mode", h("select", {onchange: (e) => change(() => { dr.mode = e.target.value; })},
         h("option", {value: "overlay", text: "over the canvas", selected: dr.mode !== "push"}), h("option", {value: "push", text: "beside it", selected: dr.mode === "push"}))),
