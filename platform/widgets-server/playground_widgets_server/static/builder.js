@@ -99,8 +99,10 @@ async function listPage() {
 const S = {
   name: body.dataset.name, editor: false, widgets: new Map(), dims: {}, providers: [], tenants: [], embeds: [],
   dash: null, layout: null, version: 0, status: "draft", published: null, problems: [],
-  device: "desktop", mode: "edit", sel: null, tab: {}, tenant: "", saving: "", saveTimer: null, scale: 1,
+  device: "desktop", mode: "edit", sel: null, tab: {}, tenant: null, saving: "", saveTimer: null, scale: 1,
+  undo: [], redo: [], geo: null, matched: [],
 };
+const UNDO_LIMIT = 100;
 const lay = (dev = S.device) => S.layout.layouts[dev];
 const derived = (dev = S.device) => !lay(dev) || !!lay(dev).derived_from;
 const meta = (name) => S.widgets.get(name);
@@ -128,14 +130,91 @@ function emitters(param) {   // items in this layout whose widget emits `param` 
 }
 
 /** Change the layout: redraw, and save the draft a moment later. */
-function change(fn, {redraw = true} = {}) {
+function change(fn, {redraw = true, before = null} = {}) {
   if (!S.editor) return;
+  const was = before || clone(S.layout);
   fn();
+  if (JSON.stringify(was) === JSON.stringify(S.layout)) { if (redraw) render(); return; }   // nothing changed
+  S.undo.push(was);
+  if (S.undo.length > UNDO_LIMIT) S.undo.shift();
+  S.redo = [];
+  dirty(redraw);
+}
+
+function dirty(redraw = true) {
   if (redraw) render();
   clearTimeout(S.saveTimer);
   S.saving = "unsaved";
   status();
   S.saveTimer = setTimeout(save, 900);
+}
+
+/** Undo or redo the last change (the draft saves again after). */
+function undoRedo(back) {
+  const from = back ? S.undo : S.redo, to = back ? S.redo : S.undo;
+  if (!S.editor || !from.length) return;
+  to.push(clone(S.layout));
+  S.layout = from.pop();
+  if (S.sel?.kind === "item" && !findItem(S.sel.id)) S.sel = null;
+  dirty();
+}
+
+/** Remove an item wherever it is (the canvas or a drawer state). */
+function removeItem(id) {
+  change(() => {
+    const L = lay();
+    L.canvas = (L.canvas || []).filter((c) => c.id !== id);
+    for (const side of ["left", "right"]) for (const st of L[side]?.states || []) st.items = (st.items || []).filter((c) => c.id !== id);
+    if (S.sel?.id === id) S.sel = null;
+  });
+}
+
+/** A copy of the selected item next to it (canvas: two columns right and two rows down; a drawer: after it). */
+function duplicate(id) {
+  const found = findItem(id);
+  if (!found) return;
+  change(() => {
+    const copy = {...clone(found.spec), id: newId(found.spec.widget || "filters")};
+    if (found.where === "canvas") {
+      copy.x = Math.min(GRID - copy.w, copy.x + 2);
+      if (typeof copy.y === "number") copy.y += 2;
+      copy.z = Math.max(0, ...lay().canvas.map((c) => c.z || 0)) + 1;
+      lay().canvas.push(copy);
+    } else {
+      const [side, sid] = found.where.split("/");
+      const st = lay()[side].states.find((x) => x.id === sid);
+      st.items.splice(st.items.indexOf(found.spec) + 1, 0, copy);
+    }
+    S.sel = {kind: "item", id: copy.id};
+  });
+}
+
+function keys(e) {
+  if (S.mode !== "edit" || e.defaultPrevented) return;
+  const t = e.target;
+  if (t.closest?.("input, textarea, select, [contenteditable]")) return;   // typing in a field
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); undoRedo(!e.shiftKey); return; }
+  if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); undoRedo(false); return; }
+  if (e.key === "Escape") {
+    document.querySelectorAll(".b-pop").forEach((x) => { x.hidden = true; });
+    if (S.sel) { S.sel = null; renderStage(); renderInspector(); }
+    return;
+  }
+  const item = S.sel?.kind === "item" ? findItem(S.sel.id) : null;
+  if (!item) return;
+  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeItem(item.spec.id); return; }
+  if (mod && e.key.toLowerCase() === "d") { e.preventDefault(); duplicate(item.spec.id); return; }
+  const arrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+  if (item.where === "canvas" && arrows[e.key]) {
+    e.preventDefault();
+    const [dx, dy] = arrows[e.key].map((v) => v * (e.shiftKey ? 4 : 1));
+    const sp = item.spec;
+    change(() => {
+      sp.x = Math.max(0, Math.min(GRID - sp.w, sp.x + dx));
+      if (typeof sp.y === "number" && sp.h !== "fill") sp.y = Math.max(0, sp.y + dy);
+    });
+  }
 }
 
 async function save() {
@@ -172,6 +251,7 @@ async function dashboardPage() {
     S.status = d.version.status;
     S.published = d.published;
     S.problems = d.problems || [];
+    S.matched = d.matched || [];
     for (const m of w.widgets) S.widgets.set(m.name, m);
     S.dims = dims.dimensions || {};
     S.providers = dims.providers || [];
@@ -181,12 +261,18 @@ async function dashboardPage() {
     fill(document.getElementById("b-toolbar"), h("span", {class: "b-err", text: e.message}));
     return;
   }
-  window.addEventListener("resize", () => { if (S.mode === "edit") renderStage(); });
+  window.addEventListener("resize", () => renderStage());
+  document.addEventListener("keydown", keys);
   window.addEventListener("beforeunload", (e) => { if (S.saving === "unsaved" || S.saving === "saving") e.preventDefault(); });
   render();
 }
 
-function render() { renderToolbar(); renderPalette(); renderStage(); renderInspector(); }
+function render() {
+  // Preview gives the dashboard the whole width (the palette and the inspector are for editing).
+  document.querySelector(".b-work")?.classList.toggle("previewing", S.mode === "preview");
+  if (S.tenant === null) S.tenant = S.layout.audience === "tenant" ? (S.matched[0] || "") : "";
+  renderToolbar(); renderPalette(); renderStage(); renderInspector();
+}
 
 function status() {
   const el = document.getElementById("b-save");
@@ -301,11 +387,14 @@ function layers() {
   const L = lay();
   const row = (spec, depth = 0) => {
     const m = spec.widget && meta(spec.widget);
-    return h("button", {type: "button", class: `b-layer ${S.sel?.id === spec.id ? "sel" : ""}`, style: `padding-left:${8 + depth * 12}px`,
-      onclick: () => { S.sel = {kind: "item", id: spec.id}; renderStage(); renderInspector(); }},
-    h("span", {text: spec.kind === "filters" ? "Filters" : m?.title || spec.widget}), h("code", {text: spec.id}));
+    return h("div", {class: `b-layer ${S.sel?.id === spec.id ? "sel" : ""}`, style: `padding-left:${8 + depth * 12}px`, role: "button",
+      tabindex: "0", title: spec.id, onclick: () => { S.sel = {kind: "item", id: spec.id}; renderStage(); renderInspector(); }},
+    h("span", {text: spec.kind === "filters" ? "Filters" : m?.title || spec.widget}), h("code", {text: spec.id}),
+    S.editor ? h("button", {type: "button", class: "b-x", title: `Remove ${spec.id}`, "aria-label": `Remove ${spec.id}`, text: "✕",
+      onclick: (e) => { e.stopPropagation(); removeItem(spec.id); }}) : null);
   };
-  const canvas = [...(L.canvas || [])].sort((a, b) => (b.z || 0) - (a.z || 0));
+  // Front first: a higher layer, or on the same layer the later one (it's drawn over the earlier).
+  const canvas = (L.canvas || []).map((c, i) => [c, i]).sort((a, b) => (b[0].z || 0) - (a[0].z || 0) || b[1] - a[1]).map(([c]) => c);
   const out = [h("div", {class: "b-layer-group", text: "Canvas (front first)"}), ...canvas.map((c) => row(c))];
   if (!canvas.length) out.push(h("div", {class: "muted small b-layer-empty", text: "Nothing yet"}));
   for (const side of ["left", "right"]) {
@@ -321,11 +410,52 @@ function layers() {
 }
 
 function palItem(spec, title, sub, off = false) {
-  return h("button", {type: "button", class: "b-pal", draggable: off || !S.editor ? null : "true", "aria-disabled": off ? "true" : null,
-    title: off ? sub : `Add ${title}`,
-    ondragstart: (e) => { e.dataTransfer.setData("text/x-vt-item", JSON.stringify(spec)); e.dataTransfer.effectAllowed = "copy"; },
-    onclick: () => { if (!off && S.editor) addToCanvas(spec, 0, nextFreeRow()); }},
-  h("span", {class: "t", text: title}), h("small", {text: sub}));
+  const item = h("div", {class: "b-pal", "aria-disabled": off ? "true" : null, title: off ? sub : `Drag ${title} onto the canvas or into a drawer`},
+    h("span", {class: "t", text: title}), h("small", {text: sub}),
+    !off && S.editor ? h("button", {type: "button", class: "b-add", title: `Add ${title} to the canvas`, "aria-label": `Add ${title} to the canvas`,
+      text: "+", onclick: (e) => { e.stopPropagation(); addToCanvas(spec, 0, nextFreeRow()); }}) : null);
+  if (!off && S.editor) item.addEventListener("pointerdown", (e) => { if (!e.target.closest(".b-add")) dragNew(e, spec, title); });
+  return item;
+}
+
+/** Drag a new item from the palette: a ghost follows the pointer; it lands on the canvas (where it's dropped)
+ *  or in the drawer state under the pointer. A press without moving adds nothing. */
+function dragNew(e, spec, title) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const start = [e.clientX, e.clientY];
+  let ghost = null, target = null;
+  const find = (x, y) => {
+    const under = document.elementFromPoint(x, y);
+    return under?.closest(".b-items[data-side]") || under?.closest(".b-canvas") || null;
+  };
+  const move = (ev) => {
+    if (!ghost) {
+      if (Math.hypot(ev.clientX - start[0], ev.clientY - start[1]) < 6) return;
+      ghost = h("div", {class: "b-ghost", text: title});
+      document.body.append(ghost);
+      document.body.classList.add("b-dragging");
+    }
+    ghost.style.transform = `translate(${ev.clientX + 12}px, ${ev.clientY + 12}px)`;
+    const t = find(ev.clientX, ev.clientY);
+    if (t !== target) { target?.classList.remove("b-drop"); t?.classList.add("b-drop"); target = t; }
+  };
+  const up = (ev) => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    document.body.classList.remove("b-dragging");
+    ghost?.remove();
+    target?.classList.remove("b-drop");
+    if (!ghost || !target || ev.type === "pointercancel") return;
+    if (target.matches(".b-canvas")) {
+      const r = target.getBoundingClientRect();
+      addToCanvas(spec, Math.round((ev.clientX - r.left) / S.geo.col), Math.round((ev.clientY - r.top) / S.geo.row));
+    } else addToState(target.dataset.side, target.dataset.state, spec);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
 }
 
 function nextFreeRow() {
@@ -377,7 +507,11 @@ function renderStage() {
       S.editor ? h("button", {type: "button", text: "Lay it out by hand", onclick: () => change(() => {
         S.layout.layouts[S.device] = clone(lay("desktop"));
       })}) : null));
+    // What it looks like now: the dashboard itself at this device's size.
+    const live = h("div", {class: "b-derived"});
+    parts.push(live);
     fill(stage, ...parts);
+    renderPreview(live, fw, fh, {note: false});
     return;
   }
   if (S.device !== "desktop" && S.editor)
@@ -393,22 +527,14 @@ function renderStage() {
       onchange: (e) => { S.hideDrawers = e.target.checked; renderStage(); }}), "Hide drawers (to arrange the canvas under them)"));
   bar.append(h("span", {class: "muted small b-gridnote", text: `${GRID} columns · rows of ${ROW}px · ${fw}×${fh}`}));
 
-  const avail = Math.max(320, stage.clientWidth - 34);
-  const scale = (S.scale = Math.min(1, avail / fw));
+  const availW = Math.max(320, stage.clientWidth - 34);
+  const availH = Math.max(240, stage.clientHeight - 80);
+  const scale = (S.scale = Math.min(1, availW / fw, availH / fh));
   const col = (fw / GRID) * scale;
+  S.geo = {col, row: ROW * scale};
   const frame = h("div", {class: "b-frame", style: `width:${fw * scale}px;height:${fh * scale}px`});
   const canvas = h("div", {class: "b-canvas", style: `--col:${col}px;--row8:${ROW * 4 * scale}px`});
   frame.append(canvas);
-  canvas.addEventListener("dragover", (e) => { if (S.editor) { e.preventDefault(); canvas.classList.add("b-drop"); } });
-  canvas.addEventListener("dragleave", () => canvas.classList.remove("b-drop"));
-  canvas.addEventListener("drop", (e) => {
-    canvas.classList.remove("b-drop");
-    const raw = e.dataTransfer.getData("text/x-vt-item");
-    if (!raw) return;
-    e.preventDefault();
-    const r = canvas.getBoundingClientRect();
-    addToCanvas(JSON.parse(raw), Math.round((e.clientX - r.left) / col), Math.round((e.clientY - r.top) / (ROW * scale)));
-  });
   canvas.addEventListener("pointerdown", (e) => { if (e.target === canvas) { S.sel = null; renderStage(); renderInspector(); } });
   for (const spec of lay().canvas || []) canvas.append(box(spec, col, scale, fh));
   if (!S.hideDrawers) for (const side of ["left", "right"]) if (lay()[side]) frame.append(drawerEdit(side, scale));
@@ -476,7 +602,7 @@ function drawerEdit(side, scale) {
   const current = S.tab[side] && dr.states.some((s) => s.id === S.tab[side]) ? S.tab[side] : dr.states[0].id;
   S.tab[side] = current;
   const st = dr.states.find((s) => s.id === current);
-  const items = h("div", {class: "b-items"},
+  const items = h("div", {class: "b-items", "data-side": side, "data-state": current},
     ...(st.items || []).map((spec, i) => {
       const m = spec.widget && meta(spec.widget);
       const move = (d) => change(() => { const a = st.items; [a[i], a[i + d]] = [a[i + d], a[i]]; });
@@ -486,13 +612,6 @@ function drawerEdit(side, scale) {
         S.editor && i < st.items.length - 1 ? h("button", {type: "button", text: "↓", title: "Down", onclick: (e) => { e.stopPropagation(); move(1); }}) : null);
     }),
     S.editor ? h("div", {class: "b-hint", text: (st.items || []).length ? "Drop more widgets here" : "Drop widgets for this state here"}) : null);
-  items.addEventListener("dragover", (e) => { if (S.editor) { e.preventDefault(); items.classList.add("b-drop"); } });
-  items.addEventListener("dragleave", () => items.classList.remove("b-drop"));
-  items.addEventListener("drop", (e) => {
-    items.classList.remove("b-drop");
-    const raw = e.dataTransfer.getData("text/x-vt-item");
-    if (raw) { e.preventDefault(); e.stopPropagation(); addToState(side, current, JSON.parse(raw)); }
-  });
   return h("div", {class: `b-drawer ${side} ${S.sel?.kind === "drawer" && S.sel.side === side ? "sel" : ""}`,
     style: `width:${Math.max(150, (dr.width || 380) * scale)}px`},
     h("header", {text: `${side === "left" ? "Left" : "Right"} drawer · ${dr.mode || "overlay"}`, title: "Drawer settings",
@@ -503,15 +622,18 @@ function drawerEdit(side, scale) {
     items);
 }
 
-async function renderPreview(stage, fw, fh) {
+async function renderPreview(stage, fw, fh, {note: withNote = true} = {}) {
   const width = Math.min(fw, Math.max(320, stage.clientWidth - 34));
+  const room = stage.classList.contains("b-derived") ? document.getElementById("b-stage").clientHeight - stage.offsetTop - 24
+    : stage.clientHeight - 60;
+  fh = Math.min(fh, Math.max(320, room));
   const el = h("pg-dashboard", {api: API, device: S.device,
     params: S.tenant ? JSON.stringify({_tenant: S.tenant, _dash: S.name}) : null});
-  const wrap = h("div", {class: "b-preview", style: `width:${width}px;height:${Math.min(fh, 820)}px`}, el);
+  const wrap = h("div", {class: "b-preview", style: `width:${width}px;height:${fh}px`}, el);
   const note = h("p", {class: "muted small", text: S.tenant
     ? `As ${S.tenants.find((t) => t.tenant === S.tenant)?.name || S.tenant} would see it if it were assigned to them (their own data only).`
     : "As staff see it: no tenant, every row."});
-  fill(stage, note, wrap);
+  fill(stage, withNote ? note : null, wrap);
   try {
     const dash = await call("POST", "/dashboards/preview", S.layout, {_tenant: S.tenant || null});
     await customElements.whenDefined("pg-dashboard");
@@ -693,11 +815,9 @@ function itemSettings() {
   }
   if (S.editor) out.push(h("div", {class: "b-row", style: "margin-top:14px"},
     where === "canvas" ? layering(spec) : null,
-    h("button", {type: "button", class: "danger", text: "Remove", onclick: () => change(() => {
-      if (where === "canvas") lay().canvas = lay().canvas.filter((c) => c !== spec);
-      else { const [side, sid] = where.split("/"); const st = lay()[side].states.find((s) => s.id === sid); st.items = st.items.filter((c) => c !== spec); }
-      S.sel = null;
-    })})));
+    h("button", {type: "button", title: "Ctrl+D", text: "Duplicate", onclick: () => duplicate(spec.id)}),
+    h("button", {type: "button", class: "danger", title: "Delete", text: "Remove", onclick: () => removeItem(spec.id)})),
+    h("p", {class: "muted small b-keys", text: "Keys: Delete removes · Ctrl+D duplicates · arrows move (Shift: 4) · Ctrl+Z undoes · Esc deselects"}));
   return out;
 }
 

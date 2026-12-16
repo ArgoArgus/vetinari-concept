@@ -222,6 +222,16 @@ history, preview as a tenant, drawers and their states). What made it hard to us
 | 7 | "A copy of" took the latest draft, not what is published. | Copies take the published version (the latest draft if never published). |
 | 8 | Layers: cramped (own scrollbars, clipped ids). | Restyled (see Styling below). |
 
+Done the same day (checked in Chrome): 1–7, and what the review turned up on the way:
+- The gallery's asset URLs carry a stamp of the static files (`?v=`): a browser had kept an old `builder.css`
+  beside a new `builder.js` (the stylesheet's 60-second cache), leaving the editor half updated.
+- A widget still missing a required parameter (a card before a location is picked) waits, hidden, instead of
+  showing an error with a traceback (the dashboard answer carries each widget's `needs`); a drawer whose state
+  shows nothing is left out.
+- A device that follows the desktop layout (tablet, phone) shows the live result under its note, not an empty
+  stage, so "Lay it out by hand" is a choice made having seen it.
+- Duplicate (Ctrl+D); the item's keys are listed under its settings.
+
 ## Styling: Tailwind v4 with the frontend's theme (proposed)
 
 The gallery, builder, home page and demo page carry hand-written CSS (`brand/vetinari.css`, `gallery.css`,

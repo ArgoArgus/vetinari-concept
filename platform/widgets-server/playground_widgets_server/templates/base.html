@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Widgets{% endblock %} · Vetinari</title>
-<link rel="icon" type="image/png" href="/static/brand/favicon.png">
-<link rel="stylesheet" href="/static/brand/vetinari.css">
-<link rel="stylesheet" href="/static/gallery.css">
-<script src="/static/brand/vetinari.js"></script>
-<script type="module" src="/embed.js"></script>
-<script type="module" src="/static/gallery.js"></script>
+<link rel="icon" type="image/png" href="/static/brand/favicon.png?v={{ v }}">
+<link rel="stylesheet" href="/static/brand/vetinari.css?v={{ v }}">
+<link rel="stylesheet" href="/static/gallery.css?v={{ v }}">
+<script src="/static/brand/vetinari.js?v={{ v }}"></script>
+<script type="module" src="/embed.js?v={{ v }}"></script>
+<script type="module" src="/static/gallery.js?v={{ v }}"></script>
 {% block head %}{% endblock %}
 </head>
 <body class="vt" data-page="{{ page }}" data-ref="{{ ref }}" data-public-url="{{ public_url }}"{% block bodyattrs %}{% endblock %}>
 <header class="vt-top">
   <a class="vt-brand" href="/">
-    <img class="vt-mark-light" src="/static/brand/arrow-blue.png" alt="">
-    <img class="vt-mark-dark" src="/static/brand/arrow-white.png" alt="">
+    <img class="vt-mark-light" src="/static/brand/arrow-blue.png?v={{ v }}" alt="">
+    <img class="vt-mark-dark" src="/static/brand/arrow-white.png?v={{ v }}" alt="">
     <span class="vt-wordmark">Vetinari</span>
   </a>
   <span class="vt-section">Widgets</span>
@@ -25,7 +25,7 @@
     <a href="/dashboards" {% if page in ('dashboards', 'dashboard') %}aria-current="page"{% endif %}>Dashboards</a>
     <a href="/tenants" {% if page == 'tenants' %}aria-current="page"{% endif %}>Tenants</a>
     <a href="/docs" {% if page == 'docs' %}aria-current="page"{% endif %}>Writing widgets</a>
-    <a href="/static/integration.html">Integration</a>
+    <a href="/static/integration.html?v={{ v }}">Integration</a>
   </nav>
   <div class="vt-tools">
     <label class="ref">Branch <select id="ref" aria-label="Branch or pull request"><option value="main">main</option></select></label>

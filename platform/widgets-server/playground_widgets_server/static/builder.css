@@ -166,3 +166,26 @@
 .vt .b-layering button { padding: 4px 9px; font-size: 12px; }
 .b-inspector .b-field textarea { resize: vertical; min-height: 84px; }
 .vt .b-inspector .b-row button, .vt .b-inspector .b-state button { padding: 4px 10px; font-size: 12px; }
+
+/* --- review fixes: preview width, the palette drag, layers ---------------------------------------- */
+.b-work.previewing { grid-template-columns: 0 minmax(0, 1fr) 0; }
+.b-work.previewing .b-palette, .b-work.previewing .b-inspector { visibility: hidden; padding: 0; border: 0; }
+.vt .b-pal { position: relative; cursor: grab; padding-right: 34px; user-select: none; touch-action: none; }
+.vt .b-pal[aria-disabled="true"] { cursor: not-allowed; }
+.vt .b-add { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); width: 24px; height: 24px; padding: 0;
+  display: grid; place-items: center; font-size: 15px; line-height: 1; border-radius: var(--vt-radius); }
+.b-ghost { position: fixed; left: 0; top: 0; z-index: 5000; pointer-events: none; padding: 6px 10px; font-size: 12px;
+  font-weight: 600; border-radius: var(--vt-radius); background: var(--vt-primary); color: #fff;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .3); }
+body.b-dragging, body.b-dragging * { cursor: grabbing !important; }
+.b-drop { outline: 2px dashed var(--vt-primary); outline-offset: -3px; background-color: color-mix(in srgb, var(--vt-primary) 8%, transparent); }
+.b-layers { overflow-x: hidden; }
+.b-layer { display: flex; gap: 6px; align-items: center; border-radius: var(--vt-radius); padding: 4px 8px; font-size: 13px;
+  cursor: pointer; position: relative; }
+.b-layer:hover { background: var(--vt-surface-2); }
+.b-layer.sel { background: color-mix(in srgb, var(--vt-primary) 16%, transparent); }
+.b-layer .b-x { position: static; flex: none; visibility: hidden; width: 20px; height: 20px; }
+.b-layer:hover .b-x, .b-layer.sel .b-x { visibility: visible; }
+.b-layer code { max-width: 70px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+.b-keys { margin-top: 8px; }
+.b-layer span { min-width: 0; }

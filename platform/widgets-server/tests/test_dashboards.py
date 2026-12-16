@@ -198,3 +198,12 @@ def test_only_editors_build(monkeypatch):
 def test_a_blank_dashboard_is_clean_but_empty():
     b = D.blank("New", "tenant")
     assert D.check_shape(b) == [] and b["layouts"]["phone"] == {"derived_from": "desktop"}
+
+
+def test_items_covering_each_other_exactly_are_a_warning():
+    d = demo("demo-market-explorer")
+    twin = copy.deepcopy(d)
+    twin["layouts"]["desktop"]["canvas"].append({**d["layouts"]["desktop"]["canvas"][0], "id": "map2"})
+    w = [x for x in D.problems(twin, WIDGETS) if "covers" in x["message"]]
+    assert [x["level"] for x in w] == ["warning"] and "map" in w[0]["message"]
+    assert not [x for x in D.problems(d, WIDGETS) if "covers" in x["message"]]

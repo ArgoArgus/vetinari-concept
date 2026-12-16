@@ -917,6 +917,7 @@ const DASH_CSS = `
 .drawer { position: absolute; z-index: 20; top: 16px; max-height: calc(100% - 32px); width: var(--w, 380px);
   max-width: calc(100% - 32px); display: flex; flex-direction: column; overflow: hidden; }
 .drawer.right { right: 16px; } .drawer.left { left: 16px; }
+.drawer[hidden] { display: none; }
 .drawer.push { top: 0; bottom: 0; max-height: none; max-width: 60%; border-radius: 0; box-shadow: none; }
 .drawer.push.right { right: 0; border-width: 0 0 0 1px; } .drawer.push.left { left: 0; border-width: 0 1px 0 0; }
 .drawer.sheet { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-width: none; max-height: 60%; }
@@ -1103,12 +1104,20 @@ class PgDashboard extends HTMLElement {
     return w;
   }
 
-  /** Show a widget: its bound parameters first, then its name (so it fetches once, with them). */
+  /** Show a widget: its bound parameters first, then its name (so it fetches once, with them). A widget still
+   *  missing a required parameter (a card before a location is picked) waits, hidden, instead of failing. */
   activate(w) {
     const it = this.items.get(w.dataset.item);
     this.bind(it.spec, w);
-    w.hidden = false;
-    if (!w.hasAttribute("name")) w.setAttribute("name", w.dataset.widget);
+    w.dataset.active = "1";
+    this.gate(w);
+  }
+
+  gate(w) {
+    if (w.dataset.active !== "1") return;
+    const missing = (this.dash.needs?.[w.dataset.widget] || []).filter((p) => !w.hasAttribute(p.replace(/_/g, "-")));
+    w.hidden = missing.length > 0;
+    if (!missing.length && !w.hasAttribute("name")) w.setAttribute("name", w.dataset.widget);
   }
 
   /** Set a widget's parameters from its bindings: fixed values, filters, and the latest selection in its sources. */
@@ -1136,7 +1145,16 @@ class PgDashboard extends HTMLElement {
 
   rebind(test) {
     for (const {spec, node} of this.items.values())
-      if (node.localName === "pg-widget" && node.hasAttribute("name") && test(spec)) this.bind(spec, node);
+      if (node.localName === "pg-widget" && node.dataset.active === "1" && test(spec)) { this.bind(spec, node); this.gate(node); }
+    for (const [side, d] of Object.entries(this.drawers || {})) if (d.current) this.fit(side);
+  }
+
+  /** Leave out a drawer whose state shows nothing (an empty default, or widgets still waiting for input). */
+  fit(side) {
+    const d = this.drawers[side];
+    const empty = ![...d.bodies[d.current].children].some((c) => !c.hidden);
+    d.node.hidden = empty;
+    if (d.mode === "push") d.canvas.style[side] = !empty && d.open ? `${d.width}px` : "0";
   }
 
   filtersNode() {
@@ -1184,7 +1202,7 @@ class PgDashboard extends HTMLElement {
     d.toggle.textContent = d.mode === "sheet" ? (open ? "▾" : "▴") : (open === (side === "right") ? "›" : "‹");
     d.toggle.setAttribute("aria-label", open ? "Hide" : "Show");
     d.toggle.setAttribute("aria-expanded", String(open));
-    if (d.mode === "push") d.canvas.style[side] = open ? `${d.width}px` : "0";
+    if (d.mode === "push") d.canvas.style[side] = open && !d.node.hidden ? `${d.width}px` : "0";
   }
 
   /** Show one of a drawer's states (its widgets made on first show; the others' hidden, so they don't fetch). */
@@ -1200,8 +1218,14 @@ class PgDashboard extends HTMLElement {
     }
     for (const [sid, box] of Object.entries(d.bodies)) {
       box.hidden = sid !== id;
-      box.querySelectorAll("pg-widget").forEach((w) => { if (sid === id) this.activate(w); else w.hidden = true; });
+      box.querySelectorAll("pg-widget").forEach((w) => {
+        if (sid === id) this.activate(w); else { w.hidden = true; w.dataset.active = ""; }
+      });
     }
+    // A state with nothing to show leaves the drawer out (an empty default doesn't take room); a selection
+    // that brings content shows it again.
+    d.current = id;
+    this.fit(side);                                                       // held-back widgets don't count
     const homeTitle = d.spec.states.find((s) => s.id === d.home)?.title;
     d.bar.replaceChildren(id === d.home
       ? el("div", {class: "title", text: st.title || ""})

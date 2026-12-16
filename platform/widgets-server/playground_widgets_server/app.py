@@ -464,7 +464,8 @@ async def api_dashboard(request: Request):
     out = {**D.summary(dash), "layout": dash["layout"],
            "filters": D.filter_values(dash["layout"], rev.widgets, scope),
            # Widgets this viewer can't use here (gone from main, or not theirs): the page leaves a gap for them.
-           "unavailable": sorted(D.widgets_used(dash["layout"]) - usable)}
+           "unavailable": sorted(D.widgets_used(dash["layout"]) - usable),
+           "needs": D.needs(dash["layout"], rev.widgets)}
     return _json(out, origin=origin, max_age=30, private=scope is not None)
 
 
@@ -787,6 +788,9 @@ async def g_dashboard(request: Request):
     if ver is None:
         raise ApiError("not_found", 404, f"dashboard {name!r} has no version {v}")
     out = _with_problems(dash, rev)
+    # The current tenants its rules match (the builder previews as the first of them).
+    out["matched"] = [] if dash["audience"] != "tenant" or not dash["assignments"] else [
+        s.tenant for s in await _tenant_scopes() if any(D.matches(a["rule"], s) for a in dash["assignments"])]
     out.update(version=ver, layout=ver["layout"], problems=D.problems(ver["layout"], rev.widgets),
                filters=D.filter_values(ver["layout"], rev.widgets, await _preview_scope(request)))
     return _json(out)
@@ -851,7 +855,9 @@ async def g_dashboard_create(request: Request):
     user = _editor(request)
     b = await _body(request)
     if b.get("from"):
-        src = await asyncio.to_thread(D.load_version, b["from"])
+        # A copy of what is published (the latest draft only if it was never published).
+        pub = ((await dashboards.refresh(force=True)).get(b["from"]) or {}).get("published")
+        src = await asyncio.to_thread(D.load_version, b["from"], pub["version"] if pub else None)
         if src is None:
             raise ApiError("not_found", 404, f"no dashboard {b['from']!r}")
         layout = {**src["layout"], "title": b.get("title") or f"{src['layout'].get('title', b['from'])} (copy)"}
@@ -967,7 +973,8 @@ async def g_dashboard_preview(request: Request):
                                            layout.get("audience", "tenant"), "description": layout.get("description", ""),
                                            "layout": layout}),
                   "layout": layout, "filters": D.filter_values(layout, rev.widgets, scope),
-                  "unavailable": sorted(used - usable), "problems": D.problems(layout, rev.widgets)})
+                  "unavailable": sorted(used - usable), "problems": D.problems(layout, rev.widgets),
+                  "needs": D.needs(layout, rev.widgets)})
 
 
 @_api(gallery=True)
@@ -1002,11 +1009,26 @@ async def g_problems(request: Request):
 
 # --- pages ---------------------------------------------------------------------------------------
 
+_assets = {"at": 0.0, "v": ""}
+
+
+def _asset_version() -> str:
+    """A stamp of the static files (their newest change), added to the pages' asset URLs (?v=): a changed file
+    gets a new URL, so a browser never keeps an old stylesheet beside a new script. Rechecked every 2 seconds."""
+    import time as _t
+
+    now = _t.time()
+    if now - _assets["at"] > 2:
+        newest = max((f.stat().st_mtime for f in STATIC.rglob("*") if f.is_file()), default=0.0)
+        _assets.update(at=now, v=hashlib.sha256(str(newest).encode()).hexdigest()[:10])
+    return _assets["v"]
+
+
 def _page(template: str, request: Request, **ctx) -> HTMLResponse:
     user = request.headers.get("x-auth-request-preferred-username") or request.headers.get("x-auth-request-user")
     if not user:
         return HTMLResponse(f"Sign in at https://widgets.{DOMAIN}", status_code=401)
-    html = templates.get_template(template).render(user=user, public_url=PUBLIC_URL, gitea=GITEA_PUBLIC,
+    html = templates.get_template(template).render(user=user, public_url=PUBLIC_URL, gitea=GITEA_PUBLIC, v=_asset_version(),
                                                ref=request.query_params.get("_ref") or "main", **ctx)
     return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 

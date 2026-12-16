@@ -116,6 +116,7 @@ def check_shape(d) -> list[dict]:
 
 def _check_layout(p: list, where: str, lay: dict, fids: set) -> None:
     ids: dict[str, dict] = {}
+    boxes: list[tuple] = []
     for spot, it in _items(lay):
         w = f"{where}.{spot}"
         if not isinstance(it, dict) or not ID.match(str(it.get("id", ""))):
@@ -132,6 +133,11 @@ def _check_layout(p: list, where: str, lay: dict, fids: set) -> None:
             _problem(p, "error", f"{w}.{it['id']}", f"attributes an item can't set: {', '.join(sorted(bad))}")
         if spot == "canvas":
             _check_box(p, f"{w}.{it['id']}", it)
+            place = (it.get("x"), it.get("y"), it.get("w"), it.get("h"))
+            twin = next((o for o, pl in boxes if pl == place), None)
+            if twin:
+                _problem(p, "warning", f"{w}.{it['id']}", f"it covers {twin} exactly: only one of them shows")
+            boxes.append((it["id"], place))
     for spot, it in _items(lay):
         if not isinstance(it, dict):
             continue
@@ -236,6 +242,13 @@ def problems(d, widgets: dict) -> list[dict]:
 
 def has_errors(p: list[dict]) -> bool:
     return any(x["level"] == "error" for x in p)
+
+
+def needs(d: dict, widgets: dict) -> dict[str, list[str]]:
+    """Each widget's required parameters: <pg-dashboard> holds a widget back (no request, no error) until its
+    bindings give it all of them (a card waits for a location to be picked)."""
+    return {n: [q["name"] for q in widgets[n].get("params") or [] if q.get("required")]
+            for n in sorted(widgets_used(d)) if n in widgets and any(q.get("required") for q in widgets[n].get("params") or [])}
 
 
 def filter_values(d: dict, widgets: dict, scope=None) -> list[dict]:
