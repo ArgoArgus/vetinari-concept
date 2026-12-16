@@ -348,6 +348,7 @@ button:disabled { opacity: .4; cursor: default; }
 /* A drawer over the map (a dashboard's overlay drawer): its controls, toolbar and credits stay in the part showing. */
 .pg .maplibregl-ctrl-top-right, .pg .maplibregl-ctrl-bottom-right { right: var(--pg-inset-right, 0px); transition: right .2s; }
 .pg .maplibregl-ctrl-top-left, .pg .maplibregl-ctrl-bottom-left { left: var(--pg-inset-left, 0px); transition: left .2s; }
+.pg .maplibregl-ctrl-bottom-left, .pg .maplibregl-ctrl-bottom-right { bottom: var(--pg-inset-bottom, 0px); }
 
 .pg-toolbar button::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 4px; height: 2px; border-radius: 999px;
   background: var(--_accent); transform: scaleX(0); transition: transform .2s; }
@@ -1230,6 +1231,7 @@ class PgDashboard extends HTMLElement {
     this.items = new Map();     // item id -> {spec, node}
     this.foldButton = null;
     this.reloads = {};          // filter id -> reloads of its dropdowns' options (filters it depends on changed)
+    for (const d of Object.values(this.drawers || {})) d.sized?.disconnect();
     this.drawers = {};
     const canvas = el("div", {class: "canvas", part: "canvas"});
     const cells = [...(lay.canvas || [])];
@@ -1361,6 +1363,11 @@ class PgDashboard extends HTMLElement {
    *  it keeps its buttons, legend and credits in the part still showing. */
   inset(side) {
     const d = this.drawers[side];
+    if (d.mode === "sheet") {   // a bottom sheet (a phone): the map's bottom corners sit above it
+      if (!d.sized) { d.sized = new ResizeObserver(() => this.inset(side)); d.sized.observe(d.node); }
+      d.canvas.style.setProperty("--pg-inset-bottom", d.node.hidden ? "0px" : `${d.node.offsetHeight + 8}px`);
+      return;
+    }
     const covers = d.mode === "overlay" && d.open && !d.node.hidden;
     d.canvas.style.setProperty(`--pg-inset-${side}`, covers ? `${d.width}px` : "0px");
   }
