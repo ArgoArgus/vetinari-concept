@@ -13,10 +13,10 @@ export const C = {
   ink: INK, muted: MUTED, line: LINE,
   btn: `${BTN} ${LINE} bg-surface ${INK} hover:border-cprimary dark:bg-surface-dark`,
   primary: `${BTN} border-cprimary bg-cprimary text-on-cprimary hover:brightness-110`,
-  ghost: `${BTN} border-transparent bg-transparent ${MUTED} hover:bg-surface-alt hover:text-on-surface-strong dark:hover:bg-white/10 dark:hover:text-on-surface-dark-strong`,
+  ghost: `${BTN} border-transparent bg-transparent ${MUTED} hover:bg-black/5 hover:text-on-surface-strong dark:hover:bg-white/10 dark:hover:text-on-surface-dark-strong`,
   danger: `${BTN} ${LINE} bg-transparent text-danger hover:border-danger`,
   small: "px-2 py-1 text-xs",
-  icon: `inline-grid size-6 shrink-0 place-items-center rounded-radius border border-transparent text-xs leading-none ${MUTED} hover:bg-surface-alt hover:text-danger dark:hover:bg-white/10`,
+  icon: `inline-grid size-6 shrink-0 place-items-center rounded-radius border border-transparent text-xs leading-none ${MUTED} hover:bg-black/5 hover:text-danger dark:hover:bg-white/10`,
   input: `w-full min-w-0 rounded-radius border ${LINE} bg-surface px-2.5 py-1.5 text-sm ${INK} dark:bg-surface-dark
     focus:outline-2 focus:-outline-offset-1 focus:outline-cprimary disabled:opacity-60`,
   // the same without a width, for a field that sizes to its content or a flex row (two width utilities on one
@@ -32,9 +32,10 @@ export const C = {
   err: "text-sm text-danger",
   code: `rounded bg-surface-alt px-1.5 py-0.5 font-mono text-[11px] ${MUTED} dark:bg-surface-dark`,
   seg: `inline-flex shrink-0 overflow-hidden rounded-radius border ${LINE}`,
-  // Hover: a tint the page doesn't have in either theme (the dark page is surface-dark itself), the text brightens;
+  // Hover: a tint that shows in either theme (surface-alt is near white on a white bar; the dark page is
+  // surface-dark itself), the text brightens;
   // the chosen one keeps its colour and only lightens (a hover grey replaced it).
-  segBtn: `px-3 py-1.5 text-sm ${MUTED} transition-colors hover:bg-surface-alt hover:text-on-surface-strong
+  segBtn: `px-3 py-1.5 text-sm ${MUTED} transition-colors hover:bg-black/5 hover:text-on-surface-strong
     dark:hover:bg-white/10 dark:hover:text-on-surface-dark-strong aria-pressed:bg-cprimary aria-pressed:text-on-cprimary
     aria-pressed:hover:bg-cprimary aria-pressed:hover:text-on-cprimary aria-pressed:hover:brightness-110
     dark:aria-pressed:hover:bg-cprimary dark:aria-pressed:hover:text-on-cprimary`,
