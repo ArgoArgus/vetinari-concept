@@ -272,7 +272,7 @@ def demo_market_overview(location_type=None, region=None, category=None, subcate
         mix["share"] = mix.revenue / total
         return [
             Kpi({"n": len(locs), "visits": locs.visits.sum(), "revenue": locs.revenue.sum()},
-                value=["n", "visits", "revenue"], label=["Your locations", "Visits, last 7 days", "Sales a month"],
+                value=["n", "visits", "revenue"], label=["Your locations", "Visits, 7 days", "Sales a month"],
                 format=["int", "compact", MONEY]),
             List(mix, title="What they sell", label="label", value="revenue", format=MONEY, bar=True,
                  color="colour", emit={"category": "category"}),
@@ -282,6 +282,7 @@ def demo_market_overview(location_type=None, region=None, category=None, subcate
     by_ward = (gaps.dropna(subset=["ward_id"]).groupby(["ward_id", "ward"], as_index=False)
                .agg(pings=("pings", "sum"), places=("pings", "size")).sort_values("pings", ascending=False).head(5))
     by_ward["note"] = by_ward.places.map(lambda n: f"{n} busy place{'s' if n > 1 else ''}, none of yours within 600 m")
+    by_ward["colour"] = STATUS_COLOURS["busy, none of yours nearby"]      # as the squares on the map
     w, p = narrowed("l", location_type, region)
     s, sp = sales_sql(category, subcategory)
     regions = movement_regions(region)      # a ward is in scope by its own region (scopes_demo.py)
@@ -294,13 +295,13 @@ def demo_market_overview(location_type=None, region=None, category=None, subcate
     wards["note"] = wards.sellers.map(lambda n: f"{n} location{'s' if n > 1 else ''} sell it")
     out = [Kpi({"sellers": len(sellers), "of": len(sellers) / len(locs), "revenue": sellers.revenue.sum(),
                 "visits": sellers.visits.sum()},
-               value=["sellers", "revenue", "visits"], label=[f"Locations selling {what}", "Sales a month",
-                                                              "Visits at them, 7 days"],
+               value=["sellers", "revenue", "visits"], label=[f"Selling {what}", "Sales a month",
+                                                              "Visits there, 7 days"],
                caption=[f"{len(sellers) / len(locs):.0%} of your {len(locs)}", None, None],
                format=["int", MONEY, "compact"])]
     if len(by_ward):
         out.append(List(by_ward, title=f"Busy, but nowhere to buy {what}", label="ward", subtitle="note",
-                        value="pings", format="compact", bar=True, emit={"ward_id": "ward_id"}))
+                        value="pings", format="compact", bar=True, color="colour", emit={"ward_id": "ward_id"}))
     if len(wards):
         out.append(List(wards, title="Where it sells best", label="ward", subtitle="note", value="revenue",
                         format=MONEY, bar=True, emit={"ward_id": "ward_id"}))
@@ -367,7 +368,8 @@ def demo_market_area(ward_id=None, area=None, location_type=None, region=None, c
     if mix.here.notna().any():
         mix = mix.fillna({"here": 0})
         mix["vs"] = mix.here / mix.here.sum() - mix.revenue / mix.revenue.sum()
-        mix["note"] = mix.vs.map(lambda v: f"{v * 100:+.0f} points against Centurion")
+        mix["note"] = mix.vs.map(lambda v: "as in Centurion" if abs(v) < 0.005
+                                 else f"{v * 100:+.0f} points against Centurion")
         mix["share"] = mix.here / mix.here.sum()
         out.append(List(mix.sort_values("here", ascending=False), title="What sells here", label="label",
                         subtitle="note", value="share", format="percent:0", bar=True, color="colour",

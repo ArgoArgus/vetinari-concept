@@ -1258,10 +1258,18 @@ function itemSettings() {
     const flag = (k, label) => h("label", {class: C.check}, h("input", {type: "checkbox", class: "accent-cprimary", checked: !!A[k],
       onchange: (e) => change(() => { if (e.target.checked) A[k] = true; else delete A[k]; })}), label);
     look.push(h("div", {class: "flex flex-wrap gap-4"}, flag("fill", "fill its space (maps)"), flag("frameless", "no frame")),
-      two(field("Header", select({onchange: (e) => change(() => { if (e.target.value) A.header = e.target.value; else delete A.header; })},
-          option("", "the widget's title"), option("none", "none", A.header === "none"))),
+      two(field("Header", select({onchange: (e) => change(() => {
+        if (e.target.value === "custom") A.header = (m && m.title) || spec.widget;
+        else if (e.target.value) A.header = e.target.value; else delete A.header;
+      })},
+          option("", "the widget's title"), option("custom", "my own words", !!A.header && A.header !== "none"),
+          option("none", "none", A.header === "none"))),
         field("Map buttons", select({onchange: (e) => change(() => { if (e.target.value) A["map-controls"] = e.target.value; else delete A["map-controls"]; })},
           ...["", "top-left", "top-right", "bottom-left", "bottom-right"].map((v) => option(v, v || "default (top right)", (A["map-controls"] || "") === v))))));
+    // A header in the dashboard's own words (a widget's title is the gallery's: "Demo category mix")
+    if (A.header && A.header !== "none")
+      look.push(field("Header text", h("input", {class: C.input, value: A.header, maxlength: 80,
+        onchange: (e) => change(() => { const v = e.target.value.trim(); if (v) A.header = v; else delete A.header; })})));
     params.push(...paramEditors(spec, m));
   }
   const needed = (m?.params || []).filter((q) => q.required && !(spec.params || {})[q.name] && !(spec.params || {})["*"]).length;

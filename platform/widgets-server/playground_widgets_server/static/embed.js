@@ -221,6 +221,13 @@ const CSS = `
 .block h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--_muted);
   margin: 0 0 8px; }
 .kpis { display: grid; gap: var(--_gap); grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+/* Even rows: 4 tiles as 4 or 2+2, 6 as 6, 3+3 or 2+2+2 (never 3+1 or 5+1), by the room the block has. */
+.block-kpi { container-type: inline-size; }
+.kpis.n4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kpis.n6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@container (max-width: 560px) { .kpis.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 860px) { .kpis.n6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 440px) { .kpis.n6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .kpi-item { background: var(--_surface-2); border: 1px solid var(--_line); border-radius: calc(var(--_radius) - 2px);
   padding: 10px 12px; min-width: 0; border-left: 3px solid var(--_primary); }
 .kpi-label { font-size: 12px; color: var(--_muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -435,7 +442,9 @@ function markdown(md) {
 // --- blocks ------------------------------------------------------------------------------
 
 // A sparkline: the figure's recent history, its last point marked; coloured by how the trend reads.
-function spark(values, good) {
+/** A sparkline. Its colour is the tile's delta's (`tone`), so the line and the arrow never disagree; without a
+ *  delta, its first value against its last. */
+function spark(values, good, toneOf = null) {
   const ns = "http://www.w3.org/2000/svg";
   const v = values.map((x) => (typeof x === "number" && isFinite(x) ? x : null));
   const nums = v.filter((x) => x !== null);
@@ -444,7 +453,7 @@ function spark(values, good) {
   const x = (k) => (k / (v.length - 1)) * W, y = (n) => H - 3 - (hi > lo ? ((n - lo) / (hi - lo)) * (H - 6) : (H - 6) / 2);
   const pts = v.map((n, k) => (n === null ? null : [x(k), y(n)])).filter(Boolean);
   const first = nums[0], last = nums[nums.length - 1];
-  const tone = last === first ? "flat" : (last > first) === (good !== "down") ? "good" : "bad";
+  const tone = toneOf || (last === first ? "flat" : (last > first) === (good !== "down") ? "good" : "bad");
   const svg = document.createElementNS(ns, "svg");
   svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("class", `spark ${tone}`); svg.setAttribute("aria-hidden", "true");
@@ -462,6 +471,8 @@ function spark(values, good) {
 
 const RENDER = {
   kpi(b) {
+    const toneOf = (i) => (typeof i.delta === "number" && isFinite(i.delta)
+      ? (i.delta === 0 ? "flat" : (i.delta > 0) === (i.good !== "down") ? "good" : "bad") : null);
     const delta = (i) => {
       if (!("delta" in i)) return null;
       const d = i.delta;
@@ -471,13 +482,13 @@ const RENDER = {
       return el("span", {class: `delta ${tone}`, title: `${d > 0 ? "Up" : d < 0 ? "Down" : "No change"} ${shown}`},
         `${d > 0 ? "▲" : d < 0 ? "▼" : "■"} ${shown}`);
     };
-    return el("div", {class: "kpis"}, b.items.map((i) => el("div", {class: "kpi-item"},
+    return el("div", {class: `kpis n${b.items.length}`}, b.items.map((i) => el("div", {class: "kpi-item"},
       el("div", {class: "kpi-label", text: i.label ?? ""}),
       el("div", {class: typeof i.value === "string" && i.value.length > 12 ? "kpi-value words" : "kpi-value",
         text: fmt(i.value, i.format)}),
       (i.caption !== null && i.caption !== undefined) || "delta" in i
         ? el("div", {class: "kpi-caption"}, delta(i), i.caption !== null && i.caption !== undefined ? ` ${i.caption}` : null) : null,
-      Array.isArray(i.spark) && i.spark.length > 1 ? spark(i.spark, i.good) : null)));
+      Array.isArray(i.spark) && i.spark.length > 1 ? spark(i.spark, i.good, toneOf(i)) : null)));
   },
   text(b) {
     return el("div", {class: "md"}, markdown(b.markdown));
@@ -836,7 +847,10 @@ class PgWidget extends HTMLElement {
   }
 
   frame(children, title, meta) {
-    const head = this.getAttribute("header") === "none" || !title ? null
+    // header="none" leaves it out; any other value is the header's text (a dashboard's own words for it)
+    const own = this.getAttribute("header");
+    if (own && own !== "none") title = own;
+    const head = own === "none" || !title ? null
       : el("div", {class: "head", part: "head"}, el("h2", {text: title}), meta ? el("span", {class: "meta", text: meta}) : null);
     return el("div", {class: "frame", part: "frame"}, head, children);
   }

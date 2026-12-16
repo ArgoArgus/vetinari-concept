@@ -167,8 +167,10 @@ function overlays(b, ctx, dark, tilesFor = (o) => o.tiles) {
         "heatmap-weight": o.weight
           ? ["interpolate", ["linear"], ["ln", ["+", 1, ["coalesce", ["to-number", ["get", o.weight]], 1]]], 0, 0.05, 9, 1]
           : 1,
-        "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], 0, 2, 5, 7, 8, 14, 11, 22, 14, 30],
-        "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 0, 0.6, 12, 1.4],
+        // Dense sources (a cell every ~100 m) pile up under a wide radius and saturate to one flat blob: a
+        // radius near the spacing at city zooms, and a low intensity, keep the busy places apart from the rest.
+        "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], 0, 2, 5, 5, 8, 9, 11, 13, 13, 18, 15, 30],
+        "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 0, 0.5, 11, 0.85, 14, 1.4],
         "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"], ...ramp.flatMap((c, j) => [j / (ramp.length - 1), c])],
         "heatmap-opacity": o.opacity ?? 0.85,
         ...(h3 ? h3Paint(o, dark) : {}),

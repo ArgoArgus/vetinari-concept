@@ -87,7 +87,7 @@
             }
           },
           "attrs": {
-            "header": "none"
+            "header": "At a glance"
           }
         },
         {
@@ -114,6 +114,9 @@
             "view": {
               "value": "treemap"
             }
+          },
+          "attrs": {
+            "header": "Where the money is"
           }
         },
         {
@@ -137,6 +140,9 @@
             "subcategory": {
               "filter": "subcategory"
             }
+          },
+          "attrs": {
+            "header": "Over time"
           }
         },
         {
@@ -166,6 +172,9 @@
             "show": {
               "filter": "map"
             }
+          },
+          "attrs": {
+            "header": "Your locations"
           }
         },
         {
@@ -186,6 +195,9 @@
             "category": {
               "filter": "category"
             }
+          },
+          "attrs": {
+            "header": "Seasonality"
           }
         },
         {
@@ -212,6 +224,9 @@
             "months": {
               "filter": "months"
             }
+          },
+          "attrs": {
+            "header": "Rising and falling"
           }
         },
         {
@@ -235,6 +250,9 @@
             "months": {
               "filter": "months"
             }
+          },
+          "attrs": {
+            "header": "From regions to categories"
           }
         },
         {
@@ -258,6 +276,9 @@
             "subcategory": {
               "filter": "subcategory"
             }
+          },
+          "attrs": {
+            "header": "Bought together"
           }
         },
         {
@@ -284,6 +305,9 @@
             "months": {
               "filter": "months"
             }
+          },
+          "attrs": {
+            "header": "Price against takings"
           }
         },
         {
@@ -310,6 +334,9 @@
             "months": {
               "filter": "months"
             }
+          },
+          "attrs": {
+            "header": "Leading locations"
           }
         }
       ],
