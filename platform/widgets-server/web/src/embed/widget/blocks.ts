@@ -114,11 +114,14 @@ function table(b: TableBlock, ctx: BlockCtx): HTMLElement {
 
 /** A block drawn by its own bundle, loaded when it is first drawn (absolute: it resolves against the widget
  *  server from any host page). */
-type Mount = { mount(box: HTMLElement, b: Block, ctx: BlockCtx): unknown };
-function lazyBlock(kind: "chart" | "map", b: ChartBlock | MapBlock, ctx: BlockCtx, fallback: number): HTMLElement {
+/** The bundles' own types (type-only: nothing of them is bundled here). */
+type Bundles = { chart: typeof import("../../blocks/chart"); map: typeof import("../../blocks/map") };
+type Drawn = { chart: ChartBlock; map: MapBlock };
+type Mount<K extends keyof Bundles> = (box: HTMLElement, b: Drawn[K], ctx: BlockCtx) => unknown;
+function lazyBlock<K extends keyof Bundles>(kind: K, b: Drawn[K], ctx: BlockCtx, fallback: number): HTMLElement {
   const box = el("div", {class: kind, style: `height:${b.height || fallback}px`});
-  ctx.lazy(box, () => (import(new URL(`/static/js/blocks/${kind}.js`, import.meta.url).href) as Promise<Mount>)
-    .then((m) => m.mount(box, b, ctx)));
+  ctx.lazy(box, () => (import(new URL(`/static/js/blocks/${kind}.js`, import.meta.url).href) as Promise<Bundles[K]>)
+    .then((m) => (m.mount as Mount<K>)(box, b, ctx)));
   return box;
 }
 

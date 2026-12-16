@@ -17,6 +17,7 @@ platform/widgets-server/
       builder/           its modules: state, edit, page, palette, stage, snap, preview, inspector,
                          problems, history, publish, changes, dialogs, panels, list, layout, api, types
       gallery.ts         the gallery pages
+      gallery-api.ts     the gallery API's answers (types only), for the gallery and the builder
       ui.ts              shared class strings and DOM helpers (bundled into builder and gallery)
       blocks/chart.ts    ECharts blocks (loaded when a widget has a chart)
       blocks/map.ts      MapLibre blocks (loaded when a widget has a map)
@@ -52,6 +53,9 @@ platform/widgets-server/
 4. **Strict everywhere and unit tests** (done 16 Dec): no `@ts-nocheck` left; `any` only for what the vendored
    libraries hand back (ECharts, MapLibre, H3). Tests for the pure parts in `web/test/` (auto height `tops`,
    `fmt`, markdown `parse`, what a draft `changes`): `test.sh` bundles them with esbuild and runs Node's own
-   test runner (no test dependencies), in `task web` and `task test`. Left to tidy: the chart and map block
-   fields (`ChartSpec`, `MapSpec`, GeoJSON) are local to their modules while `embed/types.ts` keeps those
-   blocks open; the gallery's API shapes overlap the builder's (`Tenant`, `Embed`).
+   test runner (no test dependencies), in `task web` and `task test`.
+   Shared types: `embed/types.ts` describes every block the API sends, charts and maps included (with
+   GeoJSON and tile overlays), and `gallery-api.ts` the gallery API's answers (widgets, parameters, tenants,
+   embed keys) for the gallery and the builder alike. Both follow the Python side, and an SDK test
+   (`test_the_front_end_types_know_every_field_sent`) fails when a block or a widget description sends a
+   field they don't declare.

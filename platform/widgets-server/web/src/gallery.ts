@@ -4,77 +4,10 @@
 
 import {C, pill, h, fill, INK, MUTED, LINE} from "./ui";
 import type {Attrs, Kid} from "./ui";
-import type {ParamMeta, Tenant, WidgetMeta} from "./builder/types";
+import type {Available, Embed, LookupRow, ParamMeta, Refs, Tenant, TenantDetail, WidgetDetail, WidgetList, WidgetMeta} from "./gallery-api";
 
-// --- the gallery API's answers (only the fields these pages read) ---------------------------
-
-/** A widget parameter as the gallery API describes it (the builder's ParamMeta, plus the form's extras). */
-interface GalleryParam extends ParamMeta {
-  help?: string;
-  /** Its HTML attribute on <pg-widget> (snake_case as kebab-case). */
-  attribute: string;
-}
-/** A widget in the gallery's list: the builder's WidgetMeta with its parameters and requirements. */
-interface GalleryWidget extends WidgetMeta {
-  params: GalleryParam[];
-  requires?: string[];
-}
-/** One widget (/widgets/<name>): its list entry plus where it lives and how it runs. */
-interface WidgetDetail extends GalleryWidget {
-  module: string;
-  cache: number;
-  timeout: number;
-  ref: string;
-  revision: string;
-  example: Record<string, unknown>;
-  scoped?: Record<string, string>;
-}
-/** What the server has connected, for the "requires" chips. */
-interface Available { sources?: string[]; stores?: string[]; tiles?: string[] }
-interface WidgetList {
-  ref: string;
-  revision: string;
-  widgets: GalleryWidget[];
-  problems: { file: string; error: string; warning?: boolean }[];
-  categories?: Record<string, string>;
-  kinds?: Record<string, string>;
-  examples: Record<string, Record<string, unknown>>;
-  available: Available;
-}
-interface Refs {
-  pulls: { ref: string; number: number; title: string; author: string }[];
-  branches: { name: string }[];
-}
-interface LookupRow { value: string; label: unknown }
-interface EmbedKey { name: string; key: string; origins: string[]; widgets: string[] }
 /** The detail of a pg-widget:loaded / :error / :select event. */
 interface WidgetEventDetail { ms?: number; cached?: boolean; revision?: string; code?: string; message?: string; row?: unknown }
-/** A tenant in /tenants (the builder's Tenant, plus what this page shows). */
-interface TenantRow extends Tenant {
-  active?: boolean;
-  ends?: string;
-  provider?: string;
-  external_id?: string;
-  synced_at?: string;
-  grants?: Record<string, number>;
-}
-/** One tenant (/tenants/<id>): what it may see. */
-interface TenantDetail {
-  tenant: string;
-  name: string;
-  starts?: string;
-  ends?: string;
-  grants: Record<string, string[] | "all">;
-  columns: string[] | "all";
-  hidden_columns?: number;
-  datasets: string[];
-  data_schema?: string;
-  widgets: string[] | string;
-  dashboards?: { name: string; title: string; version?: number | null; rules: string[] }[];
-  widgets_usable: string[];
-  widgets_internal: string[];
-}
-
 const API = "/gallery-api/v1";
 const body = document.body;
 const PUBLIC = body.dataset.publicUrl;
@@ -131,7 +64,7 @@ function withRef(url: string): string {
   });
 })();
 
-function requiresChips(w: GalleryWidget, available: Available): HTMLElement[] {
+function requiresChips(w: WidgetMeta, available: Available): HTMLElement[] {
   const have = new Set([...(available.sources || []), ...(available.stores || []), ...(available.tiles || [])]);
   return (w.requires || []).map((s) => chip(have.has(s) ? "ok" : "warn", have.has(s) ? `${s} ✓` : `${s}: not connected`));
 }
@@ -145,12 +78,12 @@ const KIND_LABEL: Record<string, string> = {picker: "Picker", detail: "Detail", 
 // Kinds in the brand's colours: pickers primary blue, details teal, summaries orange.
 const KIND_CLASS: Record<string, string> = {picker: "bg-cprimary/15 text-cprimary-600 dark:text-cprimary", detail: "bg-csecondary/20 text-csecondary-800 dark:text-csecondary",
   summary: "bg-cdeepOrange/15 text-cdeepOrange"};
-function kindBadge(kind: string | undefined): HTMLSpanElement | null {
+function kindBadge(kind: string | null | undefined): HTMLSpanElement | null {
   return kind ? h("span", {class: `shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${KIND_CLASS[kind] || pill()}`,
     text: KIND_LABEL[kind] || kind}) : null;
 }
 
-function card(w: GalleryWidget, data: WidgetList): HTMLElement {
+function card(w: WidgetMeta, data: WidgetList): HTMLElement {
   const link = withRef(`/w/${w.name}`);
   const takes = w.params.filter(isIdParam).map((p) => p.name);
   return h("article", {class: `group flex flex-col overflow-hidden ${PANEL} transition hover:-translate-y-px hover:border-cprimary`, "data-name": w.name},
@@ -243,7 +176,7 @@ async function index(): Promise<void> {
 
 // --- one widget ----------------------------------------------------------------------------
 
-function input(p: GalleryParam, value: unknown, name: string): HTMLLabelElement {
+function input(p: ParamMeta, value: unknown, name: string): HTMLLabelElement {
   const id = `p-${p.name}`;
   let field: HTMLSelectElement | HTMLInputElement;
   if (p.choices) {
@@ -275,7 +208,7 @@ function input(p: GalleryParam, value: unknown, name: string): HTMLLabelElement 
 }
 
 // Python literals for the form's values, for the notebook and marimo snippets.
-function pyArgs(w: GalleryWidget, params: Record<string, unknown>): string[] {
+function pyArgs(w: WidgetMeta, params: Record<string, unknown>): string[] {
   return w.params.filter((p) => params[p.name] !== "" && params[p.name] !== null && params[p.name] !== undefined)
     .map((p) => {
       const v = params[p.name];
@@ -347,7 +280,7 @@ async function widgetPage(): Promise<void> {
   // View as a tenant (tenant-safe widgets): the preview and the pickers then answer as that tenant's pages would.
   if (w.tenant) {
     const sel = h("select", {id: "w-tenant", class: C.input}, h("option", {value: "", text: "internal (no tenant)"}));
-    get<{ tenants: TenantRow[] }>("/tenants").then((d) => {
+    get<{ tenants: Tenant[] }>("/tenants").then((d) => {
       for (const t of d.tenants.filter((x) => x.current))
         sel.append(h("option", {value: t.tenant, text: `${t.name} (${t.tenant})`}));
       sel.value = TENANT;
@@ -369,7 +302,7 @@ async function widgetPage(): Promise<void> {
     const drives = all.filter((x) => (w.emits || []).some((e) => x.params.some((p) => p.name === e)));
     const drivenBy = all.filter((x) => (x.emits || []).some((e) => takes.includes(e)));
     const none = (text: string) => h("span", {class: `text-xs ${MUTED}`, text});
-    const links = (list: GalleryWidget[]) => list.length ? list.map((x) => chip("link", x.title, {href: withRef(`/w/${x.name}`)})) : [none("none yet")];
+    const links = (list: WidgetMeta[]) => list.length ? list.map((x) => chip("link", x.title, {href: withRef(`/w/${x.name}`)})) : [none("none yet")];
     const row = (term: string, ...kids: Kid[]) => [h("dt", {class: `pt-0.5 ${LABEL}`, text: term}), h("dd", {class: "m-0 flex flex-wrap items-center gap-1"}, ...kids)];
     fill(document.getElementById("w-class")!,
       h("div", {class: `mb-3 flex flex-wrap items-center gap-1.5 text-sm font-semibold ${INK}`}, kindBadge(w.kind), h("span", {text: w.category || "Uncategorised"}),
@@ -394,7 +327,7 @@ async function widgetPage(): Promise<void> {
   const values = () => Object.fromEntries(w.params.map((p) => [p.name, (form.elements.namedItem(p.name) as HTMLInputElement | RadioNodeList | null)?.value ?? ""]));
   const theme = document.getElementById("w-theme") as HTMLSelectElement, palette = document.getElementById("w-palette") as HTMLSelectElement;
   const width = document.getElementById("w-width") as HTMLSelectElement, embed = document.getElementById("embed") as HTMLSelectElement;
-  let tab = "html", keys: EmbedKey[] = [];
+  let tab = "html", keys: Embed[] = [];
 
   const apply = () => {
     const v = values();
@@ -442,7 +375,7 @@ async function widgetPage(): Promise<void> {
         : kind === "error" ? `error ${d.code}: ${d.message || ""}` : `select: ${JSON.stringify(d.row).slice(0, 200)}`;
     });
   }
-  try { keys = await get<EmbedKey[]>("/embeds"); } catch (e) { keys = []; }
+  try { keys = await get<Embed[]>("/embeds"); } catch (e) { keys = []; }
   embed.replaceChildren(...keys.map((k) => h("option", {value: k.name, text: k.name})),
     h("option", {value: "", text: "(none)"}));
   apply();
@@ -453,11 +386,11 @@ async function widgetPage(): Promise<void> {
 async function tenantsPage(): Promise<void> {
   const tbody = document.querySelector("#tenants tbody")!, detail = document.getElementById("tenant-detail")!;
   const cell = (extra = "") => `border-b ${LINE} px-2 py-2 align-top ${extra}`;
-  let data: { tenants: TenantRow[] };
-  try { data = await get<{ tenants: TenantRow[] }>("/tenants"); } catch (e) { fill(tbody, h("tr", {}, h("td", {colspan: "4", class: cell(C.err), text: (e as Error).message}))); return; }
-  const state = (t: TenantRow): string => !t.active ? "inactive" : t.current ? "current" : (t.ends && t.ends < new Date().toISOString().slice(0, 10)) ? "ended" : "not started";
-  const statePill = (t: TenantRow) => h("span", {class: pill(({current: "ok", "not started": "warn"} as Record<string, "ok" | "warn">)[state(t)] || "bad"), text: state(t)});
-  const dims = (t: TenantRow) => Object.entries(t.grants || {}).map(([d, n]) => `${d} ${n}`).join(", ") || "none";
+  let data: { tenants: Tenant[] };
+  try { data = await get<{ tenants: Tenant[] }>("/tenants"); } catch (e) { fill(tbody, h("tr", {}, h("td", {colspan: "4", class: cell(C.err), text: (e as Error).message}))); return; }
+  const state = (t: Tenant): string => !t.active ? "inactive" : t.current ? "current" : (t.ends && t.ends < new Date().toISOString().slice(0, 10)) ? "ended" : "not started";
+  const statePill = (t: Tenant) => h("span", {class: pill(({current: "ok", "not started": "warn"} as Record<string, "ok" | "warn">)[state(t)] || "bad"), text: state(t)});
+  const dims = (t: Tenant) => Object.entries(t.grants || {}).map(([d, n]) => `${d} ${n}`).join(", ") || "none";
   if (!data.tenants.length)
     fill(tbody, h("tr", {}, h("td", {colspan: "4", class: cell(MUTED),
       text: "No tenants yet: entitlements.tenants is empty (see the widget docs, \"Tenants\")."})));
@@ -475,7 +408,7 @@ async function tenantsPage(): Promise<void> {
     rows.forEach((tr, i) => { const t = data.tenants[i]; tr.hidden = !!q && ![t.name, t.tenant, t.provider].join(" ").toLowerCase().includes(q); });
   };
 
-  async function show(t: TenantRow): Promise<void> {
+  async function show(t: Tenant): Promise<void> {
     rows.forEach((tr) => tr.toggleAttribute("data-on", tr.dataset.tenant === t.tenant));
     history.replaceState(null, "", `?tenant=${encodeURIComponent(t.tenant)}`);
     fill(detail, h("p", {class: MUTED, text: "Loading…"}));

@@ -1,5 +1,6 @@
 import datetime as dt
 import decimal
+import re
 import pandas as pd
 import pytest
 
@@ -339,6 +340,52 @@ def test_host_attributes_match_the_embed_script():
     listed = re.search(r"const RESERVED = new Set\(\[(.*?)\]\);", js.read_text(), re.S).group(1)
     assert set(re.findall(r'"([a-z-]+)"', listed)) == HOST_ATTRIBUTES
 
+
+
+def _ts_fields(file: str, name: str) -> set[str]:
+    """The fields a TypeScript interface of the widget server's front end declares (with BlockBase's for a block)."""
+    from pathlib import Path
+
+    ts = Path(__file__).resolve().parents[3] / "platform/widgets-server/web/src" / file
+    if not ts.exists():
+        pytest.skip(f"{file} isn't next to the helpers (not in the platform repository)")
+    text = ts.read_text()
+    m = re.search(rf"interface {name}\b([^{{]*)\{{(.*?)\n\}}", text, re.S)
+    fields = set(re.findall(r"^\s+([a-z_]+)\??:", m.group(2), re.M))
+    if "BlockBase" in m.group(1):
+        fields |= _ts_fields(file, "BlockBase")
+    return fields
+
+
+def test_the_front_end_types_know_every_field_sent(no_basemap, tile_server):
+    """What the blocks and the gallery API send is declared in the front end's types (embed/types.ts,
+    gallery-api.ts): a field added here is added there."""
+    def sent(name, *dicts):
+        missing = set().union(*(d.keys() for d in dicts)) - _ts_fields(*name)
+        assert not missing, f"{name[1]} in {name[0]} doesn't declare {sorted(missing)}"
+
+    df = pd.DataFrame({"day": ["a", "b"], "state": ["x", "y"], "state_name": ["X", "Y"], "n": [1, 2], "m": [3, 4]})
+    sent(("embed/types.ts", "ChartBlock"),
+         w.Chart(df, kind="bar", x="day", y="n", series="state", labels={"state": "state_name"}).to_json([]),
+         w.Chart(df, kind="scatter", x="n", y="m", size="m", label="day").to_json([]),
+         w.Chart(df, kind="treemap", path=["state", "day"], value="n").to_json([]),
+         w.Chart(df, kind="sankey", source="day", target="state", value="n",
+                 nodes=pd.DataFrame({"id": ["a", "b", "x", "y"], "g": [1, 1, 2, 2]}), node="id", group="g").to_json([]),
+         w.Chart(df, kind="heatmap", x="day", y="state", value="n").to_json([]),
+         w.Chart(df, kind="gauge", value="n").to_json([]))
+    places = pd.DataFrame({"name": ["x"], "lat": [-33.9], "lng": [18.4], "visits": [5]})
+    m = w.Map(places, label="name", size="visits", shade="visits", popup=["name"], emit={"place": "name"},
+              overlays=[w.Tiles("tiles", "sites", minzoom=14, popup=["name"])]).to_json([])
+    sent(("embed/types.ts", "MapBlock"), m)
+    sent(("embed/types.ts", "Overlay"), *m["overlays"])
+
+    @w.widget(title="t", params={"region": w.Param(str, choices={"n": "North"}, example="n", scope="region")})
+    def typed(region):
+        return w.Text("x")
+
+    described = typed.__widget__.describe()
+    sent(("gallery-api.ts", "WidgetMeta"), described)
+    sent(("gallery-api.ts", "ParamMeta"), *described["params"])
 
 
 def test_hexagon_tiles(tile_server):

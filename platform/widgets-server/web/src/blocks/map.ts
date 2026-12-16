@@ -2,71 +2,11 @@
 // A raster basemap (Mapbox with the playground's public token, or CARTO),
 // points and shapes from the widget, and any raw layers it adds.
 import * as maplibregl from "/static/vendor/maplibre-gl-6.16.0/maplibre-gl.mjs";
-import type {BlockCtx, MapBlock, Params} from "../embed/types";
+import type {BlockCtx, Bounds, Coords, Feature, FeatureCollection, Geometry, MapBlock, Overlay, Params, Position} from "../embed/types";
 
-// --- what a map block carries (the rest of MapBlock, which types.ts leaves open) -------------------
-
-/** GeoJSON coordinates: a position, or nested arrays of them. */
-type Position = number[];
-type Coords = Position | Coords[];
-interface Geometry { type: string; coordinates: Coords }
-interface Feature { type: "Feature"; id?: string | number; properties: Record<string, unknown>; geometry: Geometry | null }
-interface FeatureCollection { type: "FeatureCollection"; features: Feature[] }
-/** [[west, south], [east, north]] */
-type Bounds = [[number, number], [number, number]];
 /** A MapLibre expression, layer or paint (plain JSON). */
 type Expr = unknown[];
 type Json = Record<string, unknown>;
-
-interface BasemapTiles { tiles?: string[]; attribution?: string }
-
-/** A vector tile overlay (Tiles(...) on the Python side). */
-interface Overlay {
-  tiles: string[];
-  server?: string | null;
-  source?: string | null;
-  name?: string | null;
-  layer?: string;
-  kind?: string | null;
-  color?: string | null;
-  colors?: Record<string, string> | null;
-  weight?: string | null;
-  fields?: string[] | null;
-  opacity?: number | null;
-  paint?: Json | null;
-  filter?: unknown;
-  minzoom?: number | null;
-  maxzoom?: number | null;
-  drill?: string | null;
-  emit?: Record<string, string> | null;
-  id_field?: string | null;
-  label?: string | null;
-  popup?: string[] | null;
-}
-
-interface MapSpec extends MapBlock {
-  points: FeatureCollection;
-  shapes: FeatureCollection;
-  overlays?: Overlay[] | null;
-  layers?: Json[] | null;
-  basemap?: { light?: BasemapTiles; dark?: BasemapTiles } | null;
-  name?: string | null;
-  format?: string | null;
-  legend?: boolean;
-  colored?: boolean;
-  colors?: Record<string, string> | null;
-  shade_by?: string | null;
-  shade_colors?: [string, string] | null;
-  shade_range?: [unknown, unknown] | null;
-  size_by?: string | null;
-  size_range?: [unknown, unknown] | null;
-  bounds?: Bounds | null;
-  focus?: Bounds | null;
-  center?: [number, number] | null;
-  zoom?: number | null;
-  fullscreen?: boolean;
-  draw?: string | null;
-}
 
 /** One layer of the legend (and of the layer switch). */
 interface LayerGroup { key: string; name: string; ids: string[]; parts: string[] }
@@ -94,7 +34,7 @@ function cssVar(host: HTMLElement, name: string, fallback: string): string {
   return v || fallback;
 }
 
-function basemap(b: MapSpec, dark: boolean): { tiles: string[]; attribution: string } {
+function basemap(b: MapBlock, dark: boolean): { tiles: string[]; attribution: string } {
   const bm = (b.basemap || {})[dark ? "dark" : "light"] || {};
   const tiles = (bm.tiles || []).filter((t) => TILE_HOSTS.some((re) => re.test(t)));
   return {tiles, attribution: bm.attribution || ""};
@@ -203,7 +143,7 @@ function hexagons(map: MapValue, o: Overlay, id: string, h3: MapValue): FeatureC
   return {type: "FeatureCollection", features};
 }
 
-function overlays(b: MapSpec, ctx: BlockCtx, dark: boolean, tilesFor = (o: Overlay): string[] => o.tiles): { sources: Json; layers: Json[] } {
+function overlays(b: MapBlock, ctx: BlockCtx, dark: boolean, tilesFor = (o: Overlay): string[] => o.tiles): { sources: Json; layers: Json[] } {
   const allowed = (ctx.layout && ctx.layout.tile_hosts) || [];
   const primary = cssVar(ctx.host, "--_primary", "#007BC2");
   const surface = cssVar(ctx.host, "--_surface", "#ffffff");
@@ -269,7 +209,7 @@ function overlays(b: MapSpec, ctx: BlockCtx, dark: boolean, tilesFor = (o: Overl
   return {sources, layers};
 }
 
-function style(b: MapSpec, ctx: BlockCtx, dark: boolean, tilesFor: (o: Overlay) => string[]): Json {
+function style(b: MapBlock, ctx: BlockCtx, dark: boolean, tilesFor: (o: Overlay) => string[]): Json {
   const bm = basemap(b, dark);
   const ov = overlays(b, ctx, dark, tilesFor);
   const colors = ctx.palette();
@@ -308,7 +248,7 @@ function style(b: MapSpec, ctx: BlockCtx, dark: boolean, tilesFor: (o: Overlay) 
   };
 }
 
-function bounds(b: MapSpec): Bounds | null {
+function bounds(b: MapBlock): Bounds | null {
   const pts: Position[] = [];
   const walk: (c: Coords) => void = (c) => (typeof c[0] === "number" ? pts.push(c as Position) : (c as Coords[]).forEach(walk));
   for (const f of b.points.features.concat(b.shapes.features)) if (f.geometry) walk(f.geometry.coordinates);
@@ -364,7 +304,7 @@ interface Paints { shaded: boolean; radius: Expr; cats: [unknown, string][]; ran
 
 /** How the widget's own points and shapes are coloured and sized: by category (`color`, with fixed `colors`), by a
  *  number from light to dark (`shade`: properties.s, 0..1) and as bubbles (`size`: properties.r, 0..1 by area). */
-function paints(b: MapSpec, ctx: BlockCtx, dark: boolean): Paints {
+function paints(b: MapBlock, ctx: BlockCtx, dark: boolean): Paints {
   const colors = ctx.palette();
   const primary = cssVar(ctx.host, "--_primary", "#007BC2");
   const fixed = b.colors || {};
@@ -381,12 +321,12 @@ function paints(b: MapSpec, ctx: BlockCtx, dark: boolean): Paints {
       ? ["match", ["to-string", ["get", "color"]], ...cats.flatMap((c, i) => [String(c), colourOf(c, i)]), primary] : primary};
 }
 
-function categories(b: MapSpec): unknown[] {
+function categories(b: MapBlock): unknown[] {
   return [...new Set(b.points.features.concat(b.shapes.features).map((f) => f.properties.color)
     .filter((c) => c !== null && c !== undefined))];
 }
 
-function radius(b: MapSpec): Expr {
+function radius(b: MapBlock): Expr {
   if (!b.size_by) return ["interpolate", ["linear"], ["zoom"], 4, 4, 12, 7];
   const r = ["to-number", ["get", "r"], 0];
   return ["interpolate", ["linear"], ["zoom"], 9, ["+", 2, ["*", 9, r]], 12, ["+", 3, ["*", 20, r]], 16, ["+", 5, ["*", 34, r]]];
@@ -394,7 +334,7 @@ function radius(b: MapSpec): Expr {
 
 /** The map's layers: the widget's own points and shapes, and each overlay (by name: a tenant's map draws one
  *  overlay per granted region and type, all of one source, as one layer). [{key, name, ids, swatches (html)}] */
-function layerGroups(b: MapSpec, ctx: BlockCtx, dark: boolean): LayerGroup[] {
+function layerGroups(b: MapBlock, ctx: BlockCtx, dark: boolean): LayerGroup[] {
   const p = paints(b, ctx, dark);
   const fmt = ctx.fmt;
   const groups: LayerGroup[] = [];
@@ -435,7 +375,7 @@ function layerGroups(b: MapSpec, ctx: BlockCtx, dark: boolean): LayerGroup[] {
 
 /** The legend, which is also the layer switch: what each layer's colours, shading and sizes mean, and (with more
  *  than one layer) a box to turn each off and on. In a corner the controls don't use. */
-function legend(box: HTMLElement, b: MapSpec, ctx: BlockCtx, dark: boolean, corner: string, hidden: Set<string>,
+function legend(box: HTMLElement, b: MapBlock, ctx: BlockCtx, dark: boolean, corner: string, hidden: Set<string>,
                 onToggle: (g: LayerGroup, on: boolean) => void): HTMLDivElement | null {
   box.querySelectorAll(".pg-map-legend").forEach((n) => n.remove());
   if (b.legend === false) return null;
@@ -510,8 +450,7 @@ const LEGEND_CSS = `.pg-map-legend .i { display: inline-flex; align-items: cente
 .pg-map-legend .i > i.o.s { width: 6px; height: 6px; } .pg-map-legend .i > i.o.l { width: 14px; height: 14px; }
 .pg-map-legend b { font-weight: 600; margin-right: 2px; }`;
 
-export async function mount(box: HTMLElement, block: MapBlock, ctx: BlockCtx): Promise<void> {
-  const b = block as MapSpec;
+export async function mount(box: HTMLElement, b: MapBlock, ctx: BlockCtx): Promise<void> {
   const root = ctx.host.shadowRoot!;
   const css = await sheet();
   if (!root.adoptedStyleSheets.includes(css)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, css];

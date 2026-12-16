@@ -1,47 +1,9 @@
 // Chart blocks: ECharts (vendored, loaded only when a widget has a chart).
 import * as echarts from "/static/vendor/echarts-6.1.0/echarts.esm.min.mjs";
-import type { BlockCtx, ChartBlock } from "../embed/types";
+import type {BlockCtx, ChartBlock, DataTable} from "../embed/types";
 
-/** A block's table as the API sends it: column names, and rows in that order. */
-interface Table { columns: string[]; rows: unknown[][] }
 /** A row as an object ({column: value}). */
 type Row = Record<string, unknown>;
-
-/** A chart block: what the Python chart blocks send (widget-author JSON; each kind reads its own fields). */
-interface ChartSpec extends ChartBlock {
-  kind: string;
-  data: Table;
-  format?: string | null;
-  /** column -> the column holding its display text */
-  labels?: Record<string, string> | null;
-  /** name -> colour (a heatmap: low / mid / high) */
-  colors?: Record<string, string> | null;
-  option?: unknown;
-  /** param -> the column of the clicked row it takes */
-  emit?: Record<string, string> | null;
-  // charts over x and y
-  x: string;
-  y: string[];
-  horizontal?: boolean;
-  stack?: boolean;
-  size?: string | null;
-  label?: string | null;
-  series?: string | null;
-  series_keys?: Record<string, string> | null;
-  // treemap / sunburst (and gauge: value)
-  path: string[];
-  value: string;
-  // sankey / graph
-  nodes?: Table;
-  source: string;
-  target: string;
-  node: string;
-  group?: string | null;
-  // heatmap
-  cells: { x: string; y: string; value: string };
-  // gauge
-  max?: number | null;
-}
 
 /** What ECharts passes a formatter or a click handler (the fields read here; values are ECharts'). */
 interface EchartsParams {
@@ -92,7 +54,7 @@ function clean(v: unknown): unknown {
 }
 
 /** The block's rows as objects ({column: value}). */
-function records(data: Table | undefined): Row[] {
+function records(data: DataTable | undefined): Row[] {
   return (data?.rows || []).map((r) => Object.fromEntries(data!.columns.map((c, i) => [c, r[i]])));
 }
 
@@ -100,14 +62,15 @@ function records(data: Table | undefined): Row[] {
  *  down to it) for clicks. Top-level nodes take their named colour. */
 interface TreeNode { name: string; key: string; value: number; children: TreeNode[]; row: Row }
 interface TreeItem { name: string; key: string; value: number; row: Row; children?: TreeItem[] }
-function tree(b: ChartSpec, named: Named) {
+function tree(b: ChartBlock, named: Named) {
+  const path = b.path!, value = b.value!;     // sent with these kinds
   const roots: TreeNode[] = [], index = new Map<string, TreeNode>();
   const shown = b.labels || {};
   for (const r of records(b.data)) {
     let level = roots, key = "";
     const row: Row = {};
-    const v = Number(r[b.value]) || 0;
-    for (const col of b.path) {
+    const v = Number(r[value]) || 0;
+    for (const col of path) {
       const name = r[col];
       if (name === null || name === undefined || name === "") break;
       row[col] = name;
@@ -131,7 +94,7 @@ function tree(b: ChartSpec, named: Named) {
 }
 
 /** The chart's ECharts option. */
-function option(b: ChartSpec, ctx: BlockCtx): unknown {
+function option(b: ChartBlock, ctx: BlockCtx): unknown {
   const fmt = ctx.fmt;
   const host = ctx.host;
   const ink = css(host, "--_ink", "#171717"), muted = css(host, "--_muted", "#525252"), line = css(host, "--_line", "#e5e5e5");
@@ -170,15 +133,16 @@ function option(b: ChartSpec, ctx: BlockCtx): unknown {
   }
 
   if (b.kind === "sankey" || b.kind === "graph") {
-    const links = records(b.data).filter((r) => r[b.source] !== null && r[b.target] !== null);
-    const nodeRows = new Map(records(b.nodes).map((r): [string, Row] => [String(r[b.node]), r]));
+    const source = b.source!, target = b.target!, value = b.value!, node = b.node!;   // sent with these kinds
+    const links = records(b.data).filter((r) => r[source] !== null && r[target] !== null);
+    const nodeRows = new Map(records(b.nodes).map((r): [string, Row] => [String(r[node]), r]));
     const names: string[] = [];
     const seen = new Map<string, string>();   // node name -> the column it first appears in
-    for (const r of links) for (const col of [b.source, b.target]) {
+    for (const r of links) for (const col of [source, target]) {
       const n = String(r[col]);
       if (!seen.has(n)) { seen.set(n, col); names.push(n); }
     }
-    for (const n of nodeRows.keys()) if (!seen.has(n)) { seen.set(n, b.node); names.push(n); }
+    for (const n of nodeRows.keys()) if (!seen.has(n)) { seen.set(n, node); names.push(n); }
     const groups = [...new Set(names.map((n) => nodeRows.get(n)?.[b.group!]).filter((g) => g !== null && g !== undefined))].map(String);
     const colourOf = (n: string, i: number) => {
       if (b.colors && b.colors[n]) return b.colors[n];
@@ -187,7 +151,7 @@ function option(b: ChartSpec, ctx: BlockCtx): unknown {
     };
     const sizes = names.map((n) => Number(nodeRows.get(n)?.[b.size!]) || 0);
     const top = Math.max(0, ...sizes);
-    const shownCol = (b.labels || {})[b.node];
+    const shownCol = (b.labels || {})[node];
     const display = (n: string) => {
       const t = shownCol ? nodeRows.get(n)?.[shownCol] : null;
       return t !== null && t !== undefined && t !== "" ? String(t) : n;
@@ -202,11 +166,11 @@ function option(b: ChartSpec, ctx: BlockCtx): unknown {
         value: b.size ? sizes[i] : undefined,
         category: b.group && nodeRows.get(n)?.[b.group] !== undefined ? groups.indexOf(String(nodeRows.get(n)![b.group])) : undefined,
         label: {show: !b.size || sizes[i] >= top * 0.12}} : {})}));
-    const vmax = Math.max(0, ...links.map((r) => Number(r[b.value]) || 0));
-    const edges = links.map((r) => ({source: String(r[b.source]), target: String(r[b.target]), value: Number(r[b.value]) || 0,
-      row: {[b.source]: r[b.source], [b.target]: r[b.target], [b.value]: r[b.value]},
-      ...(b.kind === "graph" ? {lineStyle: {width: 0.8 + 5 * ((Number(r[b.value]) || 0) / (vmax || 1)),
-        opacity: 0.2 + 0.5 * ((Number(r[b.value]) || 0) / (vmax || 1))}} : {})}));
+    const vmax = Math.max(0, ...links.map((r) => Number(r[value]) || 0));
+    const edges = links.map((r) => ({source: String(r[source]), target: String(r[target]), value: Number(r[value]) || 0,
+      row: {[source]: r[source], [target]: r[target], [value]: r[value]},
+      ...(b.kind === "graph" ? {lineStyle: {width: 0.8 + 5 * ((Number(r[value]) || 0) / (vmax || 1)),
+        opacity: 0.2 + 0.5 * ((Number(r[value]) || 0) / (vmax || 1))}} : {})}));
     const tip = {...tooltip, trigger: "item", formatter: (p: EchartsParams) => p.dataType === "edge"
       ? `${escape(display(p.data.source))} ↔ ${escape(display(p.data.target))}<br><b>${escape(fmt(p.data.value, b.format))}</b>`
       : `${escape(display(p.name))}${p.value !== undefined && p.value !== null ? `<br><b>${escape(fmt(p.value, b.format))}</b>` : ""}`};
@@ -227,7 +191,7 @@ function option(b: ChartSpec, ctx: BlockCtx): unknown {
   }
 
   if (b.kind === "heatmap") {
-    const c = b.cells;
+    const c = b.cells!;   // sent with heatmaps
     const rows = records(b.data);
     const xs = [...new Set(rows.map((r) => r[c.x]))], ys = [...new Set(rows.map((r) => r[c.y]))];
     const vals = rows.map((r) => Number(r[c.value])).filter(isFinite);
@@ -254,11 +218,14 @@ function option(b: ChartSpec, ctx: BlockCtx): unknown {
         emphasis: {itemStyle: {borderColor: ink, borderWidth: 1.5}}}]};
   }
 
+  // the kinds left are x against y: they always send x (the first column when none was given)
+  const xCol = b.x!;
+
   if (b.kind === "radar") {
     const rows = records(b.data);
     const top = Math.max(0, ...rows.flatMap((r) => b.y.map((y) => Number(r[y]) || 0)));
     return {...base, tooltip: {...tooltip, trigger: "item"}, legend: {...legend, bottom: 0},
-      radar: {indicator: rows.map((r) => ({name: String(r[b.x]), max: top * 1.1 || 1})), radius: "66%", center: ["50%", "48%"],
+      radar: {indicator: rows.map((r) => ({name: String(r[xCol]), max: top * 1.1 || 1})), radius: "66%", center: ["50%", "48%"],
         axisName: {color: muted, fontSize: 11}, splitLine: {lineStyle: {color: line}}, axisLine: {lineStyle: {color: line}},
         splitArea: {areaStyle: {color: ["transparent"]}}},
       series: [{type: "radar", symbolSize: 4, data: b.y.map((y, i) => ({name: y, value: rows.map((r) => r[y]),
@@ -268,7 +235,7 @@ function option(b: ChartSpec, ctx: BlockCtx): unknown {
   if (b.kind === "gauge") {
     const v = b.data?.rows?.[0]?.[0];
     return {...base, series: [{type: "gauge", min: 0, max: b.max || 100, startAngle: 215, endAngle: -35, radius: "92%",
-      center: ["50%", "58%"], progress: {show: true, width: 14, roundCap: true, itemStyle: {color: named(b.value, 0)}},
+      center: ["50%", "58%"], progress: {show: true, width: 14, roundCap: true, itemStyle: {color: named(b.value!, 0)}},
       axisLine: {roundCap: true, lineStyle: {width: 14, color: [[1, line]]}}, pointer: {show: false},
       axisTick: {show: false}, splitLine: {show: false}, axisLabel: {show: false}, anchor: {show: false}, title: {show: false},
       detail: {valueAnimation: true, offsetCenter: [0, "0%"], fontSize: 26, fontWeight: 700, color: ink,
@@ -278,7 +245,7 @@ function option(b: ChartSpec, ctx: BlockCtx): unknown {
   const source = [b.data.columns, ...b.data.rows];
   const valueAxis = {type: "value", axisLabel: {color: muted, formatter: (v: unknown) => fmt(v, b.format)},
     splitLine: {lineStyle: {color: line}}, axisLine: {show: false}};
-  const xi = b.data.columns.indexOf(b.x), shownX = (b.labels || {})[b.x];
+  const xi = b.data.columns.indexOf(xCol), shownX = (b.labels || {})[xCol];
   const si = shownX ? b.data.columns.indexOf(shownX) : -1;
   const xText = si >= 0 ? new Map(b.data.rows.map((r): [string, unknown] => [String(r[xi]), r[si]])) : null;
   const catAxis = {type: "category", axisLabel: {color: muted, hideOverlap: true,
@@ -294,10 +261,10 @@ function option(b: ChartSpec, ctx: BlockCtx): unknown {
   if (b.kind === "pie" || b.kind === "funnel") {
     const names = b.data.rows.map((r) => r[0]);
     const color = (p: EchartsParams) => named(String(names[p.dataIndex]), p.dataIndex);
-    if (b.kind === "funnel") return merge(xy, {series: [{type: "funnel", encode: {itemName: b.x, value: b.y[0]},
+    if (b.kind === "funnel") return merge(xy, {series: [{type: "funnel", encode: {itemName: xCol, value: b.y[0]},
       top: 30, bottom: 6, left: "8%", width: "84%", gap: 2, sort: "descending", minSize: "8%",
       label: {position: "inside", color: "#fff", formatter: (p: EchartsParams) => `${p.name}`}, itemStyle: {color, borderColor: surface, borderWidth: 1}}]});
-    return merge(xy, {series: [{type: "pie", radius: ["45%", "72%"], encode: {itemName: b.x, value: b.y[0]},
+    return merge(xy, {series: [{type: "pie", radius: ["45%", "72%"], encode: {itemName: xCol, value: b.y[0]},
       label: {color: muted}, itemStyle: {color, borderColor: surface, borderWidth: 2}}]});
   }
   const kind = b.kind === "area" ? "line" : b.kind;
@@ -308,12 +275,12 @@ function option(b: ChartSpec, ctx: BlockCtx): unknown {
       const r = p.data || [];
       const head = li >= 0 ? `<b>${escape(r[li])}</b><br>` : "";
       const yv = r[b.data.columns.indexOf(p.seriesName)];
-      return `${head}${escape(p.seriesName)}: ${escape(fmt(yv, b.format))}<br>${escape(b.x)}: ${escape(fmt(r[xi]))}` +
+      return `${head}${escape(p.seriesName)}: ${escape(fmt(yv, b.format))}<br>${escape(xCol)}: ${escape(fmt(r[xi]))}` +
         (zi >= 0 ? `<br>${escape(b.size)}: ${escape(fmt(r[zi], b.format))}` : "");
     }};
   }
   const series = b.y.map((y, i) => ({
-    type: kind, name: y, encode: b.horizontal ? {y: b.x, x: y} : {x: b.x, y},
+    type: kind, name: y, encode: b.horizontal ? {y: xCol, x: y} : {x: xCol, y},
     stack: b.stack ? "total" : undefined, smooth: kind === "line" ? 0.2 : undefined, showSymbol: false,
     areaStyle: b.kind === "area" ? {opacity: b.stack ? 0.55 : 0.25} : undefined,
     symbolSize: kind !== "scatter" ? undefined
@@ -327,7 +294,7 @@ function option(b: ChartSpec, ctx: BlockCtx): unknown {
   }));
   // A scatter over numbers spreads its points by value (a category axis would space them evenly).
   const numericX = kind === "scatter" && b.data.rows.some((r) => typeof r[xi] === "number");
-  const xAxis = numericX ? {...valueAxis, scale: true, axisLabel: {color: muted}, name: b.x, nameLocation: "middle",
+  const xAxis = numericX ? {...valueAxis, scale: true, axisLabel: {color: muted}, name: xCol, nameLocation: "middle",
     nameGap: 26, nameTextStyle: {color: muted}} : b.horizontal ? valueAxis : catAxis;
   if (numericX) xy.grid = {...xy.grid, bottom: 24};
   return merge(xy, {xAxis, yAxis: b.horizontal ? catAxis : valueAxis, series});
@@ -339,14 +306,14 @@ function escape(s: unknown): string {
 
 /** What a click selected, as a row ({column: value}): a node's or cell's own row, a data row, or (a stacked or
  *  pivoted chart) the clicked series' name under the series column. */
-function clicked(b: ChartSpec, p: EchartsParams): Row | null | undefined {
+function clicked(b: ChartBlock, p: EchartsParams): Row | null | undefined {
   if (p.data && isObject(p.data) && isObject(p.data.row)) return p.data.row;
   let row = Array.isArray(p.data) ? Object.fromEntries(b.data.columns.map((c, i) => [c, p.data[i]])) : p.data;
   if (b.series && row && p.seriesName) row = {...row, [b.series]: (b.series_keys || {})[p.seriesName] ?? p.seriesName};
   return row;
 }
 
-export function mount(box: HTMLElement & { pgChart?: unknown }, b: ChartSpec, ctx: BlockCtx): void {
+export function mount(box: HTMLElement & { pgChart?: unknown }, b: ChartBlock, ctx: BlockCtx): void {
   let chart: any = null;   // the ECharts instance
   const fit = new ResizeObserver(() => chart?.resize());
   fit.observe(box);

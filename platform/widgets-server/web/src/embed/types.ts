@@ -9,6 +9,8 @@ export type Params = Record<string, unknown>;
 interface BlockBase {
   title?: string | null;
   span?: number | "full";
+  /** {param: column}: what a click on a row (a bar, a point, a feature) emits */
+  emit?: Record<string, string> | null;
 }
 
 export interface KpiItem {
@@ -43,7 +45,6 @@ export interface TableBlock extends BlockBase {
   type: "table";
   columns: TableColumn[];
   rows: unknown[][];
-  emit?: Record<string, string> | null;
   page_size?: number;
 }
 
@@ -55,9 +56,121 @@ export interface CarouselBlock extends BlockBase {
   fit?: "cover" | "contain";
 }
 
-/** Charts and maps are drawn by their own bundles (blocks/chart.ts, blocks/map.ts), which read the rest. */
-export interface ChartBlock extends BlockBase { type: "chart"; height?: number; [field: string]: unknown }
-export interface MapBlock extends BlockBase { type: "map"; height?: number; [field: string]: unknown }
+/** A block's rows as the API sends them: column names, and rows in that order. */
+export interface DataTable { columns: string[]; rows: unknown[][] }
+
+export type ChartKind = "bar" | "line" | "area" | "scatter" | "pie" | "treemap" | "sunburst" | "sankey" | "graph" | "heatmap"
+  | "radar" | "gauge" | "funnel";
+
+/** A chart (Chart in _blocks.py; drawn by blocks/chart.ts). Every kind sends the fields up to `labels`; the
+ *  others come with the kinds that read them. */
+export interface ChartBlock extends BlockBase {
+  type: "chart";
+  kind: ChartKind;
+  height: number;
+  data: DataTable;
+  format: string | null;
+  /** x against y (empty for the shaped kinds below); with `series`, y is the series' names */
+  x: string | null;
+  y: string[];
+  series: string | null;
+  stack: boolean;
+  horizontal: boolean;
+  /** raw ECharts option merged over the generated one */
+  option: unknown;
+  /** name -> colour (a heatmap: low / mid / high) */
+  colors: Record<string, string> | null;
+  /** column -> the column holding its display text */
+  labels: Record<string, string> | null;
+  /** series shown by their label: label -> the value a click emits */
+  series_keys?: Record<string, string>;
+  /** x against y without series: a bubble size and a point label */
+  size?: string | null;
+  label?: string | null;
+  /** treemap, sunburst: the levels, top first; their value (also gauge's) */
+  path?: string[];
+  value?: string;
+  /** sankey, graph: one row per link; nodes, one row each, by `node` (size and group colour them) */
+  source?: string;
+  target?: string;
+  nodes?: DataTable;
+  node?: string;
+  group?: string | null;
+  /** heatmap: the columns of each cell */
+  cells?: { x: string; y: string; value: string };
+  /** gauge: its top */
+  max?: number;
+}
+
+// GeoJSON, as much of it as the maps read.
+export type Position = number[];
+export type Coords = Position | Coords[];
+export interface Geometry { type: string; coordinates: Coords }
+export interface Feature { type: "Feature"; id?: string | number; properties: Record<string, unknown>; geometry: Geometry | null }
+export interface FeatureCollection { type: "FeatureCollection"; features: Feature[] }
+/** [[west, south], [east, north]] */
+export type Bounds = [[number, number], [number, number]];
+
+/** A vector tile overlay on a map (Tiles(...) in _blocks.py, or a dataset's points). */
+export interface Overlay {
+  kind: string | null;
+  tiles: string[];
+  layer: string;
+  server: string | null;
+  private?: boolean;
+  name?: string | null;
+  source?: string | null;
+  fields?: string[] | null;
+  filters?: Record<string, unknown>;
+  color?: string | null;
+  colors?: Record<string, string> | null;
+  weight?: string | null;
+  minzoom?: number | null;
+  maxzoom?: number | null;
+  label?: string | null;
+  popup?: string[] | null;
+  opacity?: number | null;
+  /** MapLibre paint and filter, as plain JSON */
+  paint?: Record<string, unknown> | null;
+  filter?: unknown;
+  emit?: Record<string, string> | null;
+  /** the boundary level a click drills into */
+  drill?: string | null;
+  /** a dataset's points: which dataset, its id property, and whether it thins out at low zoom */
+  dataset?: string;
+  id_field?: string | null;
+  low_zoom?: unknown;
+}
+
+/** A map (Map in _blocks.py; drawn by blocks/map.ts). */
+export interface MapBlock extends BlockBase {
+  type: "map";
+  height: number;
+  points: FeatureCollection;
+  shapes: FeatureCollection;
+  overlays: Overlay[];
+  /** raw MapLibre layers added on top */
+  layers: Record<string, unknown>[];
+  basemap: { light?: { tiles?: string[]; attribution?: string }; dark?: { tiles?: string[]; attribution?: string } } | null;
+  name: string | null;
+  format: string | null;
+  legend: boolean;
+  /** coloured by a column (colors: value -> colour) rather than shaded */
+  colored: boolean;
+  colors: Record<string, string> | null;
+  shade_by: string | null;
+  shade_colors: string[] | null;
+  shade_range?: [number, number] | null;
+  size_by: string | null;
+  size_range?: [number, number] | null;
+  bounds: Bounds | null;
+  focus: Bounds | null;
+  center: [number, number] | null;
+  zoom: number | null;
+  fullscreen: boolean;
+  /** a drawn area: the parameter it sets */
+  draw: string | null;
+}
 
 export type Block = KpiBlock | TextBlock | EmptyBlock | ListBlock | TableBlock | CarouselBlock | ChartBlock | MapBlock;
 export type BlockType = Block["type"];
