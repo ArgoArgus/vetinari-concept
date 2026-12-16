@@ -23,9 +23,9 @@ def _():
     `query()` instead (the comment in the next cell).
 
     - **Your data in marimo's panels:** the Data sources panel lists only connections a notebook
-      defines itself. Insert the snippet *Playground: my data* (Snippets, in the left bar): one
-      connection per source and store you may use, to browse tables and run SQL cells. `query()` needs
-      none of them.
+      defines itself. Insert the snippet *Playground: my data* (Ctrl+K, "snippets": Helper panel >
+      Snippets; pick it, then *Insert snippet*) and run it: one connection per source and store you may
+      use, to browse tables and run SQL cells. `query()` needs none of them.
     - **What `playground_helpers` is:** the package these imports come from, installed with your
       server. Read it in `~/reference/playground_helpers` (read-only), or `help(run)`.
     """)
