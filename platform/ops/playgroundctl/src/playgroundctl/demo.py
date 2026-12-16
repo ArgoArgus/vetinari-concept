@@ -22,6 +22,7 @@ demo-setup again changes nothing that works. All of it is DEMO-ONLY.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -115,9 +116,12 @@ def embed_args(name: str) -> argparse.Namespace:
 
 
 # The demo's files in projects/ (the copy of the projects repository; demo-remove takes exactly these off main).
-DEMO_FILES = ["widgets/demo_locations.py", "widgets/demo_admin.py", "widgets/demo_products.py", "widgets/demo_market.py",
-              "widgets/scopes_demo.py", "pipelines/pipelines/assets/demo_tenants.py",
+DEMO_FILES = ["widgets/demo", "pipelines/pipelines/assets/demo_tenants.py",
               "pipelines/pipelines/assets/demo_location_measurement.py"]
+# Where the demo's widgets were before widgets/demo/ (one file per group): taken off main by demo-publish and
+# demo-remove, so a cluster seeded before the move doesn't have every widget twice.
+RETIRED_FILES = ["widgets/demo_locations.py", "widgets/demo_admin.py", "widgets/demo_products.py",
+                 "widgets/demo_market.py", "widgets/scopes_demo.py"]
 
 
 def files_root() -> Path:
@@ -462,20 +466,31 @@ def start_automation(timeout: int = 720) -> str:
 
 def wait_for_widgets(root: Path, timeout: int = 180) -> None:
     """The widget server syncs main every few seconds; the dashboards are checked against, and the embeds name,
-    its demo widgets: wait until its copy has every widget file of the set, as it is here."""
-    files = {Path(f).name: (root / f).read_bytes() for f in DEMO_FILES if f.startswith("widgets/")}
+    its demo widgets: wait until its copy of widgets/demo is this one's (and the retired files are gone)."""
+    want = {f.relative_to(root / "widgets").as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in widgets.files_under(root, ["widgets/demo"])}
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if all(widget_file(name) == data for name, data in files.items()):
+        have = synced_widgets()
+        if have is not None and all(have.get(k) == v for k, v in want.items()) \
+                and not any(Path(r).relative_to("widgets").as_posix() in have for r in RETIRED_FILES):
             return
         time.sleep(5)
-    say(f"demo: the widget server hasn't synced the demo widgets ({', '.join(files)}) yet; carrying on")
+    say(f"demo: the widget server hasn't synced widgets/demo ({len(want)} files) yet; carrying on")
 
 
-def widget_file(name: str) -> bytes | None:
-    proc = b.run(["kubectl", "-n", "vetinari", "exec", "deploy/widgets", "--", "cat",
-                  f"/git/repo/current/widgets/{name}"], check=False)
-    return proc.stdout.encode() if proc.returncode == 0 else None
+def synced_widgets() -> dict[str, str] | None:
+    """The widget server's copy of main's widgets/: {path in widgets/: sha256} (None if it can't be read)."""
+    proc = b.run(["kubectl", "-n", "vetinari", "exec", "deploy/widgets", "-c", "widgets", "--", "sh", "-c",
+                  "cd /git/repo/current/widgets && find . -type f \\( -name '*.py' -o -name '*.md' \\) "
+                  "-not -path '*/__pycache__/*' -exec sha256sum {} +"], check=False)
+    if proc.returncode != 0:
+        return None
+    out = {}
+    for line in proc.stdout.splitlines():
+        digest, _, path = line.partition("  ")
+        out[path.removeprefix("./")] = digest
+    return out
 
 
 def cmd_demo_publish(a: argparse.Namespace) -> None:
@@ -488,6 +503,7 @@ def cmd_demo_publish(a: argparse.Namespace) -> None:
     # This repository is the source: files that differ on main are replaced (the ops image is built from the
     # checkout before any chart upgrades, so the hook's copy is the current one). --add-only: only what main lacks.
     widgets.cmd_publish_projects(publish_args(root, update=not getattr(a, "add_only", False)))
+    widgets.remove_from_main(RETIRED_FILES)
     wait_for_widgets(root)
     publish_dashboards(add_only=getattr(a, "add_only", False))    # before the embeds that list them
     for name in EMBEDS:
@@ -529,6 +545,7 @@ def cmd_demo_remove(a: argparse.Namespace) -> None:
     root = files_root()
     if root.is_dir():
         widgets.cmd_unpublish_projects(publish_args(root))
+        widgets.remove_from_main(RETIRED_FILES)
     else:
         say(f"demo: no {root} here: run demo-remove from the repository's root to remove the demo's files")
     if TILES in tiles.mirror():

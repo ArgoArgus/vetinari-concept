@@ -1,4 +1,4 @@
-"""The market on the map (projects/widgets/demo_market.py) and its dashboard, Market Map: the widgets load with
+"""The market on the map (projects/widgets/demo/market/) and its dashboard, Market Map: the widgets load with
 the rest of the demo set without problems, take the same parameters as the others, and the dashboard wires up.
 (Their queries run against the live demo database; they are checked by rendering them in the cluster.)"""
 

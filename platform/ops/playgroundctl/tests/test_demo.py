@@ -117,7 +117,9 @@ def test_the_demo_files_are_published_from_projects(tmp_path, monkeypatch):
     assert str(demo.files_root()) == "projects"
     import pathlib
     root = pathlib.Path(__file__).parents[4] / "projects"
-    assert all((root / f).is_file() for f in demo.DEMO_FILES)
+    assert all((root / f).exists() for f in demo.DEMO_FILES)
+    assert len(list((root / "widgets" / "demo").rglob("*.py"))) > 20       # the widgets, one per file, and helpers
+    assert not any((root / f).exists() for f in demo.RETIRED_FILES)      # taken off main, gone from here too
 
 
 def test_the_automation_sensor_is_started_once_it_exists(monkeypatch):

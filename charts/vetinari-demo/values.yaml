@@ -10,7 +10,7 @@ demo:
     image: ghcr.io/cloudnative-pg/postgis:18.6-3.7.0-standard-trixie
     storage: 2Gi
   # Martin, the demo's tile server: private (no route; only the widget server may reach it, which applies
-  # tenants' grants through widgets/scopes_demo.py). platform/versions.yaml.
+  # tenants' grants through widgets/demo/scopes.py). platform/versions.yaml.
   martin:
     enabled: true
     image: ghcr.io/maplibre/martin:1.16.1

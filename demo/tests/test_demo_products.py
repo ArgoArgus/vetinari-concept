@@ -1,4 +1,4 @@
-"""The product widgets (demo_products.py) and the Category Pulse dashboard, over the seed's own made-up data: each
+"""The product widgets (projects/widgets/demo/products/) and the Category Pulse dashboard, over the seed's own made-up data: each
 query is answered from the seed's tables, worked out in pandas, so the widgets see data shaped like the real thing."""
 
 import datetime as dt
@@ -139,7 +139,7 @@ class FakeQuery:
 def fake(found, data, monkeypatch):
     q = FakeQuery(data)
     for mod in list(sys.modules.values()):
-        if getattr(mod, "__name__", "").startswith("demo_p"):
+        if getattr(mod, "__name__", "").startswith("demo_p."):
             monkeypatch.setattr(mod, "query", q, raising=False)
     from playground_helpers import maps
     from types import SimpleNamespace

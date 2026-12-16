@@ -4,7 +4,7 @@ Martin, the demo's tile server: the locations and the movement heatmap, from
 demo-db's PostGIS (function sources demo_locations and demo_movement, which
 filter in the database). Private: no route, and only the widget server may
 connect, which serves its tiles to every map and forces a tenant's grants onto
-them (widgets/scopes_demo.py). Registered by demo-publish
+them (widgets/demo/scopes.py). Registered by demo-publish
 (add-tiles demo-tiles --upstream http://martin-demo.<ns>.svc:3000).
 */ -}}
 apiVersion: v1

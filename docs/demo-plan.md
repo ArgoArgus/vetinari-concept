@@ -23,7 +23,7 @@ sources. Agreed on 15 December 2026; `OUTSTANDING.md` (section 2) tracks it.
 1. Widgets: the server's discovery already finds `scope_kind`, `tile_scope`
    and `dataset` in any widget file; a single file's `run()` now also loads
    the `scopes_*.py` and `datasets_*.py` next to it. The demo ships
-   `scopes_demo.py` and never edits the team's files.
+   `demo/scopes.py` and never edits the team's files.
 2. `playgroundctl publish-projects [--from DIR] [--update]` (`--update`
    replaces files that differ on main) and `unpublish-projects --from DIR`.
    The demo's files live in `projects/` like everything else in the projects
@@ -98,7 +98,7 @@ All named `demo-*`; tenant-safe unless noted.
 5. `demo-locations-admin` (internal, not tenant-safe): every location with its
    contact, to show what tenants don't see.
 
-What they sell (`demo_products.py`, 16 Dec), all tenant-safe, over the product tables, made for the
+What they sell (`widgets/demo/products/`, 16 Dec), all tenant-safe, over the product tables, made for the
 dashboard Category Pulse (`demo/dashboards/demo-category-pulse.json`): a pulse (six KPIs with year-on-year
 deltas and two years' sparklines), the category mix (treemap or sunburst), the trend (stacked by category or
 line; this year against last for one line), seasonality (a heatmap of each line's calendar months), the flow
@@ -107,7 +107,7 @@ map (revenue bubbles, growth shading, or the gaps: locations that don't sell wha
 sized by what they could take), top movers, price against takings (a bubble scatter with the market line),
 a leaderboard, insights in words, and one location's range against its peers (gauge, radar, gaps).
 
-The market on the map (`demo_market.py`, 16 Dec), for the dashboard Market Map
+The market on the map (`widgets/demo/market/`, 16 Dec), for the dashboard Market Map
 (`demo/dashboards/demo-market-map.json`): the map first, the products as a way to slice it. Last week's
 movement as heat under your locations (sized by what they take a month); choose a category or a line and the
 map shows who sells it, who doesn't, and the busy ~400 m places (movement) with none of yours selling it
@@ -115,7 +115,7 @@ within ~600 m. The sidebar: what your locations sell (click a category to choose
 many sell it, the wards that are busy but have nowhere to buy it, and where it sells best; a ward or a drawn
 area: its movement, pings per location serving it, what sells there against Centurion, and its locations.
 
-`scopes_demo.py`: the kind `demo_location` (resolves to `region` and
+`demo/scopes.py`: the kind `demo_location` (resolves to `region` and
 `location_type`) and a `tile_scope` for Martin's region- and type-filtered
 source.
 

@@ -384,27 +384,31 @@ def cmd_publish_projects(a: argparse.Namespace) -> None:
     say(f"projects: {message} on main ({body['commit']['sha'][:8]})")
 
 
+def remove_from_main(rels: list[str]) -> list[str]:
+    """Delete these paths from main (those that are there; nothing else). Returns the ones removed."""
+    token = _bot_token()
+    for attempt in range(3):
+        ops = [{"operation": "delete", "path": rel, "sha": have["sha"]} for rel in rels if (have := _on_main(token, rel))]
+        if not ops:
+            return []
+        status, body = _commit(token, ops, _summary("Remove", [o["path"] for o in ops]))
+        if status == 201:
+            say(f"projects: removed {len(ops)} file(s) from main ({body['commit']['sha'][:8]}): "
+                + ", ".join(o["path"] for o in ops))
+            return [o["path"] for o in ops]
+        if status not in (409, 422) or attempt == 2:
+            raise b.CommandError(f"commit to main: HTTP {status} {str(body)[:300]}")
+    return []
+
+
 def cmd_unpublish_projects(a: argparse.Namespace) -> None:
     """Remove a set's files (--from DIR) from main: only the paths the set has, never anything else."""
     files = project_files(a)
     if not files:
         say(f"nothing under {a.src}/{f', {a.src}/'.join(a.paths)}")
         return
-    token = _bot_token()
-    for attempt in range(3):
-        ops = [{"operation": "delete", "path": rel, "sha": have["sha"]}
-               for rel, _ in files if (have := _on_main(token, rel))]
-        if not ops:
-            say(f"projects: none of the {len(files)} file(s) is on main")
-            return
-        status, body = _commit(token, ops, _summary("Remove", [o["path"] for o in ops]))
-        if status == 201:
-            break
-        if status not in (409, 422) or attempt == 2:
-            raise b.CommandError(f"commit to main: HTTP {status} {str(body)[:300]}")
-    say(f"projects: removed {len(ops)} file(s) from main ({body['commit']['sha'][:8]}): "
-        + ", ".join(o["path"] for o in ops))
-
+    if not remove_from_main([rel for rel, _ in files]):
+        say(f"projects: none of the {len(files)} file(s) is on main")
 
 def add_parsers(sub) -> None:
     sp = sub.add_parser("add-embed", help="let a web app (its origins) show widgets: an embed key; run again to "

@@ -81,7 +81,7 @@ def fake(found, monkeypatch):
                         maps.Basemap("carto", [f"https://tiles/{style}/{{z}}/{{x}}/{{y}}.png"], "© test"))
     q = FakeQuery()
     for name, mod in list(sys.modules.items()):
-        if name.startswith("demo_t_"):
+        if name.startswith("demo_t."):
             monkeypatch.setattr(mod, "query", q, raising=False)
     return q
 
@@ -175,7 +175,7 @@ def test_a_location_outside_the_tenant_s_scope_is_not_found(found, fake, monkeyp
         return real(target, sql, **p)
 
     for name, mod in list(sys.modules.items()):
-        if name.startswith("demo_t_"):
+        if name.startswith("demo_t."):
             monkeypatch.setattr(mod, "query", with_depot, raising=False)
     with pytest.raises(_scope.NotInScope) as e:
         w.render(card, {"location_id": depot}, scope=HARBOR)
@@ -184,11 +184,11 @@ def test_a_location_outside_the_tenant_s_scope_is_not_found(found, fake, monkeyp
 
 
 def module(found, name):
-    return sys.modules[[m for m in sys.modules if m.startswith("demo_t_") and m.endswith(name)][0]]
+    return sys.modules[[m for m in sys.modules if m.startswith("demo_t.") and m.endswith(name)][0]]
 
 
 def test_a_drawn_area_becomes_a_closed_polygon_or_is_refused(found):
-    wkt = module(found, "demo_locations").area_wkt
+    wkt = module(found, "locations._locations").area_wkt
     assert wkt("28.1 -25.8,28.2 -25.8,28.2 -25.9") == "POLYGON((28.1 -25.8, 28.2 -25.8, 28.2 -25.9, 28.1 -25.8))"
     for bad in ("28.1 -25.8,28.2 -25.8", "x y,1 2,3 4", "28.1 -25.8 1,28.2 -25.8,28.2 -25.9", "500 1,1 1,2 2"):
         with pytest.raises(ValueError):

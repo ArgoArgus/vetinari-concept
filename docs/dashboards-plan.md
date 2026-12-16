@@ -331,7 +331,7 @@ with a search field when there are more. Inference covers most cases with nothin
 ## Category Pulse: how far the widgets and dashboards go (16 December 2026)
 
 A dashboard made to stretch them (`demo/dashboards/demo-category-pulse.json`, the widgets in
-`projects/widgets/demo_products.py`, over the seed's new product tables): 11 widgets on the canvas, three
+`projects/widgets/demo/products/`, over the seed's new product tables): 11 widgets on the canvas, three
 drawer states, six filters, and every click narrowing the page. What it needed, now in the platform:
 
 - Blocks: `Chart` kinds treemap, sunburst, sankey, graph (force-laid, draggable), heatmap, radar, gauge and

@@ -1,7 +1,6 @@
-"""DEMO: every demo location with its owner's contact, for the team only (docs/demo-plan.md).
+"""Demo locations (team): one of the demo's location widgets. What they share is in ../_common.py.
 
-Not tenant-safe (no tenant=True): customers' pages can't show it. It shows what the tenant widgets
-keep back: every region and type, and owner_contact, a governed column. Removed with the demo set.
+    check("~/projects/widgets/demo/locations/locations_admin.py")
 """
 
 from playground_helpers.widgets import Empty, Param, Table, query, widget
