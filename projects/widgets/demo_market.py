@@ -475,8 +475,12 @@ def demo_movement_summary(days=7, location_type=None, region=None, category=None
                caption=[f"on the {days} day{'s' if days > 1 else ''} before" if before else "no period before to compare",
                         None], format=["compact", None])]
     top = wards.head(8).copy()
-    top["note"] = [("—" if pd.isna(b) or not b else f"{(n - b) / b:+.0%} on the period before")
-                   for n, b in zip(top.now, top.before)]
+    def against(n, b):
+        if pd.isna(b) or not b:
+            return "no period before to compare"
+        c = (n - b) / b
+        return "level with the period before" if abs(c) < 0.005 else f"{c:+.0%} on the period before"
+    top["note"] = [against(n, b) for n, b in zip(top.now, top.before)]
     out.append(List(top, title="Busiest wards", label="ward", subtitle="note", value="now", format="compact", bar=True,
                     emit={"ward_id": "ward_id"}))
     what = chosen(category, subcategory)
