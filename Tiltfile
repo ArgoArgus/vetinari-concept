@@ -155,7 +155,7 @@ docker_build('playground-widgets', 'platform/widgets-server',
                                        'platform/widgets-server/playground_widgets_server/static/ui.js',
                                        'platform/widgets-server/playground_widgets_server/static/gallery.js',
                                        'platform/widgets-server/playground_widgets_server/static/builder.js',
-                                       'platform/widgets-server/playground_widgets_server/static/brand/vetinari.css'])])
+                                       'platform/widgets-server/playground_widgets_server/static/integration.html'])])
 
 # ---------------------------------------------------------------------------
 # The charts

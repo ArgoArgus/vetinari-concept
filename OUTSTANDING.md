@@ -67,8 +67,7 @@ and the wildcard Ingress.
       Done (16 Dec): the builder, the dashboards list, and the rest of the gallery (widgets, a widget,
       tenants, docs; `gallery.css` gone, shared `static/ui.js`); the home and demo pages (built by `task
       css`, committed, checked by `task validate`). Then the gallery's top bar and base type
-      and the integration page; `brand/vetinari.css` and the legacy layer are gone (16 Dec). Left: the
-      Tiltfile's CSS trigger still names `brand/vetinari.css` (harmless; next time the Tiltfile is edited).
+      and the integration page; `brand/vetinari.css` and the legacy layer are gone (16 Dec).
 - [ ] Dashboards, planned in `docs/dashboards-plan.md`: built by staff in the gallery (drag and
       drop, a freeform canvas per device type, left/right drawers), stored with versions, assigned
       by rules (named tenants, whole providers, tenants granted a value such as an outlet type),
