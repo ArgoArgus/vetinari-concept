@@ -199,12 +199,7 @@ function style(b, ctx, dark, tilesFor) {
   const colors = ctx.palette();
   const primary = cssVar(ctx.host, "--_primary", "#007BC2");
   const surface = cssVar(ctx.host, "--_surface", "#ffffff");
-  // Colour by category: the server put the category in properties.color.
-  const cats = [...new Set(b.points.features.concat(b.shapes.features).map((f) => f.properties.color)
-    .filter((c) => c !== null && c !== undefined))];
-  const colorExpr = b.colored && cats.length
-    ? ["match", ["to-string", ["get", "color"]], ...cats.flatMap((c, i) => [String(c), colors[i % colors.length]]), primary]
-    : primary;
+  const {colorExpr, radius, shaded} = paints(b, ctx, dark);
   return {
     version: 8,
     sources: {
@@ -220,15 +215,15 @@ function style(b, ctx, dark, tilesFor) {
       ...ov.layers,
       // Each geometry type in its own layer: a MultiPoint is dots, never a filled shape.
       {id: "shapes-fill", type: "fill", source: "shapes", filter: ["in", ["geometry-type"], ["literal", POLYGONS]],
-        paint: {"fill-color": colorExpr, "fill-opacity": 0.25}},
+        paint: {"fill-color": colorExpr, "fill-opacity": shaded ? 0.7 : 0.25}},
       {id: "shapes-line", type: "line", source: "shapes", filter: ["in", ["geometry-type"], ["literal", [...POLYGONS, ...LINES]]],
         paint: {"line-color": colorExpr, "line-width": 1.5}},
       {id: "shapes-points", type: "circle", source: "shapes", filter: ["in", ["geometry-type"], ["literal", POINTS]],
         paint: {"circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 3, 12, 5], "circle-color": colorExpr,
           "circle-stroke-color": surface, "circle-stroke-width": 1}},
-      {id: "points", type: "circle", source: "points",
-        paint: {"circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 4, 12, 7], "circle-color": colorExpr,
-          "circle-stroke-color": surface, "circle-stroke-width": 1.5}},
+      {id: "points", type: "circle", source: "points", ...(b.size_by ? {layout: {"circle-sort-key": ["-", 0, ["get", "r"]]}} : {}),
+        paint: {"circle-radius": radius, "circle-color": colorExpr, "circle-opacity": b.size_by ? 0.82 : 1,
+          "circle-stroke-color": surface, "circle-stroke-width": b.size_by ? 1 : 1.5}},
       {id: "selection-fill", type: "fill", source: "selection", paint: {"fill-color": primary, "fill-opacity": 0.15}},
       {id: "selection-line", type: "line", source: "selection",
         paint: {"line-color": primary, "line-width": 2, "line-dasharray": [2, 1]}},
@@ -288,6 +283,73 @@ function popupContent(f) {
   return div;
 }
 
+/** How the widget's own points and shapes are coloured and sized: by category (`color`, with fixed `colors`), by a
+ *  number from light to dark (`shade`: properties.s, 0..1) and as bubbles (`size`: properties.r, 0..1 by area). */
+function paints(b, ctx, dark) {
+  const colors = ctx.palette();
+  const primary = cssVar(ctx.host, "--_primary", "#007BC2");
+  const fixed = b.colors || {};
+  const cats = categories(b);
+  if (b.shade_by) {
+    const [lo, hi] = b.shade_colors || [dark ? "#1e293b" : "#e0f2fe", primary];
+    return {shaded: true, radius: radius(b), cats: [], range: [lo, hi],
+      colorExpr: ["case", ["<", ["to-number", ["get", "s"], -1], 0], dark ? "#4b5563" : "#9ca3af",
+        ["interpolate", ["linear"], ["to-number", ["get", "s"], 0], 0, lo, 1, hi]]};
+  }
+  const colourOf = (c, i) => fixed[String(c)] || colors[i % colors.length];
+  return {shaded: false, radius: radius(b), cats: cats.map((c, i) => [c, colourOf(c, i)]),
+    colorExpr: b.colored && cats.length
+      ? ["match", ["to-string", ["get", "color"]], ...cats.flatMap((c, i) => [String(c), colourOf(c, i)]), primary] : primary};
+}
+
+function categories(b) {
+  return [...new Set(b.points.features.concat(b.shapes.features).map((f) => f.properties.color)
+    .filter((c) => c !== null && c !== undefined))];
+}
+
+function radius(b) {
+  if (!b.size_by) return ["interpolate", ["linear"], ["zoom"], 4, 4, 12, 7];
+  const r = ["to-number", ["get", "r"], 0];
+  return ["interpolate", ["linear"], ["zoom"], 9, ["+", 2, ["*", 9, r]], 12, ["+", 3, ["*", 20, r]], 16, ["+", 5, ["*", 34, r]]];
+}
+
+/** What the colours, shading and bubble sizes mean, in a corner the controls don't use. */
+function legend(box, b, ctx, dark, corner) {
+  const old = box.querySelectorAll(".pg-map-legend");
+  const p = paints(b, ctx, dark);
+  const fmt = ctx.fmt;
+  const parts = [];
+  if (p.cats.length > 1) parts.push(...p.cats.slice(0, 10).map(([c, col]) =>
+    `<span class="i"><i style="background:${col}"></i>${esc(String(c))}</span>`));
+  if (p.shaded && b.shade_range) parts.push(`<span class="i g"><b>${esc(String(b.shade_by || "").replace(/_/g, " "))}</b>` +
+    `${esc(fmt(b.shade_range[0], b.format))}<i class="ramp" style="background:linear-gradient(90deg,${p.range[0]},${p.range[1]})"></i>` +
+    `${esc(fmt(b.shade_range[1], b.format))}</span>`);
+  if (b.size_by && b.size_range) parts.push(`<span class="i"><i class="o s"></i><i class="o l"></i>` +
+    `up to ${esc(fmt(b.size_range[1], b.format))}</span>`);
+  old.forEach((n) => n.remove());
+  if (!parts.length || b.legend === false) return null;
+  const n = document.createElement("div");
+  n.className = "pg-map-legend";
+  n.innerHTML = parts.join("");
+  const [v, h] = (corner === "top-left" ? "bottom-left" : "top-left").split("-");
+  Object.assign(n.style, {position: "absolute", [v]: "8px", [h]: "8px", zIndex: 2, display: "flex", flexWrap: "wrap",
+    gap: "4px 10px", maxWidth: "70%", padding: "6px 9px", borderRadius: "8px", font: "11px/1.3 var(--_font, system-ui, sans-serif)",
+    background: dark ? "rgba(17,17,17,.78)" : "rgba(255,255,255,.88)", color: dark ? "#e5e5e5" : "#262626",
+    boxShadow: "0 1px 4px rgba(0,0,0,.18)", backdropFilter: "blur(4px)", pointerEvents: "none"});
+  return n;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+}
+
+const LEGEND_CSS = `.pg-map-legend .i { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pg-map-legend .i > i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.pg-map-legend .i > i.ramp { width: 64px; height: 8px; border-radius: 4px; }
+.pg-map-legend .i > i.o { border-radius: 50%; border: 1.5px solid currentColor; background: transparent; opacity: .7; }
+.pg-map-legend .i > i.o.s { width: 6px; height: 6px; } .pg-map-legend .i > i.o.l { width: 14px; height: 14px; }
+.pg-map-legend b { font-weight: 600; margin-right: 2px; }`;
+
 export async function mount(box, b, ctx) {
   const root = ctx.host.shadowRoot;
   const css = await sheet();
@@ -323,6 +385,15 @@ export async function mount(box, b, ctx) {
     full.on("fullscreenend", () => map.cooperativeGestures.enable());
   }
   box.pgMap = map;   // for scripted tests and host pages that want the map instance
+  const showLegend = () => {
+    const n = legend(box, b, ctx, dark, corner);
+    if (!n) return;
+    if (!root.querySelector("style[data-pg-map-legend]")) {
+      const st = document.createElement("style"); st.dataset.pgMapLegend = ""; st.textContent = LEGEND_CSS; root.append(st);
+    }
+    box.append(n);
+  };
+  showLegend();
   // Overlay tiles that keep failing (tile server unreachable, blocked by the page's CSP): tell the page with a
   // non-fatal pg-widget:error (tiles_unavailable), and unless it takes that over, say so on the map.
   let tileErrors = 0, tileNoted = false;
@@ -618,6 +689,7 @@ export async function mount(box, b, ctx) {
       const keep = map.getSource("selection")?.serialize?.().data;
       requestAnimationFrame(() => {
         map.setStyle(style(b, ctx, dark, tilesFor));
+        showLegend();
         if (keep) map.once("styledata", () => map.getSource("selection")?.setData(keep));
       });
     },

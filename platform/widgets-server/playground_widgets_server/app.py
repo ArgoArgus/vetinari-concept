@@ -5,7 +5,7 @@ Public (no login; an embed key and an allowed Origin):
     GET /api/v1/widgets?key=                          the widgets a key may use
     GET /api/v1/widgets/{name}?key=                   one widget's parameters
     GET /api/v1/widgets/{name}/render?key=&<params>   layout JSON
-    GET /api/v1/widgets/{name}/lookup/{param}?key=&q= picker values
+    GET /api/v1/widgets/{name}/lookup/{param}?key=&q=&p.<param>= picker values (p.: what they depend on)
     GET /api/v1/tiles/{server}/{source}/{z}/{x}/{y}   tenant map tiles (tile gateway)
     GET /api/v1/dashboards?key=                       the dashboards this key (and tenant) may open
     GET /api/v1/dashboards/{name}?key=                one dashboard's published layout
@@ -278,15 +278,22 @@ async def _render(rev, name: str, params: dict, *, nocache: bool = False, scope=
     return layout, cached
 
 
-async def _lookup(rev, name: str, param: str, q: str, limit: int, scope=None) -> list:
+def _given(request: Request) -> dict:
+    """The widget parameters a lookup's options depend on: ?p.category=groceries (at most 10, short)."""
+    return dict(sorted((k[2:], v[:200]) for k, v in request.query_params.items() if k.startswith("p.") and k[2:])[:10])
+
+
+async def _lookup(rev, name: str, param: str, q: str, limit: int, scope=None, given: dict | None = None) -> list:
     if name not in rev.widgets:
         raise ApiError("unknown_widget", 404, f"no widget {name!r} at {rev.ref}")
-    key = (rev.sha, name, param, q, limit, scope.fingerprint if scope else None)
+    given = given or {}
+    key = (rev.sha, name, param, q, limit, scope.fingerprint if scope else None, tuple(sorted(given.items())))
 
     async def compute():
         try:
             res = await pool.call("lookup", {"root": rev.root, "prefix": rev.prefix, "name": name, "param": param,
-                                             "q": q, "limit": limit, "scope": scope.to_json() if scope else None},
+                                             "q": q, "limit": limit, "scope": scope.to_json() if scope else None,
+                                             "given": given},
                                   LOOKUP_TIMEOUT)
         except Timeout:
             res = {"error": {"code": "timeout", "status": 504, "message": "the lookup took too long"}}
@@ -379,7 +386,8 @@ async def api_lookup(request: Request):
     rev = await _revision(None)
     q = request.query_params.get("q", "")
     limit = int(request.query_params.get("limit", "20") or 20)
-    return _json(await _lookup(rev, name, request.path_params["param"], q, limit, scope=scope), origin=origin,
+    return _json(await _lookup(rev, name, request.path_params["param"], q, limit, scope=scope,
+                               given=_given(request)), origin=origin,
                  max_age=60, private=scope is not None)
 
 
@@ -718,7 +726,7 @@ async def g_lookup(request: Request):
     q = request.query_params.get("q", "")
     limit = int(request.query_params.get("limit", "20") or 20)
     return _json(await _lookup(rev, request.path_params["name"], request.path_params["param"], q, limit,
-                               scope=await _preview_scope(request)))
+                               scope=await _preview_scope(request), given=_given(request)))
 
 
 @_api(gallery=True)

@@ -31,7 +31,10 @@ tenant's grants); tenants get no values from other unscoped lookups. Prefer `loo
 `choices=` for anything that is data (regions, categories): it stays right as the data changes and can
 follow the tenant.
 Types: `int`, `float`, `str`, `bool`, `datetime.date`, `UUID` (`"uuid"`). A default makes it optional.
-`lookup(q, limit)` returns (value, label) rows. Attribute in the page: `station_id` → `station-id`.
+`lookup(q, limit)` returns (value, label) rows. A lookup may also take the widget's other parameters by name
+(`def pick_sub(q, limit, category=None)`): they arrive converted (None when unset), and a dashboard's dropdown
+on it follows the filter bound to them (a Subcategory that lists the chosen Category's lines).
+Attribute in the page: `station_id` → `station-id`.
 Reserved names: name, theme, key, embed_key, api, ref, params, loading, data_layout, anything starting with `_`.
 
 ## query
@@ -54,11 +57,15 @@ DuckDB has `spatial` loaded (`ST_X(geometry)`), and quote `day` etc. as aliases 
 
 | Block | Arguments |
 |---|---|
-| `Kpi(data, value, label=None, caption=None, format=None)` | first row; `value`/`label`/`caption`/`format` may be lists; `Kpi(42, label="Answer")` for a plain value |
-| `Chart(data, kind="bar", x=None, y=None, series=None, stack=False, horizontal=False, height=240, format=None, option=None)` | kinds: bar, line, area, scatter, pie; `series` pivots long data (one row per x and series) |
+| `Kpi(data, value, label=None, caption=None, format=None, delta=None, delta_format="percent:1", good="up", spark=None)` | first row; `value`/`label`/`caption`/`format` may be lists; `Kpi(42, label="Answer")` for a plain value. `delta`: columns of a change (0.12 = +12%) shown as a coloured arrow; `good="down"` where a rise is bad (costs, stock-outs); `spark`: columns holding a list of numbers, drawn as a sparkline. `None` in a list leaves that item without |
+| `Chart(data, kind="bar", x=None, y=None, series=None, stack=False, horizontal=False, height=240, format=None, option=None, colors=None, labels=None)` | kinds: bar, line, area, scatter, pie, funnel, radar (`x` the axes, `y` the series); `series` pivots long data (one row per x and series). `colors={name: "#hex"}` fixes a series', slice's or node's colour (one category, one colour, in every chart). `labels={column: label column}` shows names while clicks select ids. A scatter takes `size=` (bubbles) and `label=` (named in its tooltip); a chart without `series` may emit any column of its data |
+| `Chart(data, kind="treemap"\|"sunburst", path=[cols], value=)` | a hierarchy: `path` top level first; a click selects the node and its parents (`emit={"category": "category", "subcategory": "subcategory"}`) |
+| `Chart(links, kind="sankey"\|"graph", source=, target=, value=, nodes=None, node=None, size=None, group=None)` | flows (sankey) or a force-laid network (graph, draggable): one row per link. `nodes`: a frame of one row per node (`node` its name, `size`, `group` its colour, any other columns); a click on a node emits its row's non-empty columns (a region node emits `region`, not `category`) |
+| `Chart(cells, kind="heatmap", x=, y=, value=, colors={"low", "mid", "high"})` | one row per cell; a diverging scale with `mid`; a click selects the cell's x and y |
+| `Chart(row, kind="gauge", value=, max=100)` | one figure against a maximum |
 | `Table(data, columns=None, format=None, page_size=10)` | `columns`: list or `{col: label}`; `format`: `{col: fmt}` |
-| `Map(data, lat=None, lon=None, geometry=None, label=None, color=None, popup=(), overlays=(), center=None, layers=(), height=320, zoom=None, fullscreen=True)` | lat/lon guessed from lat/lng/latitude...; `color` by category; `geometry` shapely/GeoJSON/WKB; a full-screen button unless `fullscreen=False` |
-| `List(data, label, subtitle=None, value=None, badge=None, format=None, limit=50)` | also `Items` |
+| `Map(data, lat=None, lon=None, geometry=None, label=None, color=None, colors=None, size=None, shade=None, shade_colors=None, format=None, legend=True, popup=(), overlays=(), center=None, layers=(), height=320, zoom=None, fullscreen=True)` | lat/lon guessed from lat/lng/latitude...; `color` by category (`colors={value: "#hex"}` fixes them); `size` draws bubbles by a number (by area); `shade` colours points and shapes light to dark by a number (`shade_colors=[low, high]`); a legend says what they mean; `geometry` shapely/GeoJSON/WKB; a full-screen button unless `fullscreen=False` |
+| `List(data, label, subtitle=None, value=None, badge=None, format=None, limit=50, bar=False, color=None, tone=None)` | also `Items`. `bar=True`: a bar per item, its value against the largest (ranked bars); `color`: a column of `#hex` per item; `tone`: a column of "good"/"bad" colouring the badge (e.g. "+12%") |
 | `Tiles(server, source, kind="points"\|"heatmap"\|"hexagons"\|"line"\|"fill", filters=None, color=None, colors=None, weight=None, minzoom=None, label=None, popup=(), paint=None, filter=None)` | vector tiles from a registered tile server, in `Map(overlays=[...])`; the browser fetches them; clicks fire select with the feature's properties. `kind="hexagons"` with `weight="count"` on a heatmap source (points with `h3_index` and `count`) draws its H3 cells as hexagons coloured by count (a click shows it) |
 | `Tiles("curated", dataset, filters=None, color=None, colors=None, label=None, popup=(), emit=None, minzoom=None, opacity=None)` | every row of a registered curated parquet as dots (no cap: tens or hundreds of thousands), tiles cut by the widget server. Register the dataset first (below). `filters`: `{column: value or [values]}` on its declared filters; `color`/`label`/`popup`/`emit` name its declared properties. No point is dropped or clustered at any zoom; below the dataset's `low_zoom` tiles carry only each point's colour, and a click fetches the rest of that point |
 | `Carousel(data, src, caption=None, height=320, fit="cover"\|"contain")` | images one at a time (arrows, thumbnails, swipe); `src` = https URLs (others left out with a warning); spans full width; the layout lists `image_hosts` for the host page's CSP `img-src` |
@@ -66,7 +73,7 @@ DuckDB has `spatial` loaded (`ST_X(geometry)`), and quote `day` etc. as aliases 
 | `Text(markdown)` | paragraphs, **bold**, *italic*, `code`, "- " lists, https links |
 | `Layout(blocks, columns=None)` | to override the grid |
 
-Formats: `int`, `number`, `decimal:N`, `percent[:N]` (0.25 → 25%), `currency:EUR` (any ISO code; `currency` alone: a plain number), `date`, `datetime`.
+Formats: `int`, `number`, `decimal:N`, `percent[:N]` (0.25 → 25%), `currency:EUR` (any ISO code; `currency` alone: a plain number), `compact` (1.2K, 3.4M), `currency:ZAR:compact`, `date`, `datetime`.
 Caps: tables 1,000 rows, charts 5,000 points, maps 5,000 features, carousels 60 images, 1 MB per render.
 More points than a map's 5,000: write them to a parquet in curated with a pipeline asset, register it, and
 draw it with `Tiles("curated", ...)`:

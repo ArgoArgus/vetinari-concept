@@ -17,7 +17,8 @@ accepts as its own parameters. E.g. List(stations, label="name",
 emit={"station_id": "id"}) lets a station-card widget follow the list.
 
 Number formats (`format=`): "int", "number", "decimal:1", "percent"
-(0.25 -> 25%), "percent:1", "currency:EUR", "date", "datetime".
+(0.25 -> 25%), "percent:1", "currency:EUR", "compact" (1.2K, 3.4M),
+"currency:EUR:compact", "date", "datetime".
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ import datetime as dt
 import decimal
 import math
 import os
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,7 +43,10 @@ CHART_POINTS = 5_000
 MAP_FEATURES = 5_000
 LIST_ITEMS = 200
 CAROUSEL_IMAGES = 60
-CHART_KINDS = ("bar", "line", "area", "scatter", "pie")
+CHART_KINDS = ("bar", "line", "area", "scatter", "pie", "treemap", "sunburst", "sankey", "graph", "heatmap", "radar",
+               "gauge", "funnel")
+# The kinds that aren't x against y: what each needs instead.
+SHAPED = {"treemap": "path", "sunburst": "path", "sankey": "links", "graph": "links", "heatmap": "cells", "gauge": "value"}
 
 
 # --- values ---------------------------------------------------------------------
@@ -125,6 +130,12 @@ def _cap(df, limit: int, what: str, warnings: list[str]):
     return df
 
 
+def _colour(v):
+    """A colour from data, if it is one (#rgb, #rrggbb): nothing else reaches a style."""
+    v = plain(v)
+    return v if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?", v) else None
+
+
 def _col_or_text(df, value, row):
     """A column's value in `row` when `value` names a column, else `value` as text."""
     if value is None:
@@ -165,13 +176,24 @@ class Kpi(Block):
     """Headline numbers or facts from the first row of `data` (or `data`
     itself when it is a plain value). `value` is a column, or a list of
     columns for a row of figures; `label` and `caption` are columns or text
-    (one each, or lists matching `value`)."""
+    (one each, or lists matching `value`).
+
+    `delta` (columns, like `value`; None for an item without) is a change
+    shown under the figure as a coloured arrow: a fraction (0.12 is +12%)
+    unless `delta_format` says otherwise. `good` is "up" (the default) or
+    "down" (for costs, stock-outs: a rise is shown as bad), one or a list.
+    `spark` (columns holding a list of numbers each) draws a sparkline of
+    the figure's recent history under it."""
 
     data: Any = None
     value: str | list[str] | None = None
     label: str | list | None = None
     caption: str | list | None = None
     format: str | list | None = None
+    delta: str | list | None = None
+    delta_format: str | list | None = "percent:1"
+    good: str | list = "up"
+    spark: str | list | None = None
 
     def to_json(self, warnings):
         out = self._base("kpi")
@@ -192,7 +214,27 @@ class Kpi(Block):
             "value": plain(row[v]) if row is not None else None,
             "caption": _col_or_text(df, nth(self.caption, i), row),
             "format": nth(self.format, i),
+            **self._extras(df, row, i, nth),
         } for i, v in enumerate(values)]
+        return out
+
+    def _extras(self, df, row, i, nth) -> dict:
+        """An item's delta and sparkline, when asked for."""
+        out = {}
+        d = nth(self.delta, i)
+        if d is not None:
+            _need(df, d)
+            out.update(delta=plain(row[d]) if row is not None else None, delta_format=nth(self.delta_format, i))
+            good = nth(self.good, i)
+            if good not in ("up", "down"):
+                raise WidgetError(f"Kpi good is 'up' or 'down', not {good!r}")
+            out["good"] = good
+        sp = nth(self.spark, i)
+        if sp is not None:
+            _need(df, sp)
+            v = row[sp] if row is not None else None
+            seq = list(v) if v is not None and not isinstance(v, (str, bytes)) and hasattr(v, "__iter__") else []
+            out["spark"] = [plain(x) for x in seq][-200:]
         return out
 
 
@@ -201,7 +243,37 @@ class Chart(Block):
     """A chart. `x` is the category or time column, `y` one column or a
     list. With `series` (long data: one row per x and series) the server
     pivots it into one line/bar per series value. `option` is a raw ECharts
-    option (JSON only) merged over the generated one, for anything else."""
+    option (JSON only) merged over the generated one, for anything else.
+
+    The other kinds take their own columns:
+    - treemap, sunburst: `path` (the columns from the top level down, e.g.
+      ["category", "subcategory"]) and `value`; a click selects that node
+      and its parents (emit={"category": "category", ...}).
+    - sankey, graph: one row per link, `source`, `target` and `value`
+      columns. A graph may take `nodes` (a frame with `node` (the name
+      column), `size` and `group` columns) for each node's size and colour.
+      A click on a node selects it: its row of `nodes` (say a column per
+      level, region / location_type / category, each node filling its own),
+      else the node's name under the source's or target's column.
+    - heatmap: `x`, `y` and `value` (one row per cell). colors={"low": ...,
+      "high": ...} (and "mid", for values either side of a middle) set
+      the scale; a click selects the cell's x and y.
+    - radar: `x` names each axis, `y` the series (one or more columns).
+    - gauge: `value`, from the first row; `max` (default 100).
+    - funnel: `x` and `y`, like a pie.
+    `colors` gives named things a fixed colour ({"groceries": "#2f7d5b"}):
+    series, slices, nodes, top-level treemap boxes, so one thing keeps its
+    colour in every chart.
+
+    `labels={column: label column}` shows a column's values by another
+    column's text while clicks still select the values: path levels, a
+    heatmap's x and y, `series`, and (from `nodes`) a sankey's or graph's
+    nodes. So ids stay ids (emit={"subcategory": "subcategory"}) and people
+    read names.
+
+    A scatter takes `size` (bubbles by a column, by area) and `label` (a
+    column named in its tooltip); any chart without `series` may emit
+    columns of its data beyond x and y (they travel with each point)."""
 
     data: Any = None
     kind: str = "bar"
@@ -213,36 +285,112 @@ class Chart(Block):
     height: int = 240
     format: str | None = None
     option: dict | None = None
+    path: list[str] | None = None
+    source: str | None = None
+    target: str | None = None
+    value: str | None = None
+    nodes: Any = None
+    node: str | None = None
+    size: str | None = None
+    group: str | None = None
+    max: float | None = None
+    colors: dict | None = None
+    labels: dict | None = None
+    label: str | None = None
 
     def to_json(self, warnings):
         if self.kind not in CHART_KINDS:
             raise WidgetError(f"Chart kind must be one of {', '.join(CHART_KINDS)}, not {self.kind!r}")
         out = self._base("chart")
         df = frame(self.data)
-        ys = self.y if isinstance(self.y, list) else ([self.y] if self.y else [])
-        if self.x is None and len(df.columns):
-            self.x = df.columns[0]
-        if not ys:
-            ys = [c for c in df.columns if c not in (self.x, self.series)][:1]
-        _need(df, self.x, self.series, *ys)
-        for col in (self.emit or {}).values():
-            if col not in (self.x, *ys):
-                raise WidgetError(f"Chart emit: {col!r} must be the chart's x or y column")
-        if self.series:
-            df = (df.pivot_table(index=self.x, columns=self.series, values=ys[0], aggfunc="sum", sort=False)
-                  .reset_index())
-            df.columns = [str(c) for c in df.columns]
-            ys = [c for c in df.columns if c != str(self.x)]
-            x = str(self.x)
+        shaped = SHAPED.get(self.kind)
+        labels = {str(k): str(v) for k, v in (self.labels or {}).items()}
+        extra = {"colors": plain(self.colors) if self.colors else None, "labels": labels or None}
+        if shaped:
+            cols, emittable = self._shaped(df, shaped, extra)
+            cols += [c for c in labels.values() if c in df.columns and c not in cols and shaped != "links"]
+            _need(df, *[v for k, v in labels.items() if k in cols and shaped != "links"])
+            ys, x = [], None
         else:
-            x = self.x
+            ys = self.y if isinstance(self.y, list) else ([self.y] if self.y else [])
+            if self.x is None and len(df.columns):
+                self.x = df.columns[0]
+            if not ys:
+                ys = [c for c in df.columns if c not in (self.x, self.series)][:1]
+            _need(df, self.x, self.series, *ys, self.size, self.label)
+            if self.series:
+                emittable = (self.x, *ys, self.series)
+                shown = labels.get(str(self.series))
+                if shown:       # series named by their label; a click gives back the value
+                    _need(df, shown)
+                    keys = dict(zip(df[shown].astype(str), df[self.series].map(plain)))
+                    extra["series_keys"] = keys
+                    df = df.drop(columns=[self.series]).rename(columns={shown: self.series})
+                df = (df.pivot_table(index=self.x, columns=self.series, values=ys[0], aggfunc="sum", sort=False)
+                      .reset_index())
+                df.columns = [str(c) for c in df.columns]
+                ys = [c for c in df.columns if c != str(self.x)]
+                x = str(self.x)
+                cols = [x, *ys]
+            else:
+                x = self.x
+                cols = [x, *ys]
+                more = [c for c in (self.size, self.label, labels.get(str(x)), *(self.emit or {}).values())
+                        if c and c not in cols]
+                _need(df, *more)
+                cols += list(dict.fromkeys(more))
+                emittable = tuple(cols)
+                extra.update(size=self.size, label=self.label)
+        for col in (self.emit or {}).values():
+            if col not in emittable:
+                raise WidgetError(f"Chart emit: {col!r} must be one of the chart's columns "
+                                  f"({', '.join(str(c) for c in emittable if c)})")
         df = _cap(df, CHART_POINTS, f"chart {self.title or ''}".strip(), warnings)
-        cols = [x, *ys]
-        out.update({"kind": self.kind, "x": x, "y": ys, "stack": self.stack, "horizontal": self.horizontal,
-                    "height": int(self.height), "format": self.format,
+        out.update({"kind": self.kind, "x": x, "y": ys, "series": self.series, "stack": self.stack,
+                    "horizontal": self.horizontal, "height": int(self.height), "format": self.format,
                     "data": {"columns": cols, "rows": _rows(df, cols)},
-                    "option": plain(self.option) if self.option else None})
+                    "option": plain(self.option) if self.option else None, **extra})
         return out
+
+    def _shaped(self, df, shaped: str, extra: dict) -> tuple[list, tuple]:
+        """The columns a treemap, sunburst, sankey, graph, heatmap or gauge sends, and the ones it can emit."""
+        if shaped == "path":
+            path = list(self.path or ([self.x] if self.x else []))
+            value = self.value or (self.y if isinstance(self.y, str) else None)
+            if not path or not value:
+                raise WidgetError(f"a {self.kind} needs path=[columns, top level first] and value=")
+            _need(df, *path, value)
+            extra.update(path=path, value=value)
+            return [*path, value], tuple(path)
+        if shaped == "links":
+            if not (self.source and self.target and self.value):
+                raise WidgetError(f"a {self.kind} needs source=, target= and value= (one row per link)")
+            _need(df, self.source, self.target, self.value)
+            extra.update(source=self.source, target=self.target, value=self.value)
+            emittable = (self.source, self.target, self.value)
+            if self.nodes is not None:
+                # One row per node: its name (`node`), and optionally size, group and other columns a click on it
+                # emits (a node's empty ones are left out of what it emits).
+                nd = frame(self.nodes)
+                node = self.node or (nd.columns[0] if len(nd.columns) else None)
+                _need(nd, node, self.size, self.group)
+                ncols = [str(c) for c in nd.columns][:20]
+                nd = nd.drop_duplicates(subset=[node]).head(CHART_POINTS)
+                extra.update(nodes={"columns": ncols, "rows": _rows(nd, ncols)}, node=node, size=self.size,
+                             group=self.group)
+                emittable += tuple(ncols)
+            return [self.source, self.target, self.value], emittable
+        if shaped == "cells":
+            value = self.value or (self.y if isinstance(self.y, str) else None)
+            if not (self.x and self.y and value) or self.y == value:
+                raise WidgetError("a heatmap needs x=, y= and value= (one row per cell)")
+            _need(df, self.x, self.y, value)
+            extra.update(cells={"x": self.x, "y": self.y, "value": value})
+            return [self.x, self.y, value], (self.x, self.y, value)
+        value = self.value or (self.y if isinstance(self.y, str) else None) or (df.columns[0] if len(df.columns) else None)
+        _need(df, value)
+        extra.update(value=value, max=float(self.max) if self.max is not None else 100.0)
+        return [value], (value,)
 
 
 @dataclass
@@ -405,7 +553,14 @@ class Map(Block):
     `center=(lon, lat)` and `zoom` set the view when there's no data to fit.
     `fullscreen=False` leaves out the full-screen button (on by default).
     `draw="area"` adds a draw tool: a drawn shape is emitted as that param,
-    as "lon lat,lon lat,..." (and every other param the map emits is cleared)."""
+    as "lon lat,lon lat,..." (and every other param the map emits is cleared).
+    `colors={value: "#rrggbb"}` fixes the colour of `color`'s values.
+    `size` (a numeric column) draws points as bubbles by it (area against
+    the largest). `shade` (a numeric column) colours points and shapes from
+    light to dark by it (`color` is then left out); `shade_colors` gives the
+    two ends (default: the page's light surface to its primary colour).
+    A legend shows what the colours, shading and sizes mean (`legend=False`
+    leaves it out)."""
 
     data: Any = None
     lat: str | None = None
@@ -422,6 +577,12 @@ class Map(Block):
     fullscreen: bool = True        # a button that shows the map on the whole screen (Esc returns)
     height: int = 320
     zoom: float | None = None
+    colors: dict | None = None
+    size: str | None = None
+    shade: str | None = None
+    shade_colors: tuple | list | None = None
+    format: str | None = None      # how the legend shows size and shade values
+    legend: bool = True
 
     def to_json(self, warnings):
         out = self._base("map")
@@ -436,12 +597,16 @@ class Map(Block):
                 if self.lat is None or self.lon is None:
                     self.geometry = "geometry" if "geometry" in df.columns else None
             _need(df, self.lat if self.geometry is None else None, self.lon if self.geometry is None else None,
-                  self.geometry, self.label, self.color, *self.popup, *(self.emit or {}).values())
+                  self.geometry, self.label, self.color, self.size, self.shade, *self.popup,
+                  *(self.emit or {}).values())
             df = _cap(df, MAP_FEATURES, f"map {self.title or ''}".strip(), warnings)
+            scales = self._scales(df)
+            out.update(scales)
             for _, row in df.iterrows():
                 props = {"label": plain(row[self.label]) if self.label else None,
                          "color": plain(row[self.color]) if self.color else None,
                          "popup": [[str(c), plain(row[c])] for c in self.popup],
+                         **self._scaled(row, scales),
                          **({"params": self._emitted(row)} if self.emit else {})}
                 if self.geometry is not None:
                     geom = row[self.geometry]
@@ -470,10 +635,41 @@ class Map(Block):
                     "bounds": _bounds(self.bounds),
                     "draw": self.draw,
                     "fullscreen": bool(self.fullscreen),
-                    "colored": self.color is not None,
+                    "colored": self.color is not None and self.shade is None,
+                    "colors": {str(k): c for k, v in (self.colors or {}).items() if (c := _colour(v))} or None,
+                    "shade_colors": [c for c in (self.shade_colors or ()) if _colour(c)][:2] or None,
+                    "format": self.format, "legend": bool(self.legend),
+                    "size_by": self.size, "shade_by": self.shade,
                     "basemap": {s: {"tiles": b.tiles, "attribution": b.attribution, "provider": b.provider}
                                 for s in ("light", "dark") for b in [basemap(s)]}})
         return out
+
+    def _scales(self, df) -> dict:
+        """The range of `size` and `shade` over the rows: {"size_range": [lo, hi], "shade_range": [...]}."""
+        out = {}
+        for key, col in (("size_range", self.size), ("shade_range", self.shade)):
+            if col:
+                vals = [x for x in (_num(v) for v in df[col]) if x is not None]
+                out[key] = [min(vals), max(vals)] if vals else None
+        return out
+
+    def _scaled(self, row, scales: dict) -> dict:
+        """A feature's size (0..1 of the largest, by area) and shade (0..1 of the range)."""
+        out = {}
+        if self.size:
+            v, hi = _num(row[self.size]), (scales.get("size_range") or [0, 0])[1]
+            out["r"] = (max(v, 0) / hi) ** 0.5 if v is not None and hi > 0 else 0
+            out["size"] = plain(row[self.size])
+        if self.shade:
+            v, (lo, hi) = _num(row[self.shade]), (scales.get("shade_range") or [0, 0])
+            out["s"] = (v - lo) / (hi - lo) if v is not None and hi > lo else (0.5 if v is not None else None)
+            out["shade"] = plain(row[self.shade])
+        return out
+
+
+def _num(v):
+    v = plain(v)
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v else None
 
 
 def _bounds(b):
@@ -529,18 +725,27 @@ class List(Block):
     badge: str | None = None
     format: str | None = None
     limit: int = 50
+    bar: bool = False           # a bar under each item, its value against the largest one's
+    color: str | None = None    # a column of colours (#rrggbb) for each item's bar and marker
+    tone: str | None = None     # a column of "good" / "bad" / None: the badge's colour
 
     def to_json(self, warnings):
         out = self._base("list")
         df = frame(self.data)
         label = self.label or (df.columns[0] if len(df.columns) else None)
-        _need(df, label, self.subtitle, self.value, self.badge, *(self.emit or {}).values())
+        if self.bar and not self.value:
+            raise WidgetError("a List with bar=True needs value= (the bars are the values)")
+        _need(df, label, self.subtitle, self.value, self.badge, self.color, self.tone, *(self.emit or {}).values())
         df = _cap(df, min(self.limit, LIST_ITEMS), f"list {self.title or ''}".strip(), warnings)
         out["format"] = self.format
+        out["bar"] = bool(self.bar)
         out["items"] = [{"label": plain(r[label]),
                          "subtitle": plain(r[self.subtitle]) if self.subtitle else None,
                          "value": plain(r[self.value]) if self.value else None,
                          "badge": plain(r[self.badge]) if self.badge else None,
+                         **({"color": _colour(r[self.color])} if self.color else {}),
+                         **({"tone": plain(r[self.tone]) if r[self.tone] in ("good", "bad") else None}
+                            if self.tone else {}),
                          **({"params": self._emitted(r)} if self.emit else {})} for _, r in df.iterrows()]
         return out
 

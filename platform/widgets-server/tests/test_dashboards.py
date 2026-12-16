@@ -264,3 +264,35 @@ def test_a_filter_bound_to_nothing_or_to_different_things():
     msgs = [x["message"] for x in D.problems(d, widgets) if x["level"] == "warning"]
     assert any("filter 'Spare' isn't bound to any widget" in m for m in msgs)
     assert any("filter 'Type' is bound to parameters with different choices (location_type, region)" in m for m in msgs)
+
+
+def test_a_filter_on_a_lookup_that_takes_another_parameter_depends_on_its_filter():
+    widgets = {**WIDGETS, "sales": {"tenant": True, "emits": ["category", "subcategory"], "params": [
+        {"name": "category", "has_lookup": True},
+        {"name": "subcategory", "has_lookup": True, "lookup_params": ["category"]}]}}
+    d = {"title": "Sales", "audience": "tenant",
+         "filters": [{"id": "cat", "label": "Category"}, {"id": "sub", "label": "Subcategory"}],
+         "layouts": {"desktop": {"canvas": [{"id": "s", "widget": "sales", "x": 0, "y": 0, "w": 48, "h": 20,
+                                             "params": {"category": {"filter": "cat"}, "subcategory": {"filter": "sub"}}}],
+                                 "top": {"items": [{"id": "f", "kind": "filters"}]}}}}
+    got = {f["id"]: f for f in D.filter_values(d, widgets)}
+    assert got["sub"]["depends"] == {"category": "cat"} and "depends" not in got["cat"]
+    assert D.problems(d, widgets) == []
+    loose = copy.deepcopy(d)
+    del loose["layouts"]["desktop"]["canvas"][0]["params"]["category"]          # nothing sets category now
+    msgs = [x["message"] for x in D.problems(loose, widgets)]
+    assert any("its options depend on 'category'" in m and "won't narrow" in m for m in msgs)
+
+
+def test_a_filter_follows_a_selection_in_items_that_emit_its_parameter():
+    d = demo("demo-market-explorer")
+    d["filters"][1]["follow"] = {"from": "map", "param": "region"}       # the map doesn't emit region
+    msgs = [x["message"] for x in D.problems(d, WIDGETS)]
+    assert any("follow: map (demo-location-map) doesn't emit 'region'" in m for m in msgs)
+    d["filters"][1]["follow"] = {"from": ["ghost"], "param": "region"}
+    assert any("follow: no item 'ghost'" in x["message"] for x in errors(d))
+    d["filters"][1]["follow"] = {"from": "map"}
+    assert any("follow names the items" in x["message"] for x in errors(d))
+    ok = demo("demo-market-explorer")
+    ok["filters"][0]["follow"] = {"from": "area", "param": "location_id"}     # (a mismatch, but well formed)
+    assert errors(ok) == []

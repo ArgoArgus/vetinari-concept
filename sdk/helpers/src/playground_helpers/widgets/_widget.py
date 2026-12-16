@@ -18,7 +18,7 @@ from typing import Any, Callable
 from ._blocks import blocks_json, frame, plain
 from . import _datasets
 from ._errors import ParamError, WidgetDataTooLarge
-from ._params import Param, coerce_params
+from ._params import Param, coerce_params, lookup_params
 from . import _scope
 from ._scope import NotForTenants, Scope, check_output, check_params, in_scope
 from ._scope import _reset as _reset_scope
@@ -133,6 +133,14 @@ def widget(title: str, params: dict[str, Param] | None = None, *, description: s
         if unsettable:
             raise TypeError(f"widget {wname}: parameter name(s) {', '.join(unsettable)} can't be set from a host "
                             f"page (<pg-widget> uses those attributes for itself, or HTML does); pick another name")
+        for n, p in params.items():
+            if p.lookup is None:
+                continue
+            odd = [k for k in lookup_params(p.lookup) if k not in params or k == n]
+            if odd:
+                raise TypeError(f"widget {wname}: the lookup of {n} takes {', '.join(odd)}, which aren't other "
+                                "parameters of the widget (a lookup takes q, limit, and the widget's parameters "
+                                "its options depend on)")
         missing = [n for n, p in params.items() if p.required and p.example is None]
         if missing:
             raise TypeError(f"widget {wname}: required param(s) {', '.join(missing)} need an example=")
@@ -258,18 +266,29 @@ def empty_state(blocks: list[dict]) -> str | None:
     return next((b["message"] for b in blocks if b["type"] == "empty"), "Nothing to show.")
 
 
-def lookup(spec: WidgetSpec, param: str, q: str = "", limit: int = 20, scope: Scope | None = None) -> list[dict]:
+def lookup(spec: WidgetSpec, param: str, q: str = "", limit: int = 20, scope: Scope | None = None,
+           given: dict | None = None) -> list[dict]:
     """The picker values for a parameter with a lookup: [{value, label}]. For a
-    tenant, only values in its scope (the lookup is asked for more, then filtered)."""
+    tenant, only values in its scope (the lookup is asked for more, then filtered).
+    `given`: the widget's other parameters (raw), for a lookup that takes them."""
     p = spec.params.get(param.replace("-", "_"))
     if p is None or p.lookup is None:
         raise ParamError(f"{spec.name} has no lookup for {param!r}")
     limit = max(1, min(int(limit), 100))
     if scope is not None and not (spec.tenant and scope.allows_widget(spec.name)):
         raise NotForTenants(f"{spec.name} isn't available to this tenant")
+    raw = {k.replace("-", "_"): v for k, v in (given or {}).items()}
+    kwargs = {}
+    for k in lookup_params(p.lookup):
+        v = raw.get(k)
+        kwargs[k] = spec.params[k].coerce(v, k) if v not in (None, "") else None
+        kp = spec.params[k]
+        if kwargs[k] is not None and scope is not None and kp.scope and \
+                str(kwargs[k]) not in in_scope(scope, kp.scope, [kwargs[k]], spec.scope_kinds):
+            raise ParamError(f"{k}: not one of yours")
     token = _set_scope(scope)
     try:
-        rows = p.lookup(str(q or "")[:100], limit if scope is None else min(limit * 5, 500))
+        rows = p.lookup(str(q or "")[:100], limit if scope is None else min(limit * 5, 500), **kwargs)
     finally:
         _reset_scope(token)
     df = frame(rows)

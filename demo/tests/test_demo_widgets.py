@@ -86,15 +86,17 @@ def fake(found, monkeypatch):
     return q
 
 
-def test_five_widgets_and_the_scope_kind_load_without_problems(found):
+LOCATION_WIDGETS = {"demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary",
+                    "demo-locations-admin", "demo-movement-heatmap", "demo-area-summary"}
+
+
+def test_the_location_widgets_and_the_scope_kind_load_without_problems(found):
     assert not found.problems, found.problems
-    assert set(found.widgets) == {"demo-location-map", "demo-location-card", "demo-visits-trend",
-                                  "demo-region-summary", "demo-locations-admin", "demo-movement-heatmap",
-                                  "demo-area-summary"}
+    assert LOCATION_WIDGETS <= set(found.widgets)          # (the product widgets: test_demo_products.py)
     assert set(found.tile_scopes) == {"demo-tiles/demo_locations", "demo-tiles/demo_movement", "demo-tiles/demo_wards"}
     assert {"demo_location", "demo_ward"} <= set(found.scope_kinds)
     assert "demo_location" in found.scope_kinds
-    tenant_safe = {n for n, s in found.widgets.items() if s.tenant}
+    tenant_safe = {n for n, s in found.widgets.items() if s.tenant and n in LOCATION_WIDGETS}
     assert tenant_safe == {"demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary",
                            "demo-movement-heatmap", "demo-area-summary"}
     assert {s.category for s in found.widgets.values()} == {"Demo"}
@@ -102,7 +104,7 @@ def test_five_widgets_and_the_scope_kind_load_without_problems(found):
 
 def test_each_widget_renders_its_blocks(found, fake):
     kinds = {name: [b["type"] for b in w.render(spec, {**({"location_id": LOC} if "location_id" in spec.params else {})})["blocks"]]
-             for name, spec in found.widgets.items() if name != "demo-area-summary"}
+             for name, spec in found.widgets.items() if name in LOCATION_WIDGETS - {"demo-area-summary"}}
     assert kinds["demo-location-map"] == ["map"]
     assert kinds["demo-location-card"] == ["text", "carousel", "kpi", "table"]
     assert kinds["demo-visits-trend"] == ["chart"]

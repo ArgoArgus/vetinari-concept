@@ -179,6 +179,9 @@ const CSS = `
   --_ink: var(--pg-ink, var(--color-on-surface-strong, #171717));
   --_muted: var(--pg-muted, var(--color-on-surface, #525252));
   --_line: var(--pg-line, var(--color-outline, #e5e5e5));
+  /* good and bad news (deltas, sparklines, badges): the theme's success and danger, readable as text */
+  --_good: color-mix(in srgb, var(--_success) 75%, var(--_ink));
+  --_bad: color-mix(in srgb, var(--_danger) 85%, var(--_ink));
 }
 .pg.dark {
   --_surface: var(--pg-surface-dark, var(--color-surface-dark, #121212));
@@ -218,6 +221,12 @@ const CSS = `
   overflow-wrap: break-word; }
 .kpi-value.words { font-size: 17px; letter-spacing: -0.01em; line-height: 1.3; hyphens: auto; }
 .kpi-caption { font-size: 12px; color: var(--_muted); margin-top: 2px; }
+.delta { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.delta.good, .spark.good { color: var(--_good); } .delta.bad, .spark.bad { color: var(--_bad); }
+.delta.flat, .spark.flat { color: var(--_muted); }
+.spark { display: block; width: 100%; height: 28px; margin-top: 6px; overflow: visible; color: var(--_primary); }
+.spark .l { fill: none; stroke: currentColor; stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.spark .a { fill: currentColor; opacity: .12; stroke: none; } .spark circle { fill: currentColor; }
 .block-text p { margin: 0 0 8px; color: var(--_ink); } .block-text p:last-child { margin-bottom: 0; }
 .block-text ul { margin: 0 0 8px; padding-left: 18px; } .block-text code { font-size: 12px; background: var(--_surface-2);
   border: 1px solid var(--_line); border-radius: 4px; padding: 0 4px; }
@@ -242,6 +251,12 @@ button:disabled { opacity: .4; cursor: default; }
 .list .v { font-weight: 700; font-variant-numeric: tabular-nums; }
 .badge { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px;
   background: color-mix(in srgb, var(--_primary) 15%, transparent); color: var(--_primary); white-space: nowrap; }
+.badge.good { background: color-mix(in srgb, var(--_good) 15%, transparent); color: var(--_good); }
+.badge.bad { background: color-mix(in srgb, var(--_bad) 15%, transparent); color: var(--_bad); }
+.list .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.list .bar { height: 5px; border-radius: 3px; background: color-mix(in srgb, var(--_line) 70%, transparent); margin-top: 5px;
+  overflow: hidden; } .list .bar span { display: block; height: 100%; border-radius: 3px; background: var(--_primary);
+  transition: width .4s ease; }
 .chart, .map { width: 100%; }
 .map { border-radius: calc(var(--_radius) - 4px); overflow: hidden; }
 .skeleton .bar { height: 14px; border-radius: 6px; background: var(--_surface-2); margin: 10px 0; overflow: hidden;
@@ -338,7 +353,8 @@ function sheet() {
 
 export function fmt(value, format) {
   if (value === null || value === undefined || value === "") return "—";
-  const [kind, arg] = String(format || "").split(":");
+  const [kind, arg, style] = String(format || "").split(":");
+  const compact = style === "compact" || kind === "compact" ? {notation: "compact", maximumFractionDigits: 1} : null;
   try {
     if (kind === "date" || kind === "datetime") {
       const d = new Date(value);
@@ -355,7 +371,8 @@ export function fmt(value, format) {
       maximumFractionDigits: +arg || 0}).format(value);
     // currency:<ISO code>; without a code there is no currency to assume: a plain whole number.
     if (kind === "currency") return new Intl.NumberFormat(undefined, arg ? {style: "currency", currency: arg,
-      maximumFractionDigits: 0} : {maximumFractionDigits: 0}).format(value);
+      maximumFractionDigits: 0, ...compact} : {maximumFractionDigits: 0, ...compact}).format(value);
+    if (kind === "compact") return new Intl.NumberFormat(undefined, compact).format(value);
     return new Intl.NumberFormat(undefined, {maximumFractionDigits: Math.abs(value) < 10 ? 2 : 1}).format(value);
   } catch (e) {
     return String(value);
@@ -408,13 +425,50 @@ function markdown(md) {
 
 // --- blocks ------------------------------------------------------------------------------
 
+// A sparkline: the figure's recent history, its last point marked; coloured by how the trend reads.
+function spark(values, good) {
+  const ns = "http://www.w3.org/2000/svg";
+  const v = values.map((x) => (typeof x === "number" && isFinite(x) ? x : null));
+  const nums = v.filter((x) => x !== null);
+  if (nums.length < 2) return null;
+  const lo = Math.min(...nums), hi = Math.max(...nums), W = 120, H = 28;
+  const x = (k) => (k / (v.length - 1)) * W, y = (n) => H - 3 - (hi > lo ? ((n - lo) / (hi - lo)) * (H - 6) : (H - 6) / 2);
+  const pts = v.map((n, k) => (n === null ? null : [x(k), y(n)])).filter(Boolean);
+  const first = nums[0], last = nums[nums.length - 1];
+  const tone = last === first ? "flat" : (last > first) === (good !== "down") ? "good" : "bad";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("class", `spark ${tone}`); svg.setAttribute("aria-hidden", "true");
+  const line = pts.map((p, k) => `${k ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("");
+  const area = document.createElementNS(ns, "path");
+  area.setAttribute("d", `${line}L${pts[pts.length - 1][0].toFixed(1)},${H}L${pts[0][0].toFixed(1)},${H}Z`);
+  area.setAttribute("class", "a");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", line); path.setAttribute("class", "l");
+  const dot = document.createElementNS(ns, "circle");
+  dot.setAttribute("cx", pts[pts.length - 1][0]); dot.setAttribute("cy", pts[pts.length - 1][1]); dot.setAttribute("r", "2.5");
+  svg.append(area, path, dot);
+  return svg;
+}
+
 const RENDER = {
   kpi(b) {
+    const delta = (i) => {
+      if (!("delta" in i)) return null;
+      const d = i.delta;
+      if (typeof d !== "number" || !isFinite(d)) return el("span", {class: "delta", text: "—"});
+      const tone = d === 0 ? "flat" : (d > 0) === (i.good !== "down") ? "good" : "bad";
+      const shown = fmt(Math.abs(d), i.delta_format || "percent:1");
+      return el("span", {class: `delta ${tone}`, title: `${d > 0 ? "Up" : d < 0 ? "Down" : "No change"} ${shown}`},
+        `${d > 0 ? "▲" : d < 0 ? "▼" : "■"} ${shown}`);
+    };
     return el("div", {class: "kpis"}, b.items.map((i) => el("div", {class: "kpi-item"},
       el("div", {class: "kpi-label", text: i.label ?? ""}),
       el("div", {class: typeof i.value === "string" && i.value.length > 12 ? "kpi-value words" : "kpi-value",
         text: fmt(i.value, i.format)}),
-      i.caption !== null && i.caption !== undefined ? el("div", {class: "kpi-caption", text: String(i.caption)}) : null)));
+      (i.caption !== null && i.caption !== undefined) || "delta" in i
+        ? el("div", {class: "kpi-caption"}, delta(i), i.caption !== null && i.caption !== undefined ? ` ${i.caption}` : null) : null,
+      Array.isArray(i.spark) && i.spark.length > 1 ? spark(i.spark, i.good) : null)));
   },
   text(b) {
     return el("div", {class: "md"}, markdown(b.markdown));
@@ -424,11 +478,18 @@ const RENDER = {
       el("div", {class: "msg md"}, markdown(b.message)));   // the same safe markdown as text blocks
   },
   list(b, ctx) {
-    return el("ul", {class: "list"}, b.items.map((i, n) => el("li", {onclick: () => ctx.select(b, i, n, i.params)},
-      el("div", {class: "l"}, el("div", {class: "t", text: fmt(i.label)}),
-        i.subtitle !== null && i.subtitle !== undefined ? el("div", {class: "s", text: fmt(i.subtitle)}) : null),
-      i.badge !== null && i.badge !== undefined ? el("span", {class: "badge", text: String(i.badge)}) : null,
-      i.value !== null && i.value !== undefined ? el("span", {class: "v", text: fmt(i.value, b.format)}) : null)));
+    const top = b.bar ? Math.max(0, ...b.items.map((i) => Math.abs(typeof i.value === "number" ? i.value : 0))) : 0;
+    return el("ul", {class: `list ${b.bar ? "bars" : ""}`}, b.items.map((i, n) => {
+      const li = el("li", {onclick: () => ctx.select(b, i, n, i.params)},
+        i.color ? el("span", {class: "dot", style: `background:${i.color}`}) : null,
+        el("div", {class: "l"}, el("div", {class: "t", text: fmt(i.label)}),
+          i.subtitle !== null && i.subtitle !== undefined ? el("div", {class: "s", text: fmt(i.subtitle)}) : null,
+          b.bar ? el("div", {class: "bar"}, el("span", {style: `width:${top ? (Math.abs(i.value || 0) / top) * 100 : 0}%;` +
+            (i.color ? `background:${i.color}` : "")})) : null),
+        i.badge !== null && i.badge !== undefined ? el("span", {class: `badge ${i.tone || ""}`, text: String(i.badge)}) : null,
+        i.value !== null && i.value !== undefined ? el("span", {class: "v", text: fmt(i.value, b.format)}) : null);
+      return li;
+    }));
   },
   table(b, ctx) {
     const wrap = el("div");
@@ -1085,6 +1146,7 @@ class PgDashboard extends HTMLElement {
     this.dash = body;
     this.filterValues = {};
     this.selection = {};
+    this.reloads = {};
     this.build();
     this.emit("loaded", {name: body.name, title: body.title, version: body.version, device: this.current.device,
       unavailable: body.unavailable});
@@ -1099,6 +1161,7 @@ class PgDashboard extends HTMLElement {
     if (!lay) { lay = all.desktop; derived = device !== "desktop"; }
     this.current = {device, derived, layout: lay};
     this.items = new Map();     // item id -> {spec, node}
+    this.reloads = {};          // filter id -> reloads of its dropdowns' options (filters it depends on changed)
     this.drawers = {};
     const canvas = el("div", {class: "canvas", part: "canvas"});
     const cells = [...(lay.canvas || [])];
@@ -1235,16 +1298,26 @@ class PgDashboard extends HTMLElement {
     if (f.lookup) {
       const LIMIT = 100;
       let search = null, timer = null, seq = 0;
-      const load = async (q = "") => {
+      const load = async (q = "", {narrowed = false} = {}) => {
         const mine = ++seq;
         try {
           const u = apiUrl(this, `widgets/${encodeURIComponent(f.lookup.widget)}/lookup/${encodeURIComponent(f.lookup.param)}`);
           u.searchParams.set("q", q);
           u.searchParams.set("limit", String(LIMIT));
           for (const [k, v] of Object.entries(this.passParams())) if (k.startsWith("_")) u.searchParams.set(k, v);
+          // What its options depend on (a Subcategory on its Category): the filters that set those parameters.
+          for (const [param, by] of Object.entries(f.depends || {}))
+            if (this.filterValues[by]) u.searchParams.set(`p.${param}`, this.filterValues[by]);
           const res = await apiFetch(u);
           const rows = res.ok ? await res.json() : [];
           if (mine !== seq) return;
+          // A filter it depends on changed, and the value chosen isn't among the new options: clear it.
+          const now = this.filterValues[f.id];
+          if (narrowed && now && Array.isArray(rows) && rows.length < LIMIT && !rows.some((r) => String(r.value) === now)) {
+            this.pick(f, null);
+            setOptions(rows);
+            return;
+          }
           setOptions(Array.isArray(rows) ? rows : []);
           // A long list gets a search field beside it (the lookup searches on the server).
           if (!search && rows.length >= LIMIT && !q) {
@@ -1256,6 +1329,7 @@ class PgDashboard extends HTMLElement {
       };
       setOptions([]);
       load();
+      if (f.depends) ((this.reloads ||= {})[f.id] ||= []).push(() => load(search?.value.trim() || "", {narrowed: true}));
     } else setOptions(f.values.map((v) => ({value: v, label: v})));
     return el("label", {class: "filter", part: "filter"}, el("span", {text: f.label || f.id}), pick);
   }
@@ -1267,6 +1341,7 @@ class PgDashboard extends HTMLElement {
 
   /** A filter's value chosen: every dropdown of it agrees, the widgets bound to it follow, drawers go home. */
   pick(f, v) {
+    if ((this.filterValues[f.id] || null) === (v || null)) return;
     this.filterValues[f.id] = v;
     (this.filterLabels ||= {})[f.id] = null;
     [...this.shadowRoot.querySelectorAll("select[data-filter]")].filter((s) => s.dataset.filter === f.id).forEach((s) => {
@@ -1278,6 +1353,9 @@ class PgDashboard extends HTMLElement {
     this.rebind((spec) => Object.values(spec.params || {}).some((b) => b && b.filter === f.id));
     for (const side of Object.keys(this.drawers)) this.show(side, this.drawers[side].home);
     this.emit("filter", {filter: f.id, dimension: f.dimension || null, value: v});
+    // Filters whose options depend on this one ask again (and let go of a value that no longer fits).
+    for (const g of this.dash.filters || [])
+      if (g.id !== f.id && Object.values(g.depends || {}).includes(f.id)) for (const reload of this.reloads?.[g.id] || []) reload();
   }
 
   drawer(side, spec, derived, canvas) {
@@ -1344,6 +1422,12 @@ class PgDashboard extends HTMLElement {
     if (!id || !params) return;
     this.selection[id] = {params, t: ++this.tick};
     this.emit("select", {item: id, widget: w.dataset.widget, params});
+    // Filters that follow a selection here: a click on a chart narrows the whole page.
+    for (const f of this.dash.filters || []) {
+      const fo = f.follow;
+      if (fo && asList(fo.from).includes(id) && fo.param in params)
+        this.pick(f, params[fo.param] === null || params[fo.param] === undefined || params[fo.param] === "" ? null : String(params[fo.param]));
+    }
     this.rebind((spec) => Object.values(spec.params || {}).some((b) => b && asList(b.from).includes(id)));
     for (const [side, d] of Object.entries(this.drawers)) {
       const st = d.spec.states.find((s) => s.when && asList(s.when.from).includes(id) &&
@@ -1359,6 +1443,7 @@ class PgDashboard extends HTMLElement {
     this.dash = dash;
     this.filterValues = {};
     this.selection = {};
+    this.reloads = {};
     this.build();
   }
 

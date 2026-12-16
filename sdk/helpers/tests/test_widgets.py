@@ -377,3 +377,111 @@ def test_run_warns_when_a_render_outlasts_its_timeout(monkeypatch):
 
     result = _run.run(slow, quiet=True)
     assert any("longer than its timeout of 1 s" in m for m in result.warnings)
+
+
+# --- the richer blocks: hierarchies, flows, cells, gauges; deltas and sparklines; bars; bubbles and shading ---
+
+SALES = pd.DataFrame({"cat": ["food", "food", "drink"], "sub": ["bread", "milk", "cola"],
+                      "cat_label": ["Food", "Food", "Drinks"], "sub_label": ["Bread", "Milk", "Cola"],
+                      "rand": [10.0, 5.0, 7.0]})
+
+
+def test_a_treemap_takes_a_path_and_shows_labels_while_clicks_select_ids():
+    b = w.Chart(SALES, kind="treemap", path=["cat", "sub"], value="rand", labels={"cat": "cat_label", "sub": "sub_label"},
+                colors={"food": "#2f7d5b"}, emit={"category": "cat", "subcategory": "sub"}).to_json([])
+    assert b["path"] == ["cat", "sub"] and b["value"] == "rand" and b["colors"] == {"food": "#2f7d5b"}
+    assert b["data"]["columns"] == ["cat", "sub", "rand", "cat_label", "sub_label"]
+    with pytest.raises(w.WidgetError, match="path="):
+        w.Chart(SALES, kind="sunburst", value="rand").to_json([])
+    with pytest.raises(w.WidgetError, match="must be one of the chart's columns"):
+        w.Chart(SALES, kind="treemap", path=["cat"], value="rand", emit={"x": "sub"}).to_json([])
+
+
+def test_flows_and_networks_take_links_and_their_nodes():
+    links = pd.DataFrame({"a": ["north", "shop"], "b": ["shop", "food"], "rand": [5, 3]})
+    nodes = pd.DataFrame({"node": ["north", "shop", "food"], "label": ["North", "Shops", "Food"],
+                          "region": ["north", None, None], "category": [None, None, "food"]})
+    b = w.Chart(links, kind="sankey", source="a", target="b", value="rand", nodes=nodes, node="node",
+                labels={"node": "label"}, emit={"region": "region", "category": "category"}).to_json([])
+    assert b["nodes"]["columns"] == ["node", "label", "region", "category"] and b["source"] == "a"
+    with pytest.raises(w.WidgetError, match="source=, target= and value="):
+        w.Chart(links, kind="graph", source="a", value="rand").to_json([])
+
+
+def test_heatmap_gauge_and_series_labels():
+    cells = pd.DataFrame({"m": ["Jan", "Feb"], "sub": ["cola", "cola"], "v": [0.2, -0.1]})
+    b = w.Chart(cells, kind="heatmap", x="m", y="sub", value="v", colors={"low": "#00f", "high": "#f00"}).to_json([])
+    assert b["cells"] == {"x": "m", "y": "sub", "value": "v"}
+    with pytest.raises(w.WidgetError, match="heatmap needs"):
+        w.Chart(cells, kind="heatmap", x="m", value="v").to_json([])
+    g = w.Chart({"done": 72}, kind="gauge", value="done", max=100).to_json([])
+    assert g["data"]["rows"] == [[72]] and g["max"] == 100.0
+    long = pd.DataFrame({"month": ["m1", "m1"], "cat": ["food", "drink"], "label": ["Food", "Drinks"], "rand": [1, 2]})
+    s = w.Chart(long, kind="area", x="month", y="rand", series="cat", labels={"cat": "label"}, stack=True,
+                emit={"category": "cat"}).to_json([])
+    assert s["y"] == ["Food", "Drinks"] and s["series_keys"] == {"Food": "food", "Drinks": "drink"}
+
+
+def test_a_bubble_scatter_carries_its_size_label_and_what_it_emits():
+    df = pd.DataFrame({"price": [98.0, 110.0], "per_m2": [40.0, 25.0], "rand": [100, 50], "name": ["A", "B"],
+                       "id": ["a", "b"]})
+    b = w.Chart(df, kind="scatter", x="price", y="per_m2", size="rand", label="name", emit={"location_id": "id"}).to_json([])
+    assert b["data"]["columns"] == ["price", "per_m2", "rand", "name", "id"] and b["size"] == "rand"
+
+
+def test_kpi_deltas_and_sparklines():
+    k = w.Kpi({"rand": 120, "d": 0.2, "trend": [1, 2, 3], "lost": 9, "dl": 0.1}, value=["rand", "lost"],
+              delta=["d", "dl"], spark=["trend", None], good=["up", "down"]).to_json([])
+    a, b = k["items"]
+    assert a["delta"] == 0.2 and a["delta_format"] == "percent:1" and a["spark"] == [1, 2, 3] and a["good"] == "up"
+    assert b["good"] == "down" and "spark" not in b
+    with pytest.raises(w.WidgetError, match="'up' or 'down'"):
+        w.Kpi({"a": 1, "d": 1}, value="a", delta="d", good="sideways").to_json([])
+
+
+def test_list_bars_colours_and_tones():
+    df = pd.DataFrame({"name": ["a", "b"], "n": [10, 5], "c": ["#2f7d5b", "red; x"], "t": ["good", "meh"]})
+    b = w.List(df, label="name", value="n", bar=True, color="c", tone="t").to_json([])
+    assert b["bar"] is True
+    assert b["items"][0]["color"] == "#2f7d5b" and b["items"][1]["color"] is None       # only real colours
+    assert b["items"][0]["tone"] == "good" and b["items"][1]["tone"] is None
+    with pytest.raises(w.WidgetError, match="needs value="):
+        w.List(df, label="name", bar=True).to_json([])
+
+
+def test_map_bubbles_shading_and_fixed_colours(no_basemap):
+    df = pd.DataFrame({"lat": [-25.8, -25.9, -25.85], "lon": [28.1, 28.2, 28.15], "rand": [100, 25, None],
+                       "growth": [0.2, -0.1, 0.0], "kind": ["shop", "kiosk", "shop"]})
+    b = w.Map(df, size="rand", shade="growth", colors={"shop": "#2f7d5b", "bad": "not a colour"}).to_json([])
+    p = [f["properties"] for f in b["points"]["features"]]
+    assert [x["r"] for x in p] == [1.0, 0.5, 0]                           # by area: sqrt(25/100)
+    assert [round(x["s"], 2) for x in p] == [1.0, 0.0, 0.33]
+    assert b["size_range"] == [25.0, 100.0] and b["shade_range"] == [-0.1, 0.2] and b["colors"] == {"shop": "#2f7d5b"}
+    assert b["colored"] is False                                           # shading wins over colour
+
+
+def test_a_lookup_may_take_the_widget_s_other_parameters():
+    from playground_helpers.widgets import Param, widget
+    from playground_helpers.widgets._widget import lookup
+
+    seen = []
+
+    def subs(q, limit, category=None):
+        seen.append(category)
+        return [("cola", "Cola")] if category == "drink" else [("cola", "Cola"), ("bread", "Bread")]
+
+    @widget(title="Subs", params={"category": Param(str, required=False, choices=["drink", "food"]),
+                                  "sub": Param(str, required=False, lookup=subs)})
+    def subs_widget(category=None, sub=None):
+        return w.Text("x")
+
+    spec = subs_widget.__widget__
+    assert spec.describe()["params"][1]["lookup_params"] == ["category"]
+    assert len(lookup(spec, "sub", "", 10)) == 2 and len(lookup(spec, "sub", "", 10, given={"category": "drink"})) == 1
+    assert seen == [None, "drink"]
+    with pytest.raises(w.ParamError):
+        lookup(spec, "sub", "", 10, given={"category": "cake"})            # checked like the parameter itself
+    with pytest.raises(TypeError, match="aren't other parameters"):
+        @widget(title="Bad", params={"sub": Param(str, required=False, lookup=subs)})
+        def bad(sub=None):
+            return w.Text("x")

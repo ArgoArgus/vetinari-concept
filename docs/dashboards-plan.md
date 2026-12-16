@@ -328,6 +328,38 @@ with a search field when there are more. Inference covers most cases with nothin
   card's lookup (its own locations; search asks the server), the map following Region, a card bound to
   Location; a Filters item in the left drawer; the phone's top bar in two columns; light and dark.
 
+## Category Pulse: how far the widgets and dashboards go (16 December 2026)
+
+A dashboard made to stretch them (`demo/dashboards/demo-category-pulse.json`, the widgets in
+`demo/projects/widgets/demo_products.py`, over the seed's new product tables): 11 widgets on the canvas, three
+drawer states, six filters, and every click narrowing the page. What it needed, now in the platform:
+
+- Blocks: `Chart` kinds treemap, sunburst, sankey, graph (force-laid, draggable), heatmap, radar, gauge and
+  funnel; `colors` (one category, one colour, in every chart), `labels` (people read names, clicks select ids),
+  bubble scatters (`size`, `label`) and emitting any column of a chart's data. `Kpi` deltas (good up or down)
+  and sparklines; `List` ranked bars, colours and good/bad badges; `Map` bubbles (`size`), shading (`shade`),
+  fixed colours and a legend. The `compact` number formats (R 1.2M).
+- Dependent filters: a lookup may take the widget's other parameters (`pick_subcategory(q, limit,
+  category=None)`); `filter_values` says which filter feeds each (`depends`), and the page asks again when
+  that filter changes, letting go of a value that no longer fits. The lookup endpoint takes them as `p.<name>`.
+- Filters that follow a selection (`follow: {from, param}`): a click on the treemap, the trend, the sankey,
+  the heatmap, the network or the movers sets Category, Subcategory, Region or Type, so the whole page narrows
+  (cross-filtering); All clears it. Checked: an item that doesn't emit the parameter is a warning.
+
+Checked in Chrome against the live demo data (a local stand-in for the API that rendered the worktree's
+widgets): every widget ready; a treemap click set Category and Subcategory and narrowed Subcategory's list; a
+new Category let go of a Subcategory outside it; a sankey region set Region; a location picked in the table
+opened its range in the drawer; the map's gaps mode, the network's "bought with" list and the insights
+followed the line. Not yet looked at with eyes on the screen (screenshots failed that session): the look in
+light and dark, and the phone's stacked layout.
+
+Limits it found (next):
+- Choices show their raw values (Months "3", Map shows "gaps"): a `Param` choice needs a label.
+- The builder doesn't edit `follow` yet (the JSON does); its filter settings could offer "set by a click in".
+- A dashboard can't say a filter's default (Months starts at "All", which the widgets read as their own 12).
+- A heatmap can emit only its x, y and value; the scatter's way (any column of the data) would suit it too.
+- `period` comparisons are each widget's own (year on year here); a shared "compare with" filter would help.
+
 ## Styling: Tailwind v4 with the frontend's theme
 
 Every Vetinari page is on Tailwind v4 with M360's theme (done 16 December 2026, page by page, checked in

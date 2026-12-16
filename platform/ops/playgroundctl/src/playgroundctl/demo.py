@@ -77,11 +77,17 @@ def register_tiles(timeout: int = 600) -> None:
 # The demo's embeds (fixed DEMO-ONLY keys, so a demo page's snippet keeps working): one for the team, unscoped;
 # one for the demo tenants (a tenant token per call), its server secret in the Secret demo-tenants-embed.
 TENANT_WIDGETS = ["demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary",
-                  "demo-movement-heatmap", "demo-area-summary"]
+                  "demo-movement-heatmap", "demo-area-summary",
+                  # what the locations sell (widgets/demo_products.py), for Category Pulse
+                  "demo-product-pulse", "demo-category-mix", "demo-category-trend", "demo-seasonality",
+                  "demo-category-flow", "demo-basket-network", "demo-range-map", "demo-top-movers",
+                  "demo-price-position", "demo-category-leaderboard", "demo-category-insights", "demo-location-range"]
 # The demo's dashboards (demo/dashboards/<name>.json) and their rules: Market Explorer for every demo tenant,
-# Movement for demo tenants granted kiosks (Harbor Foods, not Summit Logistics); the team's internal one takes none.
+# Movement for demo tenants granted kiosks (Harbor Foods, not Summit Logistics); Category Pulse for every demo
+# tenant; the team's internal one takes none.
 DASHBOARDS = {
     "demo-market-explorer": [{"provider": "demo"}],
+    "demo-category-pulse": [{"provider": "demo"}],
     "demo-movement": [{"provider": "demo", "grants": [{"dimension": "location_type", "value": "kiosk"}]}],
     "demo-operations": [],
 }
@@ -90,7 +96,7 @@ EMBEDS = {
                       "tenant": False, "dashboards": ["demo-operations"]},
     "demo-tenants": {"key": "pgw_DemoTenants0000000000000", "widgets": TENANT_WIDGETS, "tenant": True,
                      "secret_to": "vetinari/demo-tenants-embed",
-                     "dashboards": ["demo-market-explorer", "demo-movement"]},
+                     "dashboards": ["demo-market-explorer", "demo-movement", "demo-category-pulse"]},
 }
 
 

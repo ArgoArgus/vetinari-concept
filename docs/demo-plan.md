@@ -60,6 +60,16 @@ in five regions (north, south, east, west, central) and four location types
 | `movement` | `s3://demo/movement/day=YYYY-MM-DD/*.parquet` | device pings `(device_id, ts, lat, lon)` from synthetic trajectories that pass and dwell near locations; 90 days ending on the seed date; a scale setting (default a few million rows) |
 | `location_measurement` | sandbox, schema `demo`, written by the pipeline | `(location_id, period_start, metric, value, origin)`: the raw indices copied across (`origin = 'survey'`) plus visit metrics from movement (`visits`, `unique_visitors`, `avg_dwell_minutes`; `origin = 'movement'`) |
 
+What the locations sell (added 16 Dec; the seed's product stage, made when missing without touching the
+rest, so movement isn't made again):
+
+| Data | Where | Shape |
+| ---- | ----- | ----- |
+| `product_categories` | `demo-db` | 7 categories, 30 lines (subcategories): labels, a colour per category, a unit price |
+| `location_products` | `demo-db` | the lines each location sells (by type: kiosks airtime and snacks, stations fuel, depots building), its price against the market (100), lines added or dropped during the window |
+| `product_sales` | `demo-db` | 24 complete months per location and line: revenue (rand), units, stock-out days. Southern-hemisphere seasons (cold drinks and ice cream in summer, paraffin in winter), a festive December and a lean January, load-shedding spells, a fuel price rise nine months ago, rising lines (energy drinks, money transfers) and falling ones |
+| `product_affinity` | `demo-db` | lines bought together, per region and location type: baskets and lift |
+
 ## Step 3: the pipeline
 
 One asset, `demo_location_measurement` (group `demo`), partitioned by day.
@@ -85,6 +95,15 @@ All named `demo-*`; tenant-safe unless noted.
    days against the 7 before, average sophistication).
 5. `demo-locations-admin` (internal, not tenant-safe): every location with its
    contact, to show what tenants don't see.
+
+What they sell (`demo_products.py`, 16 Dec), all tenant-safe, over the product tables, made for the
+dashboard Category Pulse (`demo/dashboards/demo-category-pulse.json`): a pulse (six KPIs with year-on-year
+deltas and two years' sparklines), the category mix (treemap or sunburst), the trend (stacked by category or
+line; this year against last for one line), seasonality (a heatmap of each line's calendar months), the flow
+from regions through types to categories (sankey), what is bought together (a force-laid network), a range
+map (revenue bubbles, growth shading, or the gaps: locations that don't sell what most of their peers do,
+sized by what they could take), top movers, price against takings (a bubble scatter with the market line),
+a leaderboard, insights in words, and one location's range against its peers (gauge, radar, gaps).
 
 `scopes_demo.py`: the kind `demo_location` (resolves to `region` and
 `location_type`) and a `tile_scope` for Martin's region- and type-filtered

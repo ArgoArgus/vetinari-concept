@@ -74,7 +74,7 @@ def main(conn) -> None:
                 scope = Scope.from_json(req["scope"]) if req.get("scope") else None
                 res = ({"error": {"code": "not_found", "status": 404, "message": f"no widget {req['name']!r}"}}
                        if spec is None else {"ok": lookup(spec, req["param"], req.get("q", ""), req.get("limit", 20),
-                                                          scope=scope)})
+                                                          scope=scope, given=req.get("given") or None)})
             elif op == "sources":
                 from playground_helpers import tile_servers
 

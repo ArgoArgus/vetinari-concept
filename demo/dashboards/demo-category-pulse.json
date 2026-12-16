@@ -1,0 +1,468 @@
+{
+  "title": "Category Pulse",
+  "description": "What your locations sell, by category and line: where the money is, what is rising and falling, the season ahead, what is bought together, how prices sit, and the gaps in each location's range. Click anything to narrow the whole page; pick a location for its range against its peers. Made-up demo data.",
+  "audience": "tenant",
+  "filters": [
+    {
+      "id": "region",
+      "label": "Region",
+      "dimension": "region",
+      "follow": {
+        "from": "flow",
+        "param": "region"
+      }
+    },
+    {
+      "id": "type",
+      "label": "Type",
+      "dimension": "location_type",
+      "follow": {
+        "from": "flow",
+        "param": "location_type"
+      }
+    },
+    {
+      "id": "category",
+      "label": "Category",
+      "follow": {
+        "from": [
+          "mix",
+          "trend",
+          "flow",
+          "movers"
+        ],
+        "param": "category"
+      }
+    },
+    {
+      "id": "subcategory",
+      "label": "Subcategory",
+      "follow": {
+        "from": [
+          "mix",
+          "trend",
+          "flow",
+          "heat",
+          "network",
+          "movers"
+        ],
+        "param": "subcategory"
+      }
+    },
+    {
+      "id": "months",
+      "label": "Months"
+    },
+    {
+      "id": "map",
+      "label": "Map shows"
+    }
+  ],
+  "layouts": {
+    "desktop": {
+      "canvas": [
+        {
+          "id": "pulse",
+          "widget": "demo-product-pulse",
+          "x": 0,
+          "y": 0,
+          "w": 48,
+          "h": 22,
+          "z": 0,
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            },
+            "subcategory": {
+              "filter": "subcategory"
+            },
+            "months": {
+              "filter": "months"
+            }
+          },
+          "attrs": {
+            "header": "none"
+          }
+        },
+        {
+          "id": "mix",
+          "widget": "demo-category-mix",
+          "x": 0,
+          "y": 22,
+          "w": 18,
+          "h": 61,
+          "z": 0,
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            },
+            "months": {
+              "filter": "months"
+            },
+            "view": {
+              "value": "treemap"
+            }
+          }
+        },
+        {
+          "id": "trend",
+          "widget": "demo-category-trend",
+          "x": 18,
+          "y": 22,
+          "w": 30,
+          "h": 61,
+          "z": 0,
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            },
+            "subcategory": {
+              "filter": "subcategory"
+            }
+          }
+        },
+        {
+          "id": "map",
+          "widget": "demo-range-map",
+          "x": 0,
+          "y": 83,
+          "w": 30,
+          "h": 80,
+          "z": 0,
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            },
+            "subcategory": {
+              "filter": "subcategory"
+            },
+            "months": {
+              "filter": "months"
+            },
+            "show": {
+              "filter": "map"
+            }
+          }
+        },
+        {
+          "id": "heat",
+          "widget": "demo-seasonality",
+          "x": 30,
+          "y": 83,
+          "w": 18,
+          "h": 80,
+          "z": 0,
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            }
+          }
+        },
+        {
+          "id": "movers",
+          "widget": "demo-top-movers",
+          "x": 0,
+          "y": 163,
+          "w": 24,
+          "h": 72,
+          "z": 0,
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            },
+            "subcategory": {
+              "filter": "subcategory"
+            },
+            "months": {
+              "filter": "months"
+            }
+          }
+        },
+        {
+          "id": "flow",
+          "widget": "demo-category-flow",
+          "x": 24,
+          "y": 163,
+          "w": 24,
+          "h": 72,
+          "z": 0,
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            },
+            "months": {
+              "filter": "months"
+            }
+          }
+        },
+        {
+          "id": "network",
+          "widget": "demo-basket-network",
+          "x": 0,
+          "y": 235,
+          "w": 24,
+          "h": 72,
+          "z": 0,
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            },
+            "subcategory": {
+              "filter": "subcategory"
+            }
+          }
+        },
+        {
+          "id": "price",
+          "widget": "demo-price-position",
+          "x": 24,
+          "y": 235,
+          "w": 24,
+          "h": 72,
+          "z": 0,
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            },
+            "subcategory": {
+              "filter": "subcategory"
+            },
+            "months": {
+              "filter": "months"
+            }
+          }
+        },
+        {
+          "id": "leaders",
+          "widget": "demo-category-leaderboard",
+          "x": 0,
+          "y": 307,
+          "w": 48,
+          "h": 54,
+          "z": 0,
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            },
+            "subcategory": {
+              "filter": "subcategory"
+            },
+            "months": {
+              "filter": "months"
+            }
+          }
+        }
+      ],
+      "top": {
+        "items": [
+          {
+            "id": "filters",
+            "kind": "filters"
+          }
+        ]
+      },
+      "right": {
+        "width": 400,
+        "mode": "push",
+        "open": true,
+        "states": [
+          {
+            "id": "insights",
+            "title": "What stands out",
+            "when": null,
+            "items": [
+              {
+                "id": "insights",
+                "widget": "demo-category-insights",
+                "attrs": {
+                  "frameless": true,
+                  "header": "none"
+                },
+                "params": {
+                  "location_type": {
+                    "filter": "type"
+                  },
+                  "region": {
+                    "filter": "region"
+                  },
+                  "category": {
+                    "filter": "category"
+                  },
+                  "subcategory": {
+                    "filter": "subcategory"
+                  },
+                  "months": {
+                    "filter": "months"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "location",
+            "title": "Location",
+            "when": {
+              "from": [
+                "map",
+                "price",
+                "leaders",
+                "movers"
+              ],
+              "param": "location_id"
+            },
+            "items": [
+              {
+                "id": "range",
+                "widget": "demo-location-range",
+                "attrs": {
+                  "frameless": true,
+                  "header": "none"
+                },
+                "params": {
+                  "location_id": {
+                    "from": [
+                      "map",
+                      "price",
+                      "leaders",
+                      "movers"
+                    ]
+                  }
+                }
+              },
+              {
+                "id": "card",
+                "widget": "demo-location-card",
+                "attrs": {
+                  "frameless": true,
+                  "header": "none"
+                },
+                "params": {
+                  "location_id": {
+                    "from": [
+                      "map",
+                      "price",
+                      "leaders",
+                      "movers"
+                    ]
+                  }
+                }
+              },
+              {
+                "id": "visits",
+                "widget": "demo-visits-trend",
+                "attrs": {
+                  "frameless": true
+                },
+                "params": {
+                  "location_id": {
+                    "from": [
+                      "map",
+                      "price",
+                      "leaders",
+                      "movers"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "ward",
+            "title": "Ward",
+            "when": {
+              "from": "map",
+              "param": "ward_id"
+            },
+            "items": [
+              {
+                "id": "area",
+                "widget": "demo-area-summary",
+                "attrs": {
+                  "frameless": true,
+                  "header": "none"
+                },
+                "params": {
+                  "ward_id": {
+                    "from": "map"
+                  },
+                  "location_type": {
+                    "filter": "type"
+                  },
+                  "region": {
+                    "filter": "region"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "tablet": {
+      "derived_from": "desktop"
+    },
+    "phone": {
+      "derived_from": "desktop"
+    }
+  }
+}

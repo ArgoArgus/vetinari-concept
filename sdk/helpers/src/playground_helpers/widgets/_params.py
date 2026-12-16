@@ -27,7 +27,12 @@ class Param:
     - `example`: a value that renders something; the gallery's preview and
       the checks use it. Required unless there is a default.
     - `lookup(q, limit)`: returns (value, label) rows for a searchable picker,
-      as a DataFrame (first two columns) or a list of tuples.
+      as a DataFrame (first two columns) or a list of tuples. It may also take
+      keyword arguments named after the widget's other parameters
+      (`def pick_sub(q, limit, category=None)`): the picker passes their
+      current values, so its options depend on them (a dashboard's
+      Subcategory dropdown follows its Category). They arrive converted,
+      or as None when not set.
     - `scope`: the scope kind of a value that picks data a tenant may or may
       not see (a kind declared with scope_kind() in the projects repository,
       or a dimension name); tenant renders check it (see _scope.py).
@@ -107,7 +112,20 @@ class Param:
             "help": self.help, "required": self.required, "default": _plain(self.default),
             "example": _plain(self.example), "choices": [_plain(c) for c in self.choices] if self.choices else None,
             "has_lookup": self.lookup is not None, "attribute": name.replace("_", "-"), "scope": self.scope,
+            **({"lookup_params": lookup_params(self.lookup)} if self.lookup is not None and lookup_params(self.lookup)
+               else {}),
         }
+
+
+def lookup_params(fn) -> list[str]:
+    """The parameters a lookup takes besides (q, limit): the widget parameters its options depend on."""
+    import inspect
+
+    try:
+        ps = list(inspect.signature(fn).parameters.values())
+    except (TypeError, ValueError):
+        return []
+    return [p.name for p in ps[2:] if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)]
 
 
 def _plain(value):

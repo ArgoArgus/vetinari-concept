@@ -122,3 +122,48 @@ def test_ward_seeds_tile_centurion_with_names_and_regions():
     assert list(w.fid) == list(range(1, 25))
     assert w.equals(S.make_ward_seeds(7))
     assert "not the City of Tshwane" in S.WARDS_SQL
+
+
+@pytest.fixture(scope="module")
+def products(locs, feats):
+    return S.product_tables(7, locs, feats, S.sales_months(END, 24), END)
+
+
+def test_products_are_deterministic_complete_months_and_known_lines(locs, feats, products):
+    cats, lp, sales, aff = products
+    again = S.product_tables(7, locs, feats, S.sales_months(END, 24), END)
+    pd.testing.assert_frame_equal(sales, again[2])
+    months = S.sales_months(END, 24)
+    assert len(months) == 24 and months[-1] == dt.date(2026, 11, 1)        # December isn't over yet
+    assert set(lp.subcategory) <= set(cats.subcategory) and len(cats) == 30
+    assert lp.groupby("location_id").subcategory.nunique().min() >= 1
+    assert (sales.revenue >= 0).all() and sales.oos_days.between(0, 20).all()
+
+
+def test_each_type_sells_its_own_range(locs, products):
+    _, lp, _, _ = products
+    kinds = lp.merge(locs[["location_id", "location_type"]], on="location_id")
+    by = kinds.groupby("location_type").category.agg(set)
+    assert "fuel" not in by["shop"] and "fuel" not in by["kiosk"] and "fuel" in by["station"]
+    assert "hardware" in by["depot"] and "hardware" not in by["station"]
+    assert "services" in by["kiosk"]
+
+
+def test_sales_follow_the_seasons_and_the_opening_date(locs, products):
+    _, _, sales, _ = products
+    s = sales.assign(m=pd.to_datetime(sales.month).dt.month)
+    month = lambda sub, m: s[(s.subcategory == sub) & (s.m == m)].revenue.sum()
+    assert month("ice_cream", 1) > 1.5 * month("ice_cream", 7)            # a Southern-hemisphere summer
+    assert month("paraffin_gas", 7) > 1.5 * month("paraffin_gas", 1)      # and winter
+    new = locs[locs.opened_days_ago < 10_000]
+    for loc in new.itertuples():
+        opened = END - dt.timedelta(days=int(loc.opened_days_ago))
+        first = sales[sales.location_id == loc.location_id].month.min()
+        assert pd.isna(first) or first >= opened.replace(day=1)
+
+
+def test_affinities_pair_lines_sold_in_that_segment(products):
+    _, _, sales, aff = products
+    assert (aff.subcategory_a < aff.subcategory_b).all() and (aff.lift > 0.9).all() and (aff.lift > 2).any()
+    top = aff.sort_values("lift", ascending=False).iloc[0]
+    assert {top.subcategory_a, top.subcategory_b} & {"chips", "soft_drinks", "cement", "bread", "dairy", "timber"}

@@ -70,6 +70,14 @@ and the wildcard Ingress.
   - [ ] Market Explorer's draft v8 (the builder's, by hand): the builder warns that the map's `region` is
         bound to the Type filter (so Type offers types and regions, and Region is bound to nothing), the
         filter "Filter" is bound to nothing, and the summary takes Type and Region but isn't bound to them.
+- [x] Product categories for the demo locations, and Category Pulse (16 Dec, `docs/dashboards-plan.md`,
+      "Category Pulse"): the seed's product tables (7 categories, 30 lines, 24 months of sales, stock-outs,
+      prices, affinities), 12 widgets in `demo_products.py`, and the platform pieces they needed: new chart
+      kinds (treemap, sunburst, sankey, graph, heatmap, radar, gauge, funnel), KPI deltas and sparklines,
+      ranked bars, map bubbles and shading, dependent filters (a lookup that takes other parameters) and
+      filters that follow a click (cross-filtering).
+  - [ ] Look at it on screen in light and dark, and on a phone (checked by script so far).
+  - [ ] Its limits (the plan): labels for choices, `follow` in the builder, filter defaults, heatmap emits.
 - [ ] Dashboards, what's next (`docs/dashboards-plan.md`, "Next"): an undo toast in the builder, a helper
       that wires a widget's required parameters, more item kinds (text, dividers), per-tenant default filters,
       saved views, tenants adjusting their own dashboards. Housekeeping: archive the test dashboard

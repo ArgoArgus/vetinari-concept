@@ -322,10 +322,257 @@ def make_images(seed: int, locs: pd.DataFrame, base_url: str, per_location: int 
     return pd.DataFrame(rows), files
 
 
+# --- products: what each location sells, by category and subcategory, and its monthly sales ----------
+
+PRODUCTS_VERSION = "1"
+# category -> (label, colour, {subcategory: (label, unit price in rand, popularity)})
+CATEGORIES = {
+    "groceries": ("Groceries", "#2f7d5b", {
+        "bread": ("Bread & bakery", 18, 1.2), "dairy": ("Dairy & eggs", 32, 1.0), "staples": ("Maize meal & staples", 65, 1.3),
+        "produce": ("Fresh produce", 25, 0.8), "tinned": ("Tinned food", 22, 0.7)}),
+    "beverages": ("Beverages", "#0284c7", {
+        "soft_drinks": ("Soft drinks", 17, 1.4), "water": ("Bottled water", 12, 0.6), "juice": ("Juice", 28, 0.6),
+        "energy": ("Energy drinks", 21, 0.5), "hot_drinks": ("Tea & coffee", 45, 0.5)}),
+    "snacks": ("Snacks", "#d97706", {
+        "chips": ("Chips", 14, 1.0), "sweets": ("Sweets", 6, 0.7), "biscuits": ("Biscuits", 19, 0.6),
+        "ice_cream": ("Ice cream", 24, 0.4)}),
+    "household": ("Household", "#7c3aed", {
+        "cleaning": ("Cleaning", 38, 1.0), "toiletries": ("Toiletries", 30, 1.0), "paraffin_gas": ("Paraffin & gas", 90, 0.7),
+        "power": ("Load-shedding kit", 150, 0.5)}),
+    "services": ("Airtime & services", "#db2777", {
+        "airtime": ("Airtime & data", 29, 1.5), "electricity": ("Prepaid electricity", 200, 1.2),
+        "transfers": ("Money transfers", 350, 0.6), "bills": ("Bill payments", 420, 0.4)}),
+    "fuel": ("Fuel & motoring", "#b91c1c", {
+        "petrol": ("Petrol", 23, 1.6), "diesel": ("Diesel", 21, 1.0), "lubricants": ("Oil & lubricants", 120, 0.25),
+        "car_care": ("Car care", 60, 0.15)}),
+    "hardware": ("Building & hardware", "#475569", {
+        "cement": ("Cement", 95, 1.2), "timber": ("Timber", 180, 1.0), "plumbing": ("Plumbing", 140, 0.7),
+        "paint": ("Paint", 320, 0.8)}),
+}
+SUBCATEGORIES = {sub: cat for cat, (_, _, subs) in CATEGORIES.items() for sub in subs}
+# How likely a location of a type is to sell a category's lines (bigger places carry more), with exceptions.
+RANGE = {
+    "shop": {"groceries": .92, "beverages": .9, "snacks": .9, "household": .8, "services": .65, "fuel": 0, "hardware": .06},
+    "kiosk": {"groceries": .3, "beverages": .8, "snacks": .9, "household": .25, "services": .85, "fuel": 0, "hardware": 0},
+    "depot": {"groceries": .3, "beverages": .35, "snacks": .25, "household": .5, "services": .2, "fuel": .25, "hardware": .9},
+    "station": {"groceries": .4, "beverages": .95, "snacks": .9, "household": .3, "services": .75, "fuel": .97, "hardware": 0},
+}
+RANGE_EXCEPT = {
+    ("shop", "power"): .45, ("shop", "paraffin_gas"): .55, ("shop", "transfers"): .55, ("shop", "bills"): .45,
+    ("kiosk", "bread"): .7, ("kiosk", "produce"): .12, ("kiosk", "ice_cream"): .35, ("kiosk", "hot_drinks"): .3,
+    ("kiosk", "electricity"): .8, ("kiosk", "transfers"): .35, ("kiosk", "bills"): .2, ("kiosk", "power"): .4,
+    ("depot", "staples"): .75, ("depot", "water"): .6, ("depot", "lubricants"): .6, ("depot", "paraffin_gas"): .7,
+    ("depot", "petrol"): .05, ("station", "petrol"): 1.0, ("station", "diesel"): .92, ("station", "ice_cream"): .65,
+    ("station", "produce"): .08, ("station", "power"): .55, ("station", "staples"): .15, ("station", "tinned"): .2,
+}
+# A month's takings by type (rand, a typical place) and how they split over the categories.
+TURNOVER = {"shop": 180_000, "kiosk": 26_000, "depot": 420_000, "station": 650_000}
+CATEGORY_SHARE = {
+    "shop": {"groceries": .45, "beverages": .18, "snacks": .1, "household": .15, "services": .1, "fuel": 0, "hardware": .02},
+    "kiosk": {"groceries": .15, "beverages": .25, "snacks": .2, "household": .05, "services": .35, "fuel": 0, "hardware": 0},
+    "depot": {"groceries": .12, "beverages": .05, "snacks": .03, "household": .1, "services": .02, "fuel": .08, "hardware": .6},
+    "station": {"groceries": .06, "beverages": .1, "snacks": .07, "household": .03, "services": .06, "fuel": .68, "hardware": 0},
+}
+# Growth per month by line (the rest drift a little): rising stars and decliners for the movers lists.
+TREND = {"energy": .022, "transfers": .015, "airtime": .006, "paint": .008, "water": .006, "tinned": -.004,
+         "bills": -.006, "hot_drinks": .003, "petrol": -.002, "car_care": .01}
+PRICE_REGION = {"central": 6, "east": 3, "north": 1, "west": -2, "south": -4}
+PRICE_TYPE = {"kiosk": 8, "station": 12, "shop": 0, "depot": -6}
+OOS_RATE = {"kiosk": 2.2, "shop": 1.0, "depot": .6, "station": .8}        # stock-out days a month, on average
+# Bought together: (line, line, lift); the rest of the pairs in a category are mildly related.
+AFFINITY = [("bread", "dairy", 3.0), ("bread", "staples", 1.5), ("soft_drinks", "chips", 3.2), ("chips", "sweets", 2.0),
+            ("energy", "petrol", 2.6), ("energy", "chips", 1.6), ("water", "petrol", 1.8), ("airtime", "sweets", 1.4),
+            ("airtime", "soft_drinks", 1.6), ("electricity", "paraffin_gas", 2.2), ("power", "paraffin_gas", 2.4),
+            ("power", "electricity", 2.0), ("cement", "timber", 3.0), ("cement", "plumbing", 1.8), ("paint", "timber", 1.6),
+            ("plumbing", "paint", 1.4), ("staples", "tinned", 2.1), ("produce", "dairy", 1.7), ("hot_drinks", "biscuits", 2.5),
+            ("hot_drinks", "dairy", 2.0), ("ice_cream", "soft_drinks", 1.5), ("lubricants", "car_care", 2.4),
+            ("diesel", "lubricants", 1.9), ("cleaning", "toiletries", 2.6), ("transfers", "bills", 2.2),
+            ("transfers", "airtime", 1.5), ("juice", "biscuits", 1.2), ("petrol", "car_care", 1.3), ("water", "ice_cream", 1.3),
+            ("staples", "paraffin_gas", 1.6), ("electricity", "airtime", 1.7)]
+
+
+def sales_months(end: dt.date, months: int) -> list[dt.date]:
+    """The last `months` complete months before `end`'s month (the current one is still running)."""
+    last = (end.replace(day=1) - dt.timedelta(days=1)).replace(day=1)
+    return [(pd.Timestamp(last) - pd.DateOffset(months=months - 1 - k)).date() for k in range(months)]
+
+
+def season(sub: str, months: list[dt.date]) -> np.ndarray:
+    """A line's seasonal multiplier per month (Southern hemisphere: summer is December to February), with the
+    festive December and the lean January after it, load-shedding spells and the building trade's year."""
+    m = np.array([d.month for d in months])
+    k = np.arange(len(months))
+    summer = np.cos(2 * np.pi * (m - 1) / 12)            # +1 in January, -1 in July
+    cat = SUBCATEGORIES[sub]
+    amp = {"soft_drinks": .3, "water": .45, "ice_cream": .7, "juice": .2, "energy": .12,
+           "paraffin_gas": -.6, "hot_drinks": -.3, "electricity": -.25}.get(sub, 0)
+    out = 1 + amp * summer
+    if cat in ("groceries", "snacks", "beverages", "household"):
+        out = out * np.where(m == 12, 1.24, np.where(m == 1, .86, 1))
+    if cat == "fuel":
+        out = out * np.where(m == 12, 1.16, np.where(m == 4, 1.06, 1))
+    if cat == "hardware":
+        out = out * (1 + .22 * np.cos(2 * np.pi * (m - 10) / 12)) * np.where(m == 12, .68, 1)
+    if sub == "power":                                      # load-shedding spells: these months from the end
+        spells = {len(months) - 20: 3.1, len(months) - 19: 2.4, len(months) - 14: 2.0, len(months) - 6: 3.4,
+                  len(months) - 5: 2.6}
+        out = out * np.array([spells.get(i, 1.0) for i in k])
+    return out
+
+
+def make_products(seed: int, locs: pd.DataFrame, features: pd.DataFrame, months: list[dt.date], end: dt.date):
+    """(location_products, product_sales): the lines each location sells (with its price against the market,
+    100 = the market's), and their monthly revenue, units and stock-out days."""
+    rng = np.random.default_rng([seed, 8])
+    n_m = len(months)
+    size = np.log(features.set_index("location_id").size_sqm.reindex(locs.location_id).to_numpy(float))
+    z = pd.Series(size).groupby(locs.location_type.to_numpy()).transform(lambda s: (s - s.mean()) / (s.std() or 1))
+    bigger = np.clip(.8 + .3 * z.to_numpy(), .5, 1.35)
+    scale = rng.lognormal(0, .45, len(locs)) * np.clip(1 + .35 * z.to_numpy(), .4, 2)
+    rows = []
+    for i, loc in enumerate(locs.itertuples()):
+        t = loc.location_type
+        for cat, (_, _, subs) in CATEGORIES.items():
+            for sub in subs:
+                p = RANGE_EXCEPT.get((t, sub), RANGE[t][cat])
+                if p and rng.random() < min(1.0, p * bigger[i]):
+                    rows.append((i, loc.location_id, cat, sub))
+    lp = pd.DataFrame(rows, columns=["i", "location_id", "category", "subcategory"])
+    n = len(lp)
+    t = locs.location_type.to_numpy()[lp.i]
+    region = locs.region.to_numpy()[lp.i]
+    lp["price_index"] = np.round(100 + np.array([PRICE_REGION[r] for r in region]) + np.array([PRICE_TYPE[x] for x in t])
+                                 + rng.normal(0, 4, n), 1)
+    # Some lines were added during the window, a few dropped: no sales before or after.
+    start = np.where(rng.random(n) < .1, rng.integers(3, n_m - 2, n), 0)
+    stop = np.where(rng.random(n) < .04, rng.integers(n_m // 2, n_m - 1, n), n_m)
+    # A location that opened lately sells from the month it opened (nothing, if that month isn't complete yet).
+    opened_on = [end - dt.timedelta(days=int(d)) for d in locs.opened_days_ago.to_numpy()[lp.i]]
+    first = np.array([sum(m < o.replace(day=1) for m in months) for o in opened_on])
+    start = np.maximum(start, first)
+    lp["added_on"] = [months[s] if 0 < s < n_m else None for s in start]
+    lp["dropped_on"] = [months[s] if s < n_m else None for s in stop]
+
+    # Revenue: the place's takings, the category's share split over the lines it carries (by popularity).
+    pop = np.array([CATEGORIES[c][2][s][2] for c, s in zip(lp.category, lp.subcategory)])
+    share = np.array([CATEGORY_SHARE[x][c] for x, c in zip(t, lp.category)])
+    norm = pd.Series(pop).groupby([lp.i.to_numpy(), lp.category.to_numpy()]).transform("sum").to_numpy()
+    base = np.array([TURNOVER[x] for x in t]) * scale[lp.i] * share * pop / norm
+    base = base * (1 - .6 * (lp.price_index.to_numpy() - 100) / 100)      # dearer sells a little less
+    k = np.arange(n_m)
+    trend = np.array([TREND.get(s, 0) for s in lp.subcategory]) + rng.normal(.002, .003, n)
+    seasonal = np.stack([season(s, months) for s in lp.subcategory]) if n else np.empty((0, n_m))
+    rev = base[:, None] * seasonal * (1 + trend[:, None]) ** (k[None, :] - n_m + 1) * rng.lognormal(0, .08, (n, n_m))
+    live = (k[None, :] >= start[:, None]) & (k[None, :] < stop[:, None])
+    lam = np.array([OOS_RATE[x] for x in t])[:, None] * np.where((lp.subcategory.to_numpy() == "power")[:, None],
+                                                                   np.clip(seasonal, 1, None), 1)
+    oos = np.minimum(rng.poisson(lam * np.ones((1, n_m))), 20)
+    rev = rev * (1 - .8 * oos / 30) * live
+    # Prices: the line's unit price, the place's position, inflation (0.45% a month) and a fuel hike 9 months ago.
+    unit = np.array([CATEGORIES[c][2][s][1] for c, s in zip(lp.category, lp.subcategory)])[:, None] \
+        * (lp.price_index.to_numpy()[:, None] / 100) * 1.0045 ** (k[None, :] - n_m + 1)
+    hike = (lp.category.to_numpy() == "fuel")[:, None] & (k[None, :] >= n_m - 9)
+    unit = unit * np.where(hike, 1.12, 1)
+    rev = rev * np.where(hike, 1.06, 1)                    # dearer fuel: more rand, fewer litres
+    sales = pd.DataFrame({
+        "location_id": np.repeat(lp.location_id.to_numpy(), n_m),
+        "month": np.tile(np.array(months, dtype=object), n),
+        "category": np.repeat(lp.category.to_numpy(), n_m),
+        "subcategory": np.repeat(lp.subcategory.to_numpy(), n_m),
+        "revenue": np.round(rev.ravel(), 0),
+        "units": np.round(rev.ravel() / unit.ravel()).astype(int),
+        "oos_days": np.where(live, oos, 0).ravel(),
+    })
+    sales = sales[np.repeat(live.ravel(), 1)].reset_index(drop=True)
+    return lp.drop(columns="i"), sales
+
+
+def make_affinity(seed: int, locs: pd.DataFrame, sales: pd.DataFrame) -> pd.DataFrame:
+    """Lines bought together, per region and type: baskets with both in the last three months, and their lift
+    (how much more often than chance). Only pairs that both sell in that segment."""
+    rng = np.random.default_rng([seed, 9])
+    lift = {tuple(sorted((a, b))): x for a, b, x in AFFINITY}
+    for cat, (_, _, subs) in CATEGORIES.items():
+        names = sorted(subs)
+        for a in names:
+            for b in names:
+                if a < b:
+                    lift.setdefault((a, b), 1.15)
+    recent = sales[sales.month >= sorted(sales.month.unique())[-3]].merge(
+        locs[["location_id", "region", "location_type"]], on="location_id")
+    units = recent.groupby(["region", "location_type", "subcategory"]).units.sum()
+    rows = []
+    for (region, ltype), u in units.groupby(level=[0, 1]):
+        u = u.droplevel([0, 1])
+        for (a, b), x in lift.items():
+            if a in u.index and b in u.index:
+                lx = x * rng.uniform(.85, 1.15)
+                rows.append({"region": region, "location_type": ltype, "subcategory_a": a, "subcategory_b": b,
+                             "baskets": int(lx * math.sqrt(u[a] * u[b]) * .03), "lift": round(lx, 2)})
+    return pd.DataFrame(rows)
+
+
+def product_tables(seed: int, locs: pd.DataFrame, features: pd.DataFrame, months: list[dt.date], end: dt.date):
+    """Every product table: (categories, location_products, product_sales, product_affinity)."""
+    cats = pd.DataFrame([{"category": c, "category_label": cl, "colour": col, "subcategory": s, "subcategory_label": sl,
+                          "unit_price": price} for c, (cl, col, subs) in CATEGORIES.items()
+                         for s, (sl, price, _) in subs.items()])
+    lp, sales = make_products(seed, locs, features, months, end)
+    return cats, lp, sales, make_affinity(seed, locs, sales)
+
+
+PRODUCTS_SQL = """
+DROP TABLE IF EXISTS product_affinity, product_sales, location_products, product_categories CASCADE;
+CREATE TABLE product_categories (
+  category text NOT NULL, category_label text NOT NULL, colour text NOT NULL, subcategory text PRIMARY KEY,
+  subcategory_label text NOT NULL, unit_price numeric NOT NULL);
+CREATE TABLE location_products (
+  location_id uuid REFERENCES locations, category text NOT NULL, subcategory text REFERENCES product_categories,
+  price_index numeric NOT NULL, added_on date, dropped_on date, PRIMARY KEY (location_id, subcategory));
+CREATE TABLE product_sales (
+  location_id uuid REFERENCES locations, month date NOT NULL, category text NOT NULL, subcategory text NOT NULL,
+  revenue numeric NOT NULL, units integer NOT NULL, oos_days integer NOT NULL,
+  PRIMARY KEY (location_id, month, subcategory));
+CREATE INDEX product_sales_month ON product_sales (month, subcategory);
+CREATE TABLE product_affinity (
+  region text NOT NULL, location_type text NOT NULL, subcategory_a text NOT NULL, subcategory_b text NOT NULL,
+  baskets integer NOT NULL, lift numeric NOT NULL, PRIMARY KEY (region, location_type, subcategory_a, subcategory_b));
+COMMENT ON TABLE product_categories IS 'DEMO: made-up product categories and subcategories';
+COMMENT ON TABLE location_products IS 'DEMO: the lines each location sells, and its price against the market (100)';
+COMMENT ON TABLE product_sales IS 'DEMO: made-up monthly sales per location and subcategory (rand)';
+COMMENT ON TABLE product_affinity IS 'DEMO: lines bought together, per region and location type';
+"""
+
+
+def seed_products(conn, cfg: dict, end: dt.date) -> None:
+    """The product tables, made when missing or of another version (the movement and the rest stay)."""
+    want = json.dumps({"version": PRODUCTS_VERSION, "seed": cfg["seed"], "locations": cfg["locations"],
+                       "months": cfg["months"]}, sort_keys=True)
+    have = dict(conn.execute("SELECT key, value FROM demo_meta").fetchall())
+    if have.get("products") == want and conn.execute("SELECT to_regclass('product_sales')").fetchone()[0]:
+        print(f"demo data: products already there (through {have.get('products_through')}); nothing to do", flush=True)
+        return
+    locs = make_locations(cfg["seed"], cfg["locations"])
+    feats = make_features(cfg["seed"], locs, end)
+    months = sales_months(end, cfg["months"])
+    cats, lp, sales, aff = product_tables(cfg["seed"], locs, feats, months, end)
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(PRODUCTS_SQL)
+        copy(cur, "product_categories", cats)
+        copy(cur, "location_products", lp)
+        copy(cur, "product_sales", sales)
+        copy(cur, "product_affinity", aff)
+        for kv in (("products", want), ("products_through", months[-1].isoformat())):
+            cur.execute("INSERT INTO demo_meta VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = excluded.value", kv)
+    print(f"demo data: products: {len(cats)} lines in {cats.category.nunique()} categories, {len(lp):,} stocked, "
+          f"{len(sales):,} monthly sales rows ({months[0]} to {months[-1]}), {len(aff)} affinities", flush=True)
+
+
 # --- writing it (the seed job) ---------------------------------------------------------------
 
 SCHEMA_SQL = """
-DROP TABLE IF EXISTS wards, ward_seeds, movement_density, location_images, location_measurement, location_features,
+DROP TABLE IF EXISTS product_affinity, product_sales, location_products, product_categories,
+  wards, ward_seeds, movement_density, location_images, location_measurement, location_features,
   locations, demo_meta CASCADE;
 CREATE TABLE locations (
   location_id uuid PRIMARY KEY, name text NOT NULL, location_type text NOT NULL, region text NOT NULL,
@@ -417,6 +664,7 @@ def main() -> None:
         if have and have.get("settings") == want and len(files) == cfg["days"]:
             print(f"demo data: already there ({have.get('made')}, movement {have.get('movement_from')} to "
                   f"{have.get('movement_to')}, {len(files)} days); nothing to do", flush=True)
+            seed_products(conn, cfg, dt.date.fromisoformat(have["movement_to"]))
             return
 
         end = (dt.datetime.now(SAST) - dt.timedelta(days=1)).date()
@@ -477,6 +725,7 @@ def main() -> None:
             for kv in meta.items():
                 conn.execute("INSERT INTO demo_meta VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
                              "excluded.value", kv)
+        seed_products(conn, cfg, end)
         print(f"demo data: done ({rows:,} pings in s3://{bucket}/movement/day=*/)", flush=True)
 
 
