@@ -146,6 +146,8 @@ docker_build('playground-pipeline-base', 'sdk', dockerfile='sdk/images/pipeline-
 # bundles them in the pod; helper edits rebuild.
 docker_build('playground-widgets', 'platform/widgets-server',
              only=['Dockerfile', 'vendor.py', 'playground_widgets_server', 'web/build.sh', 'web/tsconfig.json', 'web/src'],
+             # bundles built on a workstation (task web) never reach the pod: it bundles web/src itself
+             ignore=['playground_widgets_server/static/js'],
              live_update=[sync('platform/widgets-server/playground_widgets_server',
                                '/opt/widgets-server/playground_widgets_server'),
                           sync('platform/widgets-server/web/src', '/opt/widgets-server/web/src'),
