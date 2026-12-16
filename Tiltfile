@@ -122,20 +122,21 @@ helm_resource('external-secrets', 'external-secrets', release_name='external-sec
 # Images
 # ---------------------------------------------------------------------------
 # The ops image (playgroundctl and the setup scripts): one build per content, and every chart gets that exact
-# reference. Its tag is a hash of its files, computed here (reading files only: task validate evaluates this
-# file without a registry); the resource ops-image builds and pushes it, unless the registry has it. (As a
-# docker_build each chart built its own copy at its own time, and a chart could deploy an older one: the
-# demo's setup hooks once ran 18-hour-old code.) A change to its files reloads this file: a new tag, and
-# every chart upgrades to the same new image.
+# reference. Its tag is a hash of its files. It is built (if the registry doesn't have it) here, as this file
+# loads, so no chart can ask for it before it exists; a failed build fails the load and Tilt keeps what runs.
+# (As a docker_build each chart built its own copy at its own time, and a chart could deploy an older one: the
+# demo's setup hooks once ran 18-hour-old code. As a separate resource, charts upgraded before it was built.)
+# A change to its files reloads this file: a new tag, and every chart upgrades to the same new image.
+# deploy/validate.sh sets VETINARI_TILTFILE_DRY: it evaluates this file without a registry, so no build.
 OPS_PATHS = ['platform/ops/Dockerfile', 'platform/ops/Dockerfile.dockerignore', 'platform/ops/bin',
              'platform/ops/playgroundctl/pyproject.toml', 'platform/ops/playgroundctl/src', 'projects',
-             'demo/projects', 'demo/dashboards']
+             'demo/projects', 'demo/dashboards', 'deploy/ops-image.sh']
 for p in OPS_PATHS:
     watch_file(p)
 OPS_TAG = str(local('bash deploy/ops-image.sh tag', quiet=True, echo_off=True)).strip()
 OPS_IMAGE = '%s/vetinari-ops:%s' % (PULL, OPS_TAG)
-local_resource('ops-image', cmd='bash deploy/ops-image.sh build %s  # %s' % (HOST, OPS_TAG),
-               labels=['0-cluster'], resource_deps=['namespace'])
+if not os.getenv('VETINARI_TILTFILE_DRY', ''):
+    local('bash deploy/ops-image.sh build %s' % HOST)
 OPS_CHARTS = ['base', 'secrets', 'identity', 'llm', 'workspace', 'pipelines', 'widgets', 'demo']
 docker_build('playground-mlflow', 'platform/mlflow')
 docker_build('playground-notebook', 'sdk', dockerfile='sdk/images/notebook/Dockerfile')
@@ -196,7 +197,6 @@ for c in enabled + (['demo'] if DEMO else []):
     images = IMAGES[c]
     if c in OPS_CHARTS:
         flags = flags + ['--set', 'global.images.ops=' + OPS_IMAGE]
-        deps = deps + ['ops-image']
     helm_resource(
         c,
         'charts/vetinari-' + c,
@@ -213,6 +213,14 @@ for c in enabled + (['demo'] if DEMO else []):
         links=[link('https://home.' + DOMAIN, 'home page')] if c == 'workspace' else [],
     )
     previous = c
+
+# Every chart on the current ops image? Red, naming the charts, if not: Tilt skips a chart's deploy when its
+# update is a live update (the widget server's code), even if its settings changed meanwhile. (Trigger that
+# chart: a plain upgrade here.)
+local_resource('ops-image-check', labels=['0-cluster'], resource_deps=[previous],
+               cmd='bash deploy/ops-image.sh check %s %s  # %s' % (NAMESPACE, ' '.join(
+                   ['vetinari-' + c for c in enabled + (['demo'] if DEMO else []) if c in OPS_CHARTS]), OPS_IMAGE),
+               env={'OPS_IMAGE': OPS_IMAGE})
 
 # The end-to-end check (task check), as a button: it never runs by itself.
 local_resource(

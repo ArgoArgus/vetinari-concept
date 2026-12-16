@@ -172,3 +172,29 @@ def test_an_assigned_dashboard_carries_its_widgets(monkeypatch):
     assert run(A._with_dashboard_widgets(wide, anything)) is anything    # no widget grants: any tenant-safe one
     unlisted = Embed("t", "k", (), ("demo-location-map",), tenant=True)
     assert run(A._with_dashboard_widgets_embed(unlisted)) is unlisted    # an embed without dashboards
+
+
+def test_only_editors_build(monkeypatch):
+    from starlette.testclient import TestClient
+    from playground_widgets_server import app as A
+
+    async def refresh(force=False):
+        return {}
+    monkeypatch.setattr(A.dashboards, "refresh", refresh)
+    c = TestClient(A.app)
+    staff = {"X-Auth-Request-User": "second", "X-Auth-Request-Groups": "playground-users"}
+    editor = {"X-Auth-Request-User": "jaco", "X-Auth-Request-Groups": "/playground-users,/dashboard-editors"}
+    assert c.get("/gallery-api/v1/whoami", headers=staff).json() == {"user": "second", "editor": False}
+    assert c.get("/gallery-api/v1/whoami", headers=editor).json()["editor"] is True
+    r = c.post("/gallery-api/v1/dashboards", json={"name": "x", "audience": "tenant"}, headers=staff)
+    assert r.status_code == 403 and r.json()["code"] == "not_an_editor"
+    r = c.put("/gallery-api/v1/dashboards/x/draft", json={"layout": {}, "base": 1}, headers=staff)
+    assert r.status_code == 403
+    r = c.post("/gallery-api/v1/dashboards", json={"name": "x", "audience": "everyone"}, headers=editor)
+    assert r.status_code == 400                                          # an editor, but no such audience
+    assert c.get("/gallery-api/v1/whoami").status_code == 401            # not signed in
+
+
+def test_a_blank_dashboard_is_clean_but_empty():
+    b = D.blank("New", "tenant")
+    assert D.check_shape(b) == [] and b["layouts"]["phone"] == {"derived_from": "desktop"}

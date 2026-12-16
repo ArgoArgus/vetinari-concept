@@ -92,7 +92,7 @@ GATEWAY_PATH = "/api/v1/tiles/"
 PREVIEW_PATH = "/gallery-api/v1/tiles/"
 
 
-def for_preview(layout: dict, public_url: str, tenant: str, ref: str | None = None) -> dict:
+def for_preview(layout: dict, public_url: str, tenant: str, ref: str | None = None, dash: str | None = None) -> dict:
     """A copy of a tenant render, for the gallery's preview as `tenant`, whose map tiles come from the
     gallery's tile route (signed-in staff) instead of the public gateway, which needs an embed key and a
     tenant token that the gallery page doesn't have. The same rules apply on both routes."""
@@ -105,7 +105,7 @@ def for_preview(layout: dict, public_url: str, tenant: str, ref: str | None = No
         for overlay in block.get("overlays") or ():
             overlay["tiles"] = [
                 base + PREVIEW_PATH + t[len(base + GATEWAY_PATH):] + ("&" if "?" in t else "?") + "_tenant=" + quote(tenant, safe="")
-                + ("&_ref=" + quote(ref, safe="") if ref else "")
+                + ("&_ref=" + quote(ref, safe="") if ref else "") + ("&_dash=" + quote(dash, safe="") if dash else "")
                 if t.startswith(base + GATEWAY_PATH) else t
                 for t in overlay.get("tiles", [])]
     return out

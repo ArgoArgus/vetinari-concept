@@ -10,6 +10,7 @@
 <script src="/static/brand/vetinari.js"></script>
 <script type="module" src="/embed.js"></script>
 <script type="module" src="/static/gallery.js"></script>
+{% block head %}{% endblock %}
 </head>
 <body class="vt" data-page="{{ page }}" data-ref="{{ ref }}" data-public-url="{{ public_url }}"{% block bodyattrs %}{% endblock %}>
 <header class="vt-top">
@@ -21,6 +22,7 @@
   <span class="vt-section">Widgets</span>
   <nav class="vt-nav">
     <a href="/" {% if page == 'index' %}aria-current="page"{% endif %}>Gallery</a>
+    <a href="/dashboards" {% if page in ('dashboards', 'dashboard') %}aria-current="page"{% endif %}>Dashboards</a>
     <a href="/tenants" {% if page == 'tenants' %}aria-current="page"{% endif %}>Tenants</a>
     <a href="/docs" {% if page == 'docs' %}aria-current="page"{% endif %}>Writing widgets</a>
     <a href="/static/integration.html">Integration</a>

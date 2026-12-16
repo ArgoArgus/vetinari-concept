@@ -47,7 +47,7 @@ SERVICES = {
     "widgets": {"curated": ("Read", "List")},
     "mlflow": {"mlflow-artifacts": ("Read", "Write", "List")},
 }
-SERVICE_DB_ROLES = ("pipelines", "apps_reader", "widgets_reader", "dagster")
+SERVICE_DB_ROLES = ("pipelines", "apps_reader", "widgets_reader", "dashboards_writer", "dagster")
 # Services that take their S3 keys as environment variables (from an ExternalSecret), so a running pod keeps
 # old keys after OpenBao issues new ones: name -> (namespace, ExternalSecret = Secret, Deployment).
 # (Everything else reads its keys from OpenBao when it needs them.)

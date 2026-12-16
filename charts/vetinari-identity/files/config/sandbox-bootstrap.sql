@@ -17,6 +17,7 @@ BEGIN
       ('pipelines',     'LOGIN'),
       ('apps_reader',   'LOGIN'),
       ('widgets_reader', 'LOGIN'),
+      ('dashboards_writer', 'LOGIN'),
       ('curated_reader', 'NOLOGIN'),
       ('app_view',      'NOLOGIN'),
       ('dagster',       'LOGIN')) AS t(name, opts)
@@ -32,6 +33,7 @@ GRANT team_reader TO apps_reader;
 GRANT pipelines   TO openbao_admin WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
 GRANT apps_reader TO openbao_admin WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
 GRANT widgets_reader TO openbao_admin WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
+GRANT dashboards_writer TO openbao_admin WITH ADMIN OPTION, INHERIT FALSE, SET FALSE;
 -- curated_reader holds nothing but what PUBLIC has (curated), so a person can
 -- `SET ROLE curated_reader` to see the sandbox as the widget server does.
 GRANT curated_reader TO team_writer;
@@ -137,8 +139,9 @@ REVOKE ALL ON FUNCTION entitlements.ensure_tenant(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION entitlements.ensure_tenant(text) TO pipelines;
 
 -- dashboards: layouts of widgets that apps embed (docs/dashboards-plan.md). Staff
--- publish versions (playgroundctl, as postgres; the gallery's builder later);
--- the widget server reads them (widgets_reader) and never writes. Nothing is
+-- publish versions: playgroundctl (as postgres) and the gallery's builder (the
+-- widget server's own writer login, dashboards_writer: these tables only, never
+-- DELETE). The widget server reads them as widgets_reader. Nothing is
 -- hard-deleted: dashboards are archived, assignments removed with a date.
 CREATE SCHEMA IF NOT EXISTS dashboards;
 CREATE TABLE IF NOT EXISTS dashboards.dashboards (
@@ -171,6 +174,10 @@ CREATE TABLE IF NOT EXISTS dashboards.assignments (
 REVOKE ALL ON SCHEMA dashboards FROM PUBLIC;
 GRANT USAGE ON SCHEMA dashboards TO widgets_reader;
 GRANT SELECT ON ALL TABLES IN SCHEMA dashboards TO widgets_reader;
+GRANT USAGE ON SCHEMA dashboards TO dashboards_writer;
+GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA dashboards TO dashboards_writer;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA dashboards TO dashboards_writer;
+ALTER ROLE dashboards_writer SET search_path = dashboards;
 
 ALTER ROLE pipelines   SET search_path = curated, public;
 ALTER ROLE apps_reader SET search_path = curated, team, public;

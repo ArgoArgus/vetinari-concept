@@ -9,6 +9,8 @@
                                                           a rule: which tenants may open a tenant dashboard
     playgroundctl dashboard-unassign NAME --rule ID       remove a rule (kept, with the date)
     playgroundctl dashboard-archive NAME                  stop serving it (kept, with its versions)
+    playgroundctl dashboard-editor USER [--remove]        let a person build and publish dashboards in the
+                                                          gallery (Keycloak group dashboard-editors)
 
 The gallery's builder takes over publishing and assigning later; this is the
 same storage (schema `dashboards` in the sandbox database), written as postgres.
@@ -211,7 +213,30 @@ def cmd_list(_: argparse.Namespace) -> None:
             say(f"    rule {rid}: {describe(json.loads(rule))}")
 
 
+EDITORS = "dashboard-editors"
+
+
+def cmd_editor(a: argparse.Namespace) -> None:
+    from .cli import kc_group_id, kc_user
+
+    user = kc_user(a.user)
+    if user is None:
+        raise b.CommandError(f"no Keycloak user {a.user} (playgroundctl onboard {a.user} first)")
+    gid = kc_group_id(EDITORS)
+    if a.remove:
+        b.kcadm("delete", f"users/{user['id']}/groups/{gid}", "-r", "playground")
+        say(f"{a.user}: no longer a dashboard editor (from their next sign-in)")
+    else:
+        b.kcadm("update", f"users/{user['id']}/groups/{gid}", "-r", "playground", "-n",
+                "-s", "realm=playground", "-s", f"userId={user['id']}", "-s", f"groupId={gid}")
+        say(f"{a.user}: a dashboard editor (builds and publishes in the gallery, from their next sign-in)")
+
+
 def add_parsers(sub) -> None:
+    sp = sub.add_parser("dashboard-editor", help="let a person build and publish dashboards (or --remove)")
+    sp.add_argument("user")
+    sp.add_argument("--remove", action="store_true")
+    sp.set_defaults(fn=cmd_editor)
     sub.add_parser("dashboards", help="list dashboards, their versions and rules").set_defaults(fn=cmd_list)
     sp = sub.add_parser("dashboard-publish", help="publish a dashboard layout (JSON) as its next version")
     sp.add_argument("file")

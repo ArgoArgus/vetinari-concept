@@ -116,10 +116,16 @@ def dashboards_root() -> Path:
     return Path(seed) / "demo" / "dashboards" if seed else Path("demo") / "dashboards"
 
 
-def publish_dashboards() -> None:
-    """The demo's dashboards (a new version only when a file changed) and their rules (added if missing)."""
+def publish_dashboards(add_only: bool = False) -> None:
+    """The demo's dashboards and their rules (added if missing). add_only (the chart's hook): only dashboards that
+    don't exist yet, as once there the gallery's builder owns them (and a hook's image can be older than them).
+    Else (from a checkout) a file that changed becomes a new version, over any edits made in the builder."""
     root = dashboards_root()
+    have = set(b.psql("SELECT name FROM dashboards.dashboards").split()) if add_only else set()
     for name, rules in DASHBOARDS.items():
+        if name in have:
+            say(f"dashboard {name}: there already (the builder owns it; publish from a checkout to replace it)")
+            continue
         dashboards.cmd_publish(argparse.Namespace(file=str(root / f"{name}.json"), name=name, note="the demo set",
                                                   draft=False, by="demo"))
         for rule in rules:
@@ -463,7 +469,7 @@ def cmd_demo_publish(a: argparse.Namespace) -> None:
     # main (built before the latest edits), and replacing main from it would undo them. Updates come from a checkout.
     widgets.cmd_publish_projects(publish_args(root, update=not getattr(a, "add_only", False)))
     wait_for_widgets()
-    publish_dashboards()    # before the embeds that list them
+    publish_dashboards(add_only=getattr(a, "add_only", False))    # before the embeds that list them
     for name in EMBEDS:
         widgets.cmd_add_embed(embed_args(name))
     state = start_automation()

@@ -875,7 +875,7 @@ class PgWidget extends HTMLElement {
 // tile is a <pg-widget>; a widget gets its name (and so fetches) only when it is shown.
 const GRID = 48, ROW = 8;
 const DEVICES = ["desktop", "tablet", "phone"];
-const PASS = ["theme", "embed-key", "api", "ref"];   // what a dashboard passes on to its widgets
+const PASS = ["theme", "embed-key", "api", "ref", "params"];   // what a dashboard passes on to its widgets
 const asList = (v) => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]);
 const DASH_CSS = `
 *, *::before, *::after { box-sizing: border-box; }
@@ -1020,6 +1020,7 @@ class PgDashboard extends HTMLElement {
 
   async load() {
     const name = this.getAttribute("name");
+    if (!name && this.given) { this.setDashboard(this.given); return; }
     if (!name) { this.notice("No dashboard", "pg-dashboard needs a name attribute."); return; }
     this.abort?.abort();
     const abort = (this.abort = new AbortController());
@@ -1224,6 +1225,16 @@ class PgDashboard extends HTMLElement {
         asList(s.when.param).some((p) => params[p] !== null && params[p] !== undefined && params[p] !== ""));
       if (st) this.show(side, st.id);
     }
+  }
+
+  /** Draw a dashboard given as data ({layout, filters, unavailable}, as the API answers it) instead of one
+   *  loaded by name: the gallery's builder previews its draft this way. */
+  setDashboard(dash) {
+    this.given = dash;
+    this.dash = dash;
+    this.filterValues = {};
+    this.selection = {};
+    this.build();
   }
 
   /** Load again (a new tenant token, or the dashboard was republished). */

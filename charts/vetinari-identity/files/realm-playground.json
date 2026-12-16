@@ -14,6 +14,9 @@
     },
     {
       "name": "playground-admins"
+    },
+    {
+      "name": "dashboard-editors"
     }
   ],
   "users": [
@@ -115,7 +118,8 @@
         "https://sql.playground.localhost/oauth2/callback",
         "https://dagster.playground.localhost/oauth2/callback",
         "https://mlflow.playground.localhost/oauth2/callback",
-        "https://apps.playground.localhost/oauth2/callback", "https://home.playground.localhost/oauth2/callback",
+        "https://apps.playground.localhost/oauth2/callback",
+        "https://home.playground.localhost/oauth2/callback",
         "https://widgets.playground.localhost/oauth2/callback",
         "https://gateway.playground.localhost/oauth2/callback"
       ],
@@ -123,7 +127,8 @@
         "https://sql.playground.localhost",
         "https://dagster.playground.localhost",
         "https://mlflow.playground.localhost",
-        "https://apps.playground.localhost", "https://home.playground.localhost",
+        "https://apps.playground.localhost",
+        "https://home.playground.localhost",
         "https://widgets.playground.localhost",
         "https://gateway.playground.localhost"
       ],

@@ -121,7 +121,10 @@ Maintainers:
 - [x] Tilt built `vetinari-ops` once per chart behind one shared image map, so a chart could deploy an
       older copy (the demo's hooks once ran 18-hour-old code and dropped the demo embeds' dashboards).
       Now `deploy/ops-image.sh` tags it by a hash of its files, the resource `ops-image` builds it once,
-      and every chart gets that exact reference (`OPS_IMAGE` in the Tiltfile).
+      and every chart gets that exact reference (`OPS_IMAGE` in the Tiltfile). It is built as the Tiltfile
+      loads (a separate resource let charts upgrade before it existed). Tilt still skips a chart's deploy
+      when its update is a live update (the widget server's code), so `ops-image-check` turns red, naming
+      the chart, until it is triggered.
 - [ ] Dagster's pipelines code server can die inside a healthy-looking pod ("No heartbeat received in 30
       seconds, shutting down", 15 Dec 18:06): the proxy stays up, Dagster sees no code (the demo's sensor
       went missing) until the pod is restarted. A liveness probe on the code server (gRPC ping) would

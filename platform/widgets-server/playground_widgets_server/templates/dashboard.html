@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · Dashboards{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/builder.css"><script type="module" src="/static/builder.js"></script>{% endblock %}
+{% block bodyattrs %} data-name="{{ name }}"{% endblock %}
+{% block mainclass %} b-wide{% endblock %}
+{% block main %}
+<section class="b-page">
+  <div class="b-toolbar" id="b-toolbar"><span class="muted">Loading…</span></div>
+  <div class="b-work">
+    <aside class="b-palette" id="b-palette" aria-label="Widgets"></aside>
+    <div class="b-stage" id="b-stage"></div>
+    <aside class="b-inspector" id="b-inspector" aria-label="Settings"></aside>
+  </div>
+</section>
+{% endblock %}

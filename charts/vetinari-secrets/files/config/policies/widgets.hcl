@@ -2,6 +2,8 @@
 # apps. Widgets may read every source and store (through their fixed read-only
 # logins) and curated; not `team` and not anyone's own schema or bucket.
 path "db-sandbox/static-creds/widgets_reader"       { capabilities = ["read"] }
+# The dashboards' writer (the gallery's builder saves and publishes through it): the dashboards tables only.
+path "db-sandbox/static-creds/dashboards_writer"    { capabilities = ["read"] }
 path "kv/data/playground/services/s3/widgets"       { capabilities = ["read"] }
 path "kv/data/playground/sources/*"                 { capabilities = ["read"] }
 path "kv/data/playground/stores/*"                  { capabilities = ["read"] }

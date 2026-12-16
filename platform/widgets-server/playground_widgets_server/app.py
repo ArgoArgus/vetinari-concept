@@ -56,7 +56,7 @@ STATIC = HERE / "static"
 VENDOR = Path(os.environ.get("WIDGETS_VENDOR", "/opt/widgets-vendor"))
 DOMAIN = os.environ.get("PLAYGROUND_DOMAIN", "playground.localhost")
 PUBLIC_URL = os.environ.get("WIDGETS_PUBLIC_URL", f"https://widgets.{DOMAIN}").rstrip("/")
-RESERVED = {"key", "_ref", "_theme", "_", "_nocache", "_tenant"}
+RESERVED = {"key", "_ref", "_theme", "_", "_nocache", "_tenant", "_dash"}
 GITEA_PUBLIC = os.environ.get("GITEA_PUBLIC_URL", f"https://git.{DOMAIN}").rstrip("/")
 LOOKUP_TIMEOUT = 8.0
 ERROR_TTL = 10.0
@@ -662,13 +662,22 @@ async def g_widget(request: Request):
 
 
 async def _preview_scope(request: Request):
-    """Staff previewing a widget as a tenant (?_tenant=<id>): that tenant's current scope."""
+    """Staff previewing a widget as a tenant (?_tenant=<id>): that tenant's current scope. In the dashboard
+    builder's preview (?_dash=<name>) also that dashboard's widgets, as if it were assigned to the tenant."""
     tenant = request.query_params.get("_tenant")
     if not tenant:
         return None
     scope = await _load_scope(tenant)
     if scope is None:
         raise ApiError("tenant_inactive", 404, f"no current tenant {tenant!r} (inactive, ended, or not synced)")
+    dash = request.query_params.get("_dash")
+    granted = scope.values("widget")
+    if dash and granted and "*" not in granted:
+        ver = await asyncio.to_thread(D.load_version, dash)
+        extra = D.widgets_used(ver["layout"]) - set(granted) if ver else set()
+        if extra:
+            scope = dataclasses.replace(scope, grants={**scope.grants, "widget": tuple(sorted(set(granted) | extra))},
+                                        version=f"{scope.version}+preview:{dash}:{ver['version']}")
     return scope
 
 
@@ -679,7 +688,8 @@ async def g_render(request: Request):
     layout, _ = await _render(rev, request.path_params["name"], _params(request),
                               nocache=request.query_params.get("_nocache") == "1", scope=scope)
     if scope is not None:     # a tenant preview's map tiles come from g_tiles (the page has no key or token)
-        layout = tilegate.for_preview(layout, PUBLIC_URL, request.query_params["_tenant"], request.query_params.get("_ref"))
+        layout = tilegate.for_preview(layout, PUBLIC_URL, request.query_params["_tenant"], request.query_params.get("_ref"),
+                                      request.query_params.get("_dash"))
     else:                     # dataset and private-server tiles too (a branch preview's own datasets)
         layout = tilegate.for_gallery(layout, PUBLIC_URL, request.query_params.get("_ref"))
     return _json(layout)
@@ -696,7 +706,7 @@ async def g_tiles(request: Request):
     if scope is None and not await _private_server(request.path_params["server"]):
         raise ApiError("not_found", 404, "gallery tiles are for previews as a tenant (?_tenant=...) and private "
                                          "tile servers")
-    params = {k: v for k, v in request.query_params.items() if k not in ("_tenant", "_ref", "w")}
+    params = {k: v for k, v in request.query_params.items() if k not in ("_tenant", "_ref", "w", "_dash")}
     return await _tile_response(request.path_params, params, scope, None,
                                 await _revision(request.query_params.get("_ref")))
 
@@ -794,6 +804,186 @@ async def g_dashboard_check(request: Request):
     return _json({"ref": rev.ref, "revision": rev.sha[:12], "problems": p, "ok": not D.has_errors(p)})
 
 
+# Who may build and publish: these Keycloak groups (oauth2-proxy passes them as X-Auth-Request-Groups).
+EDITOR_GROUPS = {"dashboard-editors", "playground-admins"}
+
+
+def _groups(request: Request) -> set[str]:
+    raw = request.headers.get("x-auth-request-groups") or ""
+    return {g.strip().lstrip("/") for g in raw.split(",") if g.strip()}
+
+
+def _editor(request: Request) -> str:
+    user = _gallery_user(request)
+    if not _groups(request) & EDITOR_GROUPS:
+        raise ApiError("not_an_editor", 403, "building dashboards is for dashboard editors (playgroundctl "
+                                             "dashboard-editor USER, or the Keycloak group dashboard-editors)")
+    return user
+
+
+async def _body(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        raise ApiError("param_invalid", 400, "send JSON") from None
+    if not isinstance(body, dict):
+        raise ApiError("param_invalid", 400, "send a JSON object")
+    return body
+
+
+async def _write(fn, *args):
+    try:
+        out = await asyncio.to_thread(fn, *args)
+    except D.WriteError as e:
+        raise ApiError(e.code, e.status, e.message) from None
+    await dashboards.refresh(force=True)
+    return out
+
+
+@_api(gallery=True)
+async def g_whoami(request: Request):
+    return _json({"user": _gallery_user(request), "editor": bool(_groups(request) & EDITOR_GROUPS)})
+
+
+@_api(gallery=True)
+async def g_dashboard_create(request: Request):
+    """New dashboard {name, title, audience} (a blank one), or {name, from: NAME} (a copy of its latest version)."""
+    user = _editor(request)
+    b = await _body(request)
+    if b.get("from"):
+        src = await asyncio.to_thread(D.load_version, b["from"])
+        if src is None:
+            raise ApiError("not_found", 404, f"no dashboard {b['from']!r}")
+        layout = {**src["layout"], "title": b.get("title") or f"{src['layout'].get('title', b['from'])} (copy)"}
+    else:
+        if b.get("audience") not in D.AUDIENCES:
+            raise ApiError("param_invalid", 400, "audience is 'tenant' or 'internal'")
+        layout = D.blank(str(b.get("title") or b.get("name") or "").strip(), b["audience"])
+    version = await _write(D.create, str(b.get("name") or ""), layout, user)
+    return _json({"name": b["name"], "version": version}, status=201)
+
+
+@_api(gallery=True)
+async def g_dashboard_draft(request: Request):
+    """Save the draft: {layout, base} (base: the version the editor started from). Answers the draft's version
+    and its problems (a draft may have errors; publishing may not)."""
+    user = _editor(request)
+    name = request.path_params["name"]
+    b = await _body(request)
+    if not isinstance(b.get("layout"), dict) or not isinstance(b.get("base"), int):
+        raise ApiError("param_invalid", 400, "send {layout, base}")
+    version = await _write(D.save_draft, name, b["layout"], b["base"], user)
+    rev = await _revision(request.query_params.get("_ref"))
+    return _json({"version": version, "problems": D.problems(b["layout"], rev.widgets)})
+
+
+@_api(gallery=True)
+async def g_dashboard_publish(request: Request):
+    """Publish the latest draft {version, note}: refused (422, with the problems) if it has errors against main."""
+    user = _editor(request)
+    name = request.path_params["name"]
+    b = await _body(request)
+    ver = await asyncio.to_thread(D.load_version, name, b.get("version"))
+    if ver is None:
+        raise ApiError("not_found", 404, f"{name} has no version {b.get('version')}")
+    rev = await _revision(None)
+    p = D.problems(ver["layout"], rev.widgets)
+    if D.has_errors(p):
+        return _json({"code": "has_errors", "message": "fix the errors before publishing", "problems": p}, 422)
+    await _write(D.publish, name, ver["version"], str(b.get("note") or ""), user)
+    return _json({"version": ver["version"], "problems": p})
+
+
+@_api(gallery=True)
+async def g_dashboard_rollback(request: Request):
+    user = _editor(request)
+    b = await _body(request)
+    return _json({"version": await _write(D.rollback, request.path_params["name"], int(b.get("version") or 0), user)})
+
+
+@_api(gallery=True)
+async def g_dashboard_archive(request: Request):
+    user = _editor(request)
+    return _json({"archived": await _write(D.archive, request.path_params["name"], user)})
+
+
+@_api(gallery=True)
+async def g_dashboard_history(request: Request):
+    return _json({"versions": await asyncio.to_thread(D.history, request.path_params["name"])})
+
+
+async def _tenant_scopes() -> list:
+    from playground_helpers.widgets import list_tenants
+
+    rows = await asyncio.to_thread(list_tenants)
+    scopes = await asyncio.gather(*(_load_scope(r["tenant"]) for r in rows))
+    return [s for s in scopes if s is not None]
+
+
+@_api(gallery=True)
+async def g_dashboard_rule_check(request: Request):
+    """Which current tenants a rule matches now (before it is saved): {rule} -> {ok, problem, tenants}."""
+    b = await _body(request)
+    problem = D.check_rule(b.get("rule"))
+    tenants = [] if problem else [{"tenant": s.tenant, "name": s.name} for s in await _tenant_scopes()
+                                  if D.matches(b["rule"], s)]
+    return _json({"ok": problem is None, "problem": problem, "tenants": tenants})
+
+
+@_api(gallery=True)
+async def g_dashboard_assign(request: Request):
+    user = _editor(request)
+    name = request.path_params["name"]
+    dash = (await dashboards.refresh(force=True)).get(name)
+    if dash is None:
+        raise ApiError("not_found", 404, f"no dashboard {name!r}")
+    if dash["audience"] != "tenant":
+        raise ApiError("param_invalid", 400, "an internal dashboard takes no rules (internal embeds that list it "
+                                             "show it)")
+    b = await _body(request)
+    problem = D.check_rule(b.get("rule"))
+    if problem:
+        raise ApiError("param_invalid", 400, problem)
+    return _json({"id": await _write(D.assign, name, b["rule"], str(b.get("note") or ""), user)}, status=201)
+
+
+@_api(gallery=True)
+async def g_dashboard_unassign(request: Request):
+    user = _editor(request)
+    rid = request.path_params["rule"]
+    return _json({"removed": await _write(D.unassign, request.path_params["name"], int(rid), user)})
+
+
+@_api(gallery=True)
+async def g_dashboard_preview(request: Request):
+    """A layout as <pg-dashboard> needs it (the builder's preview): its filters (kept to ?_tenant's grants) and
+    the widgets it can't show (gone, or internal ones on a tenant dashboard)."""
+    layout = await _body(request)
+    rev = await _revision(request.query_params.get("_ref"))
+    scope = await _preview_scope(request)
+    used = D.widgets_used(layout)
+    usable = {n for n in used if n in rev.widgets and (layout.get("audience") != "tenant" or rev.widgets[n].get("tenant"))}
+    return _json({"name": "", **D.summary({"name": "", "title": layout.get("title", ""), "audience":
+                                           layout.get("audience", "tenant"), "description": layout.get("description", ""),
+                                           "layout": layout}),
+                  "layout": layout, "filters": D.filter_values(layout, rev.widgets, scope),
+                  "unavailable": sorted(used - usable), "problems": D.problems(layout, rev.widgets)})
+
+
+@_api(gallery=True)
+async def g_dimensions(request: Request):
+    """The grant dimensions in use and their values (for filters and rules), and the tenant providers."""
+    from playground_helpers.widgets import list_tenants
+
+    dims: dict[str, set] = {}
+    for s in await _tenant_scopes():
+        for d, vals in s.grants.items():
+            if d not in ("widget", "dataset", "column"):
+                dims.setdefault(d, set()).update(v for v in vals if v != "*")
+    providers = sorted({r["provider"] for r in await asyncio.to_thread(list_tenants)})
+    return _json({"dimensions": {d: sorted(v) for d, v in sorted(dims.items())}, "providers": providers})
+
+
 @_api(gallery=True)
 async def g_refs(request: Request):
     return _json(await registry.refs())
@@ -831,6 +1021,14 @@ async def page_widget(request: Request):
 
 async def page_tenants(request: Request):
     return _page("tenants.html", request, page="tenants")
+
+
+async def page_dashboards(request: Request):
+    return _page("dashboards.html", request, page="dashboards")
+
+
+async def page_dashboard(request: Request):
+    return _page("dashboard.html", request, page="dashboard", name=request.path_params["name"])
 
 
 async def page_docs(request: Request):
@@ -933,8 +1131,20 @@ routes = [
     Route("/gallery-api/v1/tiles/{server}/{source}/{z}/{x}/{y}", g_tiles),
     Route("/gallery-api/v1/refs", g_refs),
     Route("/gallery-api/v1/dashboards", g_dashboards),
+    Route("/gallery-api/v1/whoami", g_whoami),
+    Route("/gallery-api/v1/dimensions", g_dimensions),
+    Route("/gallery-api/v1/dashboards", g_dashboard_create, methods=["POST"]),
     Route("/gallery-api/v1/dashboards/check", g_dashboard_check, methods=["POST"]),
+    Route("/gallery-api/v1/dashboards/preview", g_dashboard_preview, methods=["POST"]),
+    Route("/gallery-api/v1/dashboards/rule-check", g_dashboard_rule_check, methods=["POST"]),
     Route("/gallery-api/v1/dashboards/{name}", g_dashboard),
+    Route("/gallery-api/v1/dashboards/{name}/draft", g_dashboard_draft, methods=["PUT"]),
+    Route("/gallery-api/v1/dashboards/{name}/publish", g_dashboard_publish, methods=["POST"]),
+    Route("/gallery-api/v1/dashboards/{name}/rollback", g_dashboard_rollback, methods=["POST"]),
+    Route("/gallery-api/v1/dashboards/{name}/archive", g_dashboard_archive, methods=["POST"]),
+    Route("/gallery-api/v1/dashboards/{name}/history", g_dashboard_history),
+    Route("/gallery-api/v1/dashboards/{name}/rules", g_dashboard_assign, methods=["POST"]),
+    Route("/gallery-api/v1/dashboards/{name}/rules/{rule:int}", g_dashboard_unassign, methods=["DELETE"]),
     Route("/gallery-api/v1/embeds", g_embeds),
     Route("/gallery-api/v1/problems", g_problems),
     Route("/gallery-api/v1/tenants", g_tenants),
@@ -943,6 +1153,8 @@ routes = [
     Route("/w/{name}", page_widget),
     Route("/docs", page_docs),
     Route("/tenants", page_tenants),
+    Route("/dashboards", page_dashboards),
+    Route("/d/{name}", page_dashboard),
     Route("/w", lambda r: RedirectResponse("/")),
 ]
 

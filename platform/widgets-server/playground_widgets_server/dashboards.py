@@ -392,3 +392,129 @@ def summary(dash: dict, widgets: dict | None = None) -> dict:
     if widgets is not None:
         out["widgets"] = sorted(widgets_used(layout))
     return out
+
+
+# --- writing them (the gallery's builder) --------------------------------------------------------
+# Through the widget server's writer login (dashboards_writer: these tables only, no DELETE). Each function is one
+# transaction; a WriteError is the editor's to fix (a name taken, a stale draft).
+
+class WriteError(Exception):
+    def __init__(self, code: str, status: int, message: str):
+        super().__init__(message)
+        self.code, self.status, self.message = code, status, message
+
+
+def _writer():
+    import psycopg
+
+    from playground_helpers import _bao, _config
+    from playground_helpers.credentials import _url
+
+    data = _bao.read("db-sandbox/static-creds/dashboards_writer")["data"]
+    url = _url("postgresql", data["username"], data["password"], _config.sandbox_host(), _config.sandbox_port(),
+               _config.sandbox_db(), "sslmode=require")
+    return psycopg.connect(url, connect_timeout=10, options="-c statement_timeout=10000")
+
+
+def blank(title: str, audience: str) -> dict:
+    return {"title": title, "description": "", "audience": audience, "filters": [],
+            "layouts": {"desktop": {"canvas": []}, "tablet": {"derived_from": "desktop"},
+                        "phone": {"derived_from": "desktop"}}}
+
+
+def create(name: str, layout: dict, by: str) -> int:
+    """A new dashboard with its first version, a draft."""
+    if not NAME.match(name or ""):
+        raise WriteError("param_invalid", 400, "names: lowercase letters, digits and dashes, starting with a letter")
+    from psycopg.types.json import Jsonb
+
+    with _writer() as con, con.transaction():
+        if con.execute("SELECT 1 FROM dashboards.dashboards WHERE name = %s", (name,)).fetchone():
+            raise WriteError("name_taken", 409, f"there is already a dashboard {name!r} (perhaps archived)")
+        con.execute("INSERT INTO dashboards.dashboards (name, title, created_by) VALUES (%s, %s, %s)",
+                    (name, layout.get("title") or name, by))
+        con.execute("INSERT INTO dashboards.versions (dashboard, version, status, layout, created_by) "
+                    "VALUES (%s, 1, 'draft', %s, %s)", (name, Jsonb(layout), by))
+    return 1
+
+
+def save_draft(name: str, layout: dict, base: int, by: str) -> int:
+    """Save the layout as the draft: the latest version, if it is a draft and still the one the editor started
+    from (`base`), else a new draft after it. Returns the draft's version."""
+    from psycopg.types.json import Jsonb
+
+    with _writer() as con, con.transaction():
+        row = con.execute("SELECT version, status FROM dashboards.versions WHERE dashboard = %s ORDER BY version DESC LIMIT 1 "
+                          "FOR UPDATE", (name,)).fetchone()
+        if row is None:
+            raise WriteError("not_found", 404, f"no dashboard {name!r}")
+        latest, status = row
+        if latest != base:
+            raise WriteError("stale_draft", 409, f"{name} has changed since you opened it (now version {latest}): "
+                                                 "reload to see the latest")
+        con.execute("UPDATE dashboards.dashboards SET title = %s WHERE name = %s", (layout.get("title") or name, name))
+        if status == "draft":
+            con.execute("UPDATE dashboards.versions SET layout = %s, created_by = %s, created_at = now() "
+                        "WHERE dashboard = %s AND version = %s", (Jsonb(layout), by, name, latest))
+            return latest
+        con.execute("INSERT INTO dashboards.versions (dashboard, version, status, layout, created_by) "
+                    "VALUES (%s, %s, 'draft', %s, %s)", (name, latest + 1, Jsonb(layout), by))
+        return latest + 1
+
+
+def publish(name: str, version: int, note: str, by: str) -> int:
+    """Publish the draft `version` (it must be the latest, and a draft; the caller has checked it)."""
+    with _writer() as con, con.transaction():
+        row = con.execute("SELECT version, status FROM dashboards.versions WHERE dashboard = %s ORDER BY version DESC LIMIT 1 "
+                          "FOR UPDATE", (name,)).fetchone()
+        if row is None or row[0] != version or row[1] != "draft":
+            raise WriteError("stale_draft", 409, f"version {version} of {name} isn't its latest draft")
+        con.execute("UPDATE dashboards.versions SET status = 'published', note = %s, created_by = %s, created_at = now() "
+                    "WHERE dashboard = %s AND version = %s", (note or None, by, name, version))
+        con.execute("UPDATE dashboards.dashboards SET archived_at = NULL WHERE name = %s", (name,))
+    return version
+
+
+def rollback(name: str, version: int, by: str) -> int:
+    """Publish an earlier version's layout again, as a new version."""
+    with _writer() as con, con.transaction():
+        src = con.execute("SELECT layout FROM dashboards.versions WHERE dashboard = %s AND version = %s",
+                          (name, version)).fetchone()
+        if src is None:
+            raise WriteError("not_found", 404, f"{name} has no version {version}")
+        latest = con.execute("SELECT max(version) FROM dashboards.versions WHERE dashboard = %s", (name,)).fetchone()[0]
+        con.execute("INSERT INTO dashboards.versions (dashboard, version, status, layout, note, created_by) "
+                    "SELECT %s, %s, 'published', layout, %s, %s FROM dashboards.versions WHERE dashboard = %s AND version = %s",
+                    (name, latest + 1, f"rolled back to version {version}", by, name, version))
+    return latest + 1
+
+
+def history(name: str) -> list[dict]:
+    with _connect() as con:
+        return [{"version": v, "status": s, "note": n, "by": b, "at": a} for v, s, n, b, a in con.execute(
+            "SELECT version, status, note, created_by, created_at::text FROM dashboards.versions "
+            "WHERE dashboard = %s ORDER BY version DESC", (name,))]
+
+
+def archive(name: str, by: str) -> bool:
+    with _writer() as con, con.transaction():
+        return con.execute("UPDATE dashboards.dashboards SET archived_at = now() WHERE name = %s AND archived_at IS NULL "
+                           "RETURNING name", (name,)).fetchone() is not None
+
+
+def assign(name: str, rule: dict, note: str, by: str) -> int:
+    from psycopg.types.json import Jsonb
+
+    with _writer() as con, con.transaction():
+        have = con.execute("SELECT id FROM dashboards.assignments WHERE dashboard = %s AND removed_at IS NULL AND rule = %s",
+                           (name, Jsonb(rule))).fetchone()
+        if have:
+            return have[0]
+        return con.execute("INSERT INTO dashboards.assignments (dashboard, rule, note, created_by) VALUES (%s, %s, %s, %s) "
+                           "RETURNING id", (name, Jsonb(rule), note or None, by)).fetchone()[0]
+
+
+def unassign(name: str, rule_id: int, by: str) -> bool:
+    with _writer() as con, con.transaction():
+        return con.execute("UPDATE dashboards.assignments SET removed_at = now(), removed_by = %s WHERE id = %s AND "
+                           "dashboard = %s AND removed_at IS NULL RETURNING id", (by, rule_id, name)).fetchone() is not None

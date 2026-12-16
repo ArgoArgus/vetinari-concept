@@ -67,6 +67,7 @@ echo "== Tiltfile"
 # as the default instance overwrites a running `tilt up`'s copy, and that
 # Tilt's next helm upgrade goes to the throwaway cluster below.
 export TILT_PORT=10399
+export VETINARI_TILTFILE_DRY=1     # no registry here: the Tiltfile mustn't build the ops image
 run "local target" tilt alpha tiltfile-result
 cat > "$work/kubeconfig" <<'YAML'
 apiVersion: v1

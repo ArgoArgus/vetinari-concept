@@ -74,3 +74,10 @@ if [[ -z "$gs" ]]; then
 fi
 kc update "clients/$o2p/optional-client-scopes/$gs" -r playground >/dev/null
 echo "client scope groups: offered to oauth2-proxy"
+
+# Dashboard editors build and publish dashboards in the widget gallery (as do playground-admins).
+# The realm import has the group; this adds it to a realm imported before it existed.
+if [ -z "$(kc get groups -r playground -q search=dashboard-editors -q exact=true | jq -r '.[0].id // empty')" ]; then
+  kc create groups -r playground -s name=dashboard-editors >/dev/null
+fi
+echo "group dashboard-editors: present"

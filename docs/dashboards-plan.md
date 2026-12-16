@@ -190,9 +190,16 @@ Embed keys gain a list of dashboards they may show, as they have for widgets.
    dashboard": the server can't tell where a request comes from, and a tenant that sees a widget in its
    dashboard sees that data anyway. `/api/v1/me` lists the tenant's dashboards; the gallery's tenants
    page shows each tenant's dashboards and the rule that gives each.
-4. **The builder:** the list, the canvas and palette, drawers and states, settings and bindings, filters,
+4. **The builder (done, first version):** the list, the canvas and palette, drawers and states, settings and bindings, filters,
    device tabs, preview as a tenant, publish and history, assign. The hand-written demo dashboards are then
    edited in it.
+   Done: `/dashboards` (list, new, copy) and `/d/<name>` (palette, canvas with drag/move/resize on the grid,
+   drawers with states, an inspector for the dashboard, items, bindings, drawers and rules, device tabs with
+   "lay out by hand", autosaved drafts with stale-draft protection, publish refused with errors, history and
+   publish again, archive, a live preview as a tenant). Writes go through the widget server's own login
+   `dashboards_writer` (these tables only, no DELETE); editors are the Keycloak groups `dashboard-editors` and
+   `playground-admins` (`playgroundctl dashboard-editor USER`). The demo's chart hook now only adds demo
+   dashboards that don't exist: once there, the builder owns them.
 5. **Later:** more item kinds (text, dividers), per-tenant default filters, saved views per user, tenants
    adjusting their own dashboards.
 
