@@ -1,0 +1,16 @@
+{
+  "title": "Movement",
+  "description": "Where people are around Centurion: device pings as a heatmap over the last days, with your locations. Made-up demo data.",
+  "audience": "tenant",
+  "filters": [],
+  "layouts": {
+    "desktop": {
+      "canvas": [
+        {"id": "heat", "widget": "demo-movement-heatmap", "x": 0, "y": 0, "w": 48, "h": "fill", "z": 0,
+         "attrs": {"fill": true, "frameless": true, "header": "none", "map-controls": "bottom-left"},
+         "params": {"days": {"value": "7"}}}
+      ]
+    },
+    "phone": {"derived_from": "desktop"}
+  }
+}

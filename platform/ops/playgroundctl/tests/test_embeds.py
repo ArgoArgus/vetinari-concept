@@ -15,7 +15,8 @@ OLD = {"key": KEY, "origins": ["https://app.example"], "widgets": ["station-card
 
 def args(**kw):
     base = dict(name="console", origin=[], widget=[], all_widgets=False, remove_origin=[], remove_widget=[],
-                replace=False, tenant=False, unscoped=False, tenants=[], description="")
+                replace=False, tenant=False, unscoped=False, tenants=[], description="", dashboard=[],
+                remove_dashboard=[], all_dashboards=False)
     return argparse.Namespace(**{**base, **kw})
 
 
@@ -65,3 +66,18 @@ def test_every_widget_stays_every_widget_unless_replaced():
 def test_an_origin_is_only_scheme_host_and_port():
     with pytest.raises(b.CommandError, match="scheme://host"):
         merged_entry(None, args(origin=["https://a.example/app"], widget=["w1"], unscoped=True), KEY, NOW)
+
+
+def test_dashboards_are_added_and_removed_like_widgets():
+    new, _ = merged_entry(None, args(origin=["https://app.example"], widget=["a"], tenant=True,
+                                     dashboard=["market-explorer"]), KEY, NOW)
+    assert new["dashboards"] == ["market-explorer"]
+    plain, _ = merged_entry(None, args(origin=["https://app.example"], widget=["a"], tenant=True), KEY, NOW)
+    assert plain["dashboards"] == []                       # none unless named
+    more, changes = merged_entry(new, args(dashboard=["movement"], remove_dashboard=["market-explorer"]), KEY, NOW)
+    assert more["dashboards"] == ["movement"]
+    assert "+ dashboard movement" in changes and "- dashboard market-explorer" in changes
+    every, _ = merged_entry(OLD, args(all_dashboards=True), KEY, NOW)
+    assert every["dashboards"] == ["*"]
+    with pytest.raises(b.CommandError):
+        merged_entry(every, args(remove_dashboard=["movement"]), KEY, NOW)

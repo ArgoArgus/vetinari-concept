@@ -26,6 +26,8 @@ COPY platform/ops/bin/ /usr/local/bin/
 COPY projects /opt/vetinari/projects
 # The demo set's files for the projects repository (playgroundctl demo-setup publishes them).
 COPY demo/projects /opt/vetinari/demo/projects
+# Its dashboards (playgroundctl demo-publish publishes them and their rules).
+COPY demo/dashboards /opt/vetinari/demo/dashboards
 ENV PLAYGROUND_SEED_ROOT=/opt/vetinari
 
 RUN useradd --uid 1000 --create-home ops

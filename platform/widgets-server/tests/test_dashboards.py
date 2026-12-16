@@ -1,0 +1,113 @@
+"""Dashboards: a layout's shape and its widgets are checked; rules say which tenants may open one; a tenant
+embed never shows an internal dashboard."""
+
+import copy
+import json
+from pathlib import Path
+
+from playground_helpers.widgets import Scope
+
+from playground_widgets_server import dashboards as D
+from playground_widgets_server.embeds import Embed
+
+DEMO = Path(__file__).parents[3] / "demo" / "dashboards"
+P = lambda *names, req=(): [{"name": n, "required": n in req} for n in names]
+WIDGETS = {
+    "demo-location-map": {"tenant": True, "emits": ["location_id", "ward_id", "area"],
+                          "params": P("location_type", "region")},
+    "demo-location-card": {"tenant": True, "emits": [], "params": P("location_id", req=("location_id",))},
+    "demo-visits-trend": {"tenant": True, "emits": [], "params": P("location_id", req=("location_id",))},
+    "demo-region-summary": {"tenant": True, "emits": [], "params": P("region")},
+    "demo-area-summary": {"tenant": True, "emits": ["location_id"], "params": P("ward_id", "area")},
+    "demo-movement-heatmap": {"tenant": True, "emits": [], "params": P("days")},
+    "demo-locations-admin": {"tenant": False, "emits": ["location_id"], "params": []},
+}
+
+
+def demo(name):
+    return json.loads((DEMO / f"{name}.json").read_text())
+
+
+def errors(d):
+    return [x for x in D.problems(d, WIDGETS) if x["level"] == "error"]
+
+
+def test_the_demo_dashboards_are_clean():
+    for name in ("demo-market-explorer", "demo-movement", "demo-operations"):
+        assert errors(demo(name)) == [], name
+    assert D.widgets_used(demo("demo-market-explorer")) == {"demo-location-map", "demo-region-summary",
+                                                       "demo-location-card", "demo-visits-trend", "demo-area-summary"}
+
+
+def test_shape_problems_are_named():
+    d = demo("demo-market-explorer")
+    assert errors({**d, "audience": "everyone"})[0]["where"] == "audience"
+    assert errors({**d, "layouts": {"phone": {"canvas": []}}})[0]["message"] == "a dashboard needs a desktop layout"
+    bad = copy.deepcopy(d)
+    bad["layouts"]["desktop"]["canvas"][1].update(x=44, w=7)                   # past the grid's edge
+    bad["layouts"]["desktop"]["canvas"][0]["params"]["region"] = {"filter": "nope"}
+    bad["layouts"]["desktop"]["canvas"][0]["attrs"]["onclick"] = "x"
+    bad["layouts"]["desktop"]["right"]["states"][1]["when"]["from"] = "ghost"
+    msgs = " | ".join(x["message"] for x in errors(bad))
+    assert "x + w <= 48" in msgs and "no filter 'nope'" in msgs and "can't set: onclick" in msgs
+    assert "when names an item" in msgs
+    two = copy.deepcopy(d)
+    two["layouts"]["desktop"]["right"]["states"][1]["when"] = None
+    assert any("exactly one default state" in x["message"] for x in errors(two))
+    assert errors({**d, "layouts": {**d["layouts"], "phone": {"derived_from": "phone"}}})
+
+
+def test_widgets_are_checked_against_main():
+    d = demo("demo-market-explorer")
+    gone = {k: v for k, v in WIDGETS.items() if k != "demo-visits-trend"}
+    assert any("no widget 'demo-visits-trend'" in x["message"] for x in D.problems(d, gone))
+    wrong = copy.deepcopy(d)
+    wrong["layouts"]["desktop"]["canvas"][0]["params"]["days"] = {"value": "7"}
+    wrong["layouts"]["desktop"]["right"]["states"][1]["items"][0]["params"] = {"location_id": {"from": "filters"}}
+    msgs = " | ".join(x["message"] for x in errors(wrong))
+    assert "has no parameter 'days'" in msgs and "filters doesn't emit location_id" in msgs
+    unbound = copy.deepcopy(d)
+    del unbound["layouts"]["desktop"]["right"]["states"][1]["items"][0]["params"]
+    assert [x["level"] for x in D.problems(unbound, WIDGETS) if "needs 'location_id'" in x["message"]] == ["warning"]
+
+
+def test_a_tenant_dashboard_takes_only_tenant_safe_widgets():
+    ops = demo("demo-operations")
+    assert errors(ops) == []                                               # internal: any widget
+    assert any("isn't tenant-safe" in x["message"] for x in errors({**ops, "audience": "tenant"}))
+
+
+HARBOR = Scope(tenant="demo:harbor-foods", provider="demo",
+               grants={"region": ("north", "central"), "location_type": ("shop", "kiosk")})
+SUMMIT = Scope(tenant="demo:summit-logistics", provider="demo",
+               grants={"region": ("*",), "location_type": ("depot", "station")})
+OTHER = Scope(tenant="m360:acme", provider="m360", grants={"region": ("north",)})
+
+
+def test_rules_match_by_tenant_provider_and_granted_value():
+    assert D.matches({"tenants": ["demo:harbor-foods"]}, HARBOR) and not D.matches({"tenants": ["x"]}, HARBOR)
+    assert D.matches({"provider": "demo"}, SUMMIT) and not D.matches({"provider": "demo"}, OTHER)
+    kiosk = {"grants": [{"dimension": "location_type", "value": "kiosk"}]}
+    assert D.matches(kiosk, HARBOR) and not D.matches(kiosk, SUMMIT)
+    south = {"grants": [{"dimension": "region", "value": "south"}]}
+    assert D.matches(south, SUMMIT)                                         # all regions includes south
+    assert not D.matches({"grants": [{**south["grants"][0], "exactly": True}]}, SUMMIT)
+    both = {"provider": "demo", "grants": [{"dimension": "region", "value": "north"}]}
+    assert D.matches(both, HARBOR) and not D.matches(both, OTHER)          # every condition must hold
+    for bad in ({}, {"tenants": []}, {"grants": [{"dimension": "region"}]}, {"who": "x"}):
+        assert D.check_rule(bad) and not D.matches(bad, HARBOR)
+    assert D.describe(both) == "provider demo and region has north"
+
+
+def test_who_may_open_what():
+    dash = lambda audience, rules: {"name": "d", "audience": audience, "assignments": [{"rule": r} for r in rules]}
+    assert D.tenant_may_open(dash("tenant", [{"provider": "m360"}, {"tenants": ["demo:harbor-foods"]}]), HARBOR)
+    assert not D.tenant_may_open(dash("tenant", []), HARBOR)               # no rules: nobody
+    assert not D.tenant_may_open(dash("internal", [{"provider": "demo"}]), HARBOR)
+    tenant_embed = Embed("t", "k", (), ("*",), tenant=True, dashboards=("*",))
+    internal_embed = Embed("i", "k", (), ("*",), dashboards=("demo-operations",))
+    assert tenant_embed.allows_dashboard("market-explorer", "tenant")
+    assert not tenant_embed.allows_dashboard("demo-operations", "internal")  # never, even with "*"
+    assert internal_embed.allows_dashboard("demo-operations", "internal")
+    assert not internal_embed.allows_dashboard("market-explorer", "tenant")  # not listed
+    assert not Embed("n", "k", (), ("*",)).allows_dashboard("market-explorer", "tenant")  # none by default

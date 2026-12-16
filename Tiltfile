@@ -119,7 +119,7 @@ helm_resource('external-secrets', 'external-secrets', release_name='external-sec
 # ---------------------------------------------------------------------------
 docker_build('vetinari-ops', '.', dockerfile='platform/ops/Dockerfile',
              only=['platform/ops/bin', 'platform/ops/playgroundctl/pyproject.toml',
-                   'platform/ops/playgroundctl/src', 'projects', 'demo/projects'])
+                   'platform/ops/playgroundctl/src', 'projects', 'demo/projects', 'demo/dashboards'])
 docker_build('playground-mlflow', 'platform/mlflow')
 docker_build('playground-notebook', 'sdk', dockerfile='sdk/images/notebook/Dockerfile')
 docker_build('playground-pipeline-base', 'sdk', dockerfile='sdk/images/pipeline-base/Dockerfile',

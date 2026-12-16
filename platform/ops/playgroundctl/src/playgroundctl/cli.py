@@ -24,7 +24,7 @@ import sys
 import time
 
 from . import backends as b
-from . import demo, files, outside, projects, tenancy, tiles, widgets
+from . import dashboards, demo, files, outside, projects, tenancy, tiles, widgets
 
 DEMO_PASSWORD = "demo"  # DEMO-ONLY: every onboarded demo user gets this password.
 STATIC_ROTATION = "2160h"  # 90 days
@@ -457,6 +457,7 @@ def main(argv: list[str] | None = None) -> None:
     outside.add_parsers(sub)
     files.add_parsers(sub)
     widgets.add_parsers(sub)
+    dashboards.add_parsers(sub)
     projects.add_parsers(sub)
     tenancy.add_parsers(sub)
     tiles.add_parsers(sub)

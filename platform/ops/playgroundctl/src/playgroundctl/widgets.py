@@ -2,6 +2,7 @@
 example widgets to the projects repository.
 
     playgroundctl add-embed <name> --origin URL [--origin URL ...] (--widget NAME ... | --all-widgets)
+                                   [--dashboard NAME ... | --all-dashboards]
                                    [--description TEXT] [--key KEY] [--if-missing]
                                    (--tenant [--tenants ID ...] [--secret-to NAMESPACE/SECRET] | --unscoped)
     playgroundctl embeds                      the keys, their origins and widgets
@@ -140,13 +141,15 @@ def merged_entry(old: dict | None, a: argparse.Namespace, key: str, now: str) ->
                              f"making it {kind} needs --replace")
     given_origins = {origin(o) for o in a.origin}
     if old is None or a.replace:
-        if a.remove_origin or a.remove_widget:
-            raise b.CommandError("--remove-origin and --remove-widget change an existing embed (without --replace)")
+        if a.remove_origin or a.remove_widget or a.remove_dashboard:
+            raise b.CommandError("--remove-origin, --remove-widget and --remove-dashboard change an existing embed "
+                                 "(without --replace)")
         if not given_origins:
             raise b.CommandError("give at least one --origin")
         if bool(a.widget) == bool(a.all_widgets):
             raise b.CommandError("give --widget NAME (one or more) or --all-widgets")
         origins, widgets = given_origins, {"*"} if a.all_widgets else set(a.widget)
+        dashboards = {"*"} if a.all_dashboards else set(a.dashboard)
     else:
         origins = (set(old["origins"]) | given_origins) - {origin(o) for o in a.remove_origin}
         widgets = set(old["widgets"])
@@ -156,11 +159,18 @@ def merged_entry(old: dict | None, a: argparse.Namespace, key: str, now: str) ->
             raise b.CommandError(f"embed {a.name} shows every widget; to narrow it: --replace with --widget NAME ...")
         elif "*" not in widgets:
             widgets = (widgets | set(a.widget)) - set(a.remove_widget)
+        dashboards = set(old.get("dashboards") or ())
+        if a.all_dashboards:
+            dashboards = {"*"}
+        elif "*" in dashboards and a.remove_dashboard:
+            raise b.CommandError(f"embed {a.name} shows every dashboard; to narrow it: --replace with --dashboard NAME ...")
+        elif "*" not in dashboards:
+            dashboards = (dashboards | set(a.dashboard)) - set(a.remove_dashboard)
         if not origins:
             raise b.CommandError("that leaves no origins; remove-embed revokes the key")
         if not widgets:
             raise b.CommandError("that leaves no widgets; remove-embed revokes the key")
-    entry = {"key": key, "origins": sorted(origins), "widgets": sorted(widgets),
+    entry = {"key": key, "origins": sorted(origins), "widgets": sorted(widgets), "dashboards": sorted(dashboards),
              "description": a.description or (old or {}).get("description", ""),
              "created": (old or {}).get("created") or now}
     if kind == "tenant":
@@ -169,7 +179,7 @@ def merged_entry(old: dict | None, a: argparse.Namespace, key: str, now: str) ->
         entry["unscoped"] = True
     changes = []
     if old is not None:
-        for field in ("origins", "widgets", "tenants"):
+        for field in ("origins", "widgets", "dashboards", "tenants"):
             before, after = set(old.get(field) or ()), set(entry.get(field) or ())
             changes += [f"+ {field[:-1]} {x}" for x in sorted(after - before)]
             changes += [f"- {field[:-1]} {x}" for x in sorted(before - after)]
@@ -200,7 +210,7 @@ def cmd_add_embed(a: argparse.Namespace) -> None:
     reg[a.name] = entry
     save_mirror(reg)
     say(f"embed {a.name}: {'updated' if old else 'saved'} (origins {', '.join(entry['origins'])}; "
-        f"widgets {', '.join(entry['widgets'])}"
+        f"widgets {', '.join(entry['widgets'])}; dashboards {', '.join(entry['dashboards']) or 'none'}"
         + (f"; tenant embed for {', '.join(entry['tenants'])}" if entry.get("tenant") else "") + ")")
     for c in changes:
         say("  " + c)
@@ -413,6 +423,10 @@ def add_parsers(sub) -> None:
     sp.add_argument("--rotate-secret", action="store_true",
                     help="a tenant embed: make a new server secret (the app's backend must get it)")
     sp.add_argument("--all-widgets", action="store_true", help="every widget, including future ones")
+    sp.add_argument("--dashboard", action="append", default=[],
+                    help="a dashboard it may show (tenant embeds: tenant dashboards only); repeatable")
+    sp.add_argument("--remove-dashboard", action="append", default=[], help="an existing embed: stop showing it")
+    sp.add_argument("--all-dashboards", action="store_true", help="every dashboard of its kind, including future ones")
     sp.add_argument("--description", default="")
     sp.add_argument("--key", help="DEMO-ONLY: a fixed key (pgw_ + 24 letters/digits) instead of a generated one")
     sp.add_argument("--if-missing", action="store_true", help="do nothing if the embed already exists")

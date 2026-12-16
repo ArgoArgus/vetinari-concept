@@ -14,6 +14,10 @@ tracks it.
   who may open it, never data access.
 - **The host app stays thin.** It asks which dashboards its signed-in customer has, shows them (as tabs, a
   menu, whatever suits it) and puts one `<pg-dashboard>` on the page. Tokens work as for widgets.
+- **Two audiences.** A `tenant` dashboard is for customers' pages: tenant-safe widgets only, shown
+  through tenant embeds that list it, to the tenants its rules match. An `internal` dashboard is for the
+  team's own tools: any widget, shown only through internal (unscoped) embeds that list it and in the
+  gallery; never to a tenant, and it takes no rules.
 - **Staff build; tenants don't (yet).** Building and publishing is a staff role in the gallery. Tenants
   building or adjusting their own is much later and out of scope here.
 - **The runtime before the builder.** The stored format is proven by a real dashboard (Market Explorer)
@@ -163,9 +167,14 @@ Embed keys gain a list of dashboards they may show, as they have for widgets.
 
 ## Steps
 
-1. **Storage and the API:** the `dashboards` schema, versions, validation against main, `GET` endpoints;
+1. **Storage and the API (done):** the `dashboards` schema, versions, validation against main, `GET` endpoints;
    Market Explorer and Movement written by hand as JSON and published by a `playgroundctl` command (for the
    demo, from `demo/`). Unit tests for validation.
+   Done: schema `dashboards` (sandbox bootstrap), `dashboards.py` in the widget server (format, checks,
+   rules), `/api/v1/dashboards[/<name>]` and `/gallery-api/v1/dashboards[/<name>|/check]`, embed keys'
+   dashboards (`add-embed --dashboard`), `playgroundctl dashboards / dashboard-publish / dashboard-assign /
+   dashboard-unassign / dashboard-archive`, and the demo's `demo/dashboards/` (Market Explorer for every demo
+   tenant, Movement for those granted kiosks, Demo operations internal), published by `demo-publish`.
 2. **`<pg-dashboard>`:** the canvas, drawers and states, filters, bindings, device types. The demo page is
    rebuilt on it: M360's bar, tabs from `/api/v1/dashboards`, one `<pg-dashboard>`; most of `app.js` goes.
 3. **Assignment:** `assignments` and their rules (tenant, provider, grant value), the token-time check,

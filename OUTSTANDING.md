@@ -122,6 +122,10 @@ Maintainers:
       shared image map, so a chart re-applying with an old copy can point the others at it: the demo's
       `demo-publish` failed twice on an ops image older than its script. Build the ops image in one
       place (one resource, or a content-hash tag), so every chart uses the current one.
+- [ ] Dagster's pipelines code server can die inside a healthy-looking pod ("No heartbeat received in 30
+      seconds, shutting down", 15 Dec 18:06): the proxy stays up, Dagster sees no code (the demo's sensor
+      went missing) until the pod is restarted. A liveness probe on the code server (gRPC ping) would
+      restart it.
 - [ ] Tilt doesn't rebuild the widget server for SDK edits: its image is `FROM
       playground-notebook`, and its live update syncs only the server's own code,
       so a change to `sdk/helpers` reaches the widget server only after

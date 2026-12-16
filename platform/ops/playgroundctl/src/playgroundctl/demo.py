@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 
 from . import backends as b
-from . import outside, tiles, widgets
+from . import dashboards, outside, tiles, widgets
 
 NAME = "demo"                       # the source, the store, the bucket and the sandbox schema
 IMAGES = "demo-images"              # the public-read bucket of placeholder pictures
@@ -78,11 +78,19 @@ def register_tiles(timeout: int = 600) -> None:
 # one for the demo tenants (a tenant token per call), its server secret in the Secret demo-tenants-embed.
 TENANT_WIDGETS = ["demo-location-map", "demo-location-card", "demo-visits-trend", "demo-region-summary",
                   "demo-movement-heatmap", "demo-area-summary"]
+# The demo's dashboards (demo/dashboards/<name>.json) and their rules: Market Explorer for every demo tenant,
+# Movement for demo tenants granted kiosks (Harbor Foods, not Summit Logistics); the team's internal one takes none.
+DASHBOARDS = {
+    "demo-market-explorer": [{"provider": "demo"}],
+    "demo-movement": [{"provider": "demo", "grants": [{"dimension": "location_type", "value": "kiosk"}]}],
+    "demo-operations": [],
+}
 EMBEDS = {
     "demo-internal": {"key": "pgw_DemoInternal000000000000", "widgets": TENANT_WIDGETS + ["demo-locations-admin"],
-                      "tenant": False},
+                      "tenant": False, "dashboards": ["demo-operations"]},
     "demo-tenants": {"key": "pgw_DemoTenants0000000000000", "widgets": TENANT_WIDGETS, "tenant": True,
-                     "secret_to": "vetinari/demo-tenants-embed"},
+                     "secret_to": "vetinari/demo-tenants-embed",
+                     "dashboards": ["demo-market-explorer", "demo-movement"]},
 }
 
 
@@ -91,6 +99,7 @@ def embed_args(name: str) -> argparse.Namespace:
     return argparse.Namespace(
         name=name, origin=[f"https://demo.{b.DOMAIN}"], widget=list(e["widgets"]), remove_origin=[], remove_widget=[],
         replace=True, rotate_secret=False, all_widgets=False, key=e["key"], if_missing=False,
+        dashboard=list(e["dashboards"]), remove_dashboard=[], all_dashboards=False,
         description="DEMO: the demo set's embed (docs/demo-plan.md)", tenant=e["tenant"],
         tenants=["demo:*"] if e["tenant"] else [], secret_to=e.get("secret_to"), unscoped=not e["tenant"])
 
@@ -100,6 +109,24 @@ def files_root() -> Path:
     (PLAYGROUND_SEED_ROOT/demo/projects), or demo/projects of this checkout."""
     seed = os.environ.get("PLAYGROUND_SEED_ROOT")
     return Path(seed) / "demo" / "projects" if seed else Path("demo") / "projects"
+
+
+def dashboards_root() -> Path:
+    seed = os.environ.get("PLAYGROUND_SEED_ROOT")
+    return Path(seed) / "demo" / "dashboards" if seed else Path("demo") / "dashboards"
+
+
+def publish_dashboards() -> None:
+    """The demo's dashboards (a new version only when a file changed) and their rules (added if missing)."""
+    root = dashboards_root()
+    for name, rules in DASHBOARDS.items():
+        dashboards.cmd_publish(argparse.Namespace(file=str(root / f"{name}.json"), name=name, note="the demo set",
+                                                  draft=False, by="demo"))
+        for rule in rules:
+            dashboards.cmd_assign(argparse.Namespace(
+                name=name, tenant=rule.get("tenants", []), provider=rule.get("provider"),
+                grant=[f"{g['dimension']}={g['value']}" for g in rule.get("grants", [])], exactly=False,
+                note="the demo set", by="demo"))
 
 
 def publish_args(root: Path, update: bool = True) -> argparse.Namespace:
@@ -436,6 +463,7 @@ def cmd_demo_publish(a: argparse.Namespace) -> None:
     # main (built before the latest edits), and replacing main from it would undo them. Updates come from a checkout.
     widgets.cmd_publish_projects(publish_args(root, update=not getattr(a, "add_only", False)))
     wait_for_widgets()
+    publish_dashboards()    # before the embeds that list them
     for name in EMBEDS:
         widgets.cmd_add_embed(embed_args(name))
     state = start_automation()
@@ -448,7 +476,7 @@ def cmd_demo_publish(a: argparse.Namespace) -> None:
 
 def cmd_demo_remove(a: argparse.Namespace) -> None:
     say("demo-remove deletes: the tile server demo-tiles (Martin goes with the chart), the embeds demo-internal and "
-        "demo-tenants, the demo tenants (provider 'demo') with "
+        "demo-tenants, the demo's dashboards (archived), the demo tenants (provider 'demo') with "
         "their schemas, the demo's files on main of the projects repository, "
         "the source and store `demo` (and their NetworkPolicy), the sandbox schema "
         f"`{NAME}` with its tables, the buckets `{NAME}` and `{IMAGES}` with their files (and anonymous read "
@@ -460,6 +488,8 @@ def cmd_demo_remove(a: argparse.Namespace) -> None:
         if input("Remove them? [y/N] ").strip().lower() != "y":
             say("nothing removed")
             return
+    for name in DASHBOARDS:
+        dashboards.cmd_archive(argparse.Namespace(name=name))
     for name, e in EMBEDS.items():
         if name in widgets.mirror():
             widgets.cmd_remove_embed(argparse.Namespace(name=name))

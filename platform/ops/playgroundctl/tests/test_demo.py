@@ -171,3 +171,17 @@ def test_the_chart_hook_only_adds_and_a_checkout_updates(tmp_path):
     import pathlib
     hook = pathlib.Path(__file__).parents[4] / "charts/vetinari-demo/files/scripts/demo-publish.sh"
     assert "demo-publish --add-only" in hook.read_text()
+
+
+def test_the_demo_dashboards_ship_with_their_rules_and_embeds():
+    from pathlib import Path
+    root = Path(__file__).parents[4] / "demo" / "dashboards"
+    assert {p.stem for p in root.glob("*.json")} == set(demo.DASHBOARDS)
+    assert all(n.startswith("demo-") for n in demo.DASHBOARDS)
+    import json
+    audience = {n: json.loads((root / f"{n}.json").read_text())["audience"] for n in demo.DASHBOARDS}
+    assert set(demo.EMBEDS["demo-tenants"]["dashboards"]) == {n for n, a in audience.items() if a == "tenant"}
+    assert all(audience[n] == "internal" for n in demo.EMBEDS["demo-internal"]["dashboards"])
+    assert not demo.DASHBOARDS["demo-operations"]                       # internal: no rules
+    args = demo.embed_args("demo-tenants")
+    assert args.dashboard == ["demo-market-explorer", "demo-movement"] and not args.all_dashboards

@@ -7,6 +7,8 @@ Public (no login; an embed key and an allowed Origin):
     GET /api/v1/widgets/{name}/render?key=&<params>   layout JSON
     GET /api/v1/widgets/{name}/lookup/{param}?key=&q= picker values
     GET /api/v1/tiles/{server}/{source}/{z}/{x}/{y}   tenant map tiles (tile gateway)
+    GET /api/v1/dashboards?key=                       the dashboards this key (and tenant) may open
+    GET /api/v1/dashboards/{name}?key=                one dashboard's published layout
 
     An embed marked `tenant` also needs `Authorization: Bearer <tenant token>`
     on each of these, and scopes every answer to that token's tenant
@@ -38,6 +40,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from .cache import TTLCache
+from . import dashboards as D
 from .embeds import Embeds, normalize_origin
 from .pool import Busy, Crashed, Pool, Timeout
 from .registry import Registry
@@ -68,6 +71,7 @@ VERSION = "v1"
 pool = Pool()
 registry = Registry(pool)
 embeds = Embeds()
+dashboards = D.Dashboards()
 tenancy = Tenancy()
 renders = TTLCache(256)
 tiles_cache = TTLCache(3000)
@@ -400,6 +404,38 @@ async def api_tenants(request: Request):
     return resp
 
 
+def _may_open(dash: dict, embed, scope) -> bool:
+    """A published dashboard the embed lists (a tenant embed: tenant dashboards only) and, for a tenant,
+    one of whose assignment rules matches it."""
+    if dash.get("published") is None or not embed.allows_dashboard(dash["name"], dash["audience"]):
+        return False
+    return scope is None or D.tenant_may_open(dash, scope)
+
+
+@_api(gallery=False)
+async def api_dashboards(request: Request):
+    embed, origin = await _public_gate(request)
+    scope = await _tenant(request, embed)
+    found = [D.summary(d) for d in (await dashboards.refresh()).values() if _may_open(d, embed, scope)]
+    return _json({"api": VERSION, "dashboards": found}, origin=origin, max_age=30, private=scope is not None)
+
+
+@_api(gallery=False)
+async def api_dashboard(request: Request):
+    name = request.path_params["name"]
+    embed, origin = await _public_gate(request)
+    scope = await _tenant(request, embed)
+    dash = (await dashboards.refresh()).get(name)
+    if dash is None or not _may_open(dash, embed, scope):
+        raise ApiError("unknown_dashboard", 404, f"no dashboard {name!r}")
+    rev = await _revision(None)
+    usable = {w["name"] for w in _visible(rev, embed, scope)}
+    out = {**D.summary(dash), "layout": dash["layout"],
+           # Widgets this viewer can't use here (gone from main, or not theirs): the page leaves a gap for them.
+           "unavailable": sorted(D.widgets_used(dash["layout"]) - usable)}
+    return _json(out, origin=origin, max_age=30, private=scope is not None)
+
+
 @_api(gallery=False)
 async def api_tiles(request: Request):
     """A tenant map's tiles: the tile server's answer to the tenant's own query (tilegate.py). Or, for server
@@ -673,6 +709,52 @@ async def g_tenant(request: Request):
     return _json(out)
 
 
+def _with_problems(dash: dict, rev) -> dict:
+    out = {k: v for k, v in dash.items() if k != "layout"}
+    out["assignments"] = [{**a, "describe": D.describe(a["rule"])} for a in dash["assignments"]]
+    out["problems"] = D.problems(dash["layout"], rev.widgets) if dash.get("layout") else []
+    return out
+
+
+@_api(gallery=True)
+async def g_dashboards(request: Request):
+    """Every dashboard (staff): published and latest versions, assignments, problems against main (or ?_ref)."""
+    rev = await _revision(request.query_params.get("_ref"))
+    found = await dashboards.refresh(force=True)
+    return _json({"ref": rev.ref, "dashboards": [_with_problems(d, rev) for d in found.values()]})
+
+
+@_api(gallery=True)
+async def g_dashboard(request: Request):
+    """One dashboard (staff): ?version=N (default the latest, draft or published), with its problems."""
+    name = request.path_params["name"]
+    rev = await _revision(request.query_params.get("_ref"))
+    dash = (await dashboards.refresh(force=True)).get(name)
+    if dash is None:
+        raise ApiError("not_found", 404, f"no dashboard {name!r}")
+    v = request.query_params.get("version")
+    if v is not None and not v.isdigit():
+        raise ApiError("param_invalid", 400, "version is a number")
+    ver = await asyncio.to_thread(D.load_version, name, int(v) if v else None)
+    if ver is None:
+        raise ApiError("not_found", 404, f"dashboard {name!r} has no version {v}")
+    out = _with_problems(dash, rev)
+    out.update(version=ver, layout=ver["layout"], problems=D.problems(ver["layout"], rev.widgets))
+    return _json(out)
+
+
+@_api(gallery=True)
+async def g_dashboard_check(request: Request):
+    """A layout's problems against main (or ?_ref), before it is saved: [{level, where, message}]."""
+    try:
+        layout = await request.json()
+    except ValueError:
+        raise ApiError("param_invalid", 400, "send the dashboard as JSON") from None
+    rev = await _revision(request.query_params.get("_ref"))
+    p = D.problems(layout, rev.widgets)
+    return _json({"ref": rev.ref, "revision": rev.sha[:12], "problems": p, "ok": not D.has_errors(p)})
+
+
 @_api(gallery=True)
 async def g_refs(request: Request):
     return _json(await registry.refs())
@@ -801,6 +883,8 @@ routes = [
     Route("/api/v1/tenant-token", api_tenant_token, methods=["POST"]),
     Route("/api/v1/me", api_me),
     Route("/api/v1/tenants", api_tenants),
+    Route("/api/v1/dashboards", api_dashboards),
+    Route("/api/v1/dashboards/{name}", api_dashboard),
     Route("/api/{path:path}", api_preflight, methods=["OPTIONS"]),
     Route("/gallery-api/v1/widgets", g_list),
     Route("/gallery-api/v1/widgets/{name}", g_widget),
@@ -809,6 +893,9 @@ routes = [
     Route("/gallery-api/v1/tiles/curated/{source}/feature/{fid:int}", g_tiles),
     Route("/gallery-api/v1/tiles/{server}/{source}/{z}/{x}/{y}", g_tiles),
     Route("/gallery-api/v1/refs", g_refs),
+    Route("/gallery-api/v1/dashboards", g_dashboards),
+    Route("/gallery-api/v1/dashboards/check", g_dashboard_check, methods=["POST"]),
+    Route("/gallery-api/v1/dashboards/{name}", g_dashboard),
     Route("/gallery-api/v1/embeds", g_embeds),
     Route("/gallery-api/v1/problems", g_problems),
     Route("/gallery-api/v1/tenants", g_tenants),

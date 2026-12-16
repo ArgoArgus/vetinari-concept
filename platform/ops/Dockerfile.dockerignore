@@ -5,6 +5,7 @@
 !platform/ops/playgroundctl/src
 !projects
 !demo/projects
+!demo/dashboards
 **/__pycache__
 **/.venv
 **/.pytest_cache

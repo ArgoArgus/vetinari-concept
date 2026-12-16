@@ -136,6 +136,42 @@ ALTER FUNCTION entitlements.ensure_tenant(text) OWNER TO tenant_admin;
 REVOKE ALL ON FUNCTION entitlements.ensure_tenant(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION entitlements.ensure_tenant(text) TO pipelines;
 
+-- dashboards: layouts of widgets that apps embed (docs/dashboards-plan.md). Staff
+-- publish versions (playgroundctl, as postgres; the gallery's builder later);
+-- the widget server reads them (widgets_reader) and never writes. Nothing is
+-- hard-deleted: dashboards are archived, assignments removed with a date.
+CREATE SCHEMA IF NOT EXISTS dashboards;
+CREATE TABLE IF NOT EXISTS dashboards.dashboards (
+  name        text PRIMARY KEY CHECK (name ~ '^[a-z][a-z0-9-]{1,62}$'),
+  title       text NOT NULL,
+  created_by  text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  archived_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS dashboards.versions (
+  dashboard  text NOT NULL REFERENCES dashboards.dashboards,
+  version    int  NOT NULL CHECK (version > 0),
+  status     text NOT NULL CHECK (status IN ('draft', 'published')),
+  layout     jsonb NOT NULL,
+  note       text,
+  created_by text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (dashboard, version)
+);
+CREATE TABLE IF NOT EXISTS dashboards.assignments (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  dashboard  text NOT NULL REFERENCES dashboards.dashboards,
+  rule       jsonb NOT NULL,
+  note       text,
+  created_by text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  removed_by text,
+  removed_at timestamptz
+);
+REVOKE ALL ON SCHEMA dashboards FROM PUBLIC;
+GRANT USAGE ON SCHEMA dashboards TO widgets_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA dashboards TO widgets_reader;
+
 ALTER ROLE pipelines   SET search_path = curated, public;
 ALTER ROLE apps_reader SET search_path = curated, team, public;
 -- widgets_reader: curated only (no team: work in progress stays out of embeds).

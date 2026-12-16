@@ -1,0 +1,23 @@
+{
+  "title": "Demo operations",
+  "description": "For the team: every demo location (not scoped to a tenant), with the internal admin table beside the map.",
+  "audience": "internal",
+  "filters": [],
+  "layouts": {
+    "desktop": {
+      "canvas": [
+        {"id": "map", "widget": "demo-location-map", "x": 0, "y": 0, "w": 30, "h": "fill",
+         "attrs": {"fill": true, "frameless": true, "header": "none"}},
+        {"id": "admin", "widget": "demo-locations-admin", "x": 30, "y": 0, "w": 18, "h": "fill"}
+      ],
+      "right": {
+        "width": 400, "mode": "push", "open": false,
+        "states": [
+          {"id": "none", "when": null, "items": []},
+          {"id": "location", "when": {"from": "map", "param": "location_id"},
+           "items": [{"id": "card", "widget": "demo-location-card", "params": {"location_id": {"from": "map"}}}]}
+        ]
+      }
+    }
+  }
+}

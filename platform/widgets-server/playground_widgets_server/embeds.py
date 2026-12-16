@@ -1,4 +1,4 @@
-"""Embed keys: one per consuming web app, bound to its origins and widgets.
+"""Embed keys: one per consuming web app, bound to its origins, widgets and dashboards.
 
 Written by `playgroundctl add-embed` to OpenBao KV
 (kv/playground/widgets/embeds/<name>) and read here every 15 seconds, so a
@@ -30,9 +30,16 @@ class Embed:
     description: str = ""
     tenant: bool = False              # every call needs a tenant token, and is scoped to its tenant
     tenants: tuple[str, ...] = ("*",)  # the tenants this app may get tokens for
+    dashboards: tuple[str, ...] = ()   # the dashboards it may show ("*": every one of its audience)
 
     def allows_widget(self, name: str) -> bool:
         return "*" in self.widgets or name in self.widgets
+
+    def allows_dashboard(self, name: str, audience: str) -> bool:
+        """A tenant embed shows only tenant dashboards; an internal (unscoped) one, either."""
+        if self.tenant and audience != "tenant":
+            return False
+        return "*" in self.dashboards or name in self.dashboards
 
     def allows_tenant(self, tenant: str) -> bool:
         return "*" in self.tenants or tenant in self.tenants or (
@@ -41,7 +48,7 @@ class Embed:
     def public(self) -> dict:
         return {"name": self.name, "key": self.key, "origins": list(self.origins),
                 "widgets": list(self.widgets), "description": self.description, "tenant": self.tenant,
-                "tenants": list(self.tenants)}
+                "tenants": list(self.tenants), "dashboards": list(self.dashboards)}
 
 
 def normalize_origin(origin: str) -> str:
@@ -69,7 +76,8 @@ class Embeds:
                 continue
             out[d["key"]] = Embed(name, d["key"], tuple(normalize_origin(o) for o in d.get("origins", [])),
                                   tuple(d.get("widgets") or ["*"]), d.get("description", ""),
-                                  bool(d.get("tenant")), tuple(d.get("tenants") or ["*"]))
+                                  bool(d.get("tenant")), tuple(d.get("tenants") or ["*"]),
+                                  tuple(d.get("dashboards") or ()))
         return out
 
     async def refresh(self, force: bool = False):
