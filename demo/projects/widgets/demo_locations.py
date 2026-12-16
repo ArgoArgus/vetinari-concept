@@ -73,6 +73,26 @@ def within(alias: str = "l") -> tuple[str, dict]:
     return sql, params
 
 
+def narrowed(alias: str = "l", location_type=None, region=None) -> tuple[str, dict]:
+    """within(), and the page's own Type and Region choices (a dashboard's filters): SQL and params."""
+    sql, params = within(alias)
+    if location_type:
+        sql, params = sql + f" and {alias}.location_type = %(want_type)s", {**params, "want_type": location_type}
+    if region:
+        sql, params = sql + f" and {alias}.region = %(want_region)s", {**params, "want_region": region}
+    return sql, params
+
+
+# The filters every widget on the locations takes, with the same names, types and choices, so one dashboard
+# filter narrows them all (docs: "Widgets in dashboards").
+def type_param():
+    return Param(str, label="Type", required=False, choices=TYPES)
+
+
+def region_param():
+    return Param(str, label="Region", required=False, choices=REGIONS)
+
+
 def pick_location(q: str, limit: int):
     """Demo locations whose name matches (the platform keeps a tenant's list to its scope)."""
     w, p = within()
@@ -97,9 +117,8 @@ def visits_7d() -> "dict[str, float]":
 
 
 @widget(title="Demo locations map", category=CATEGORY, kind="picker", tags=["demo", "map"], tenant=True,
-        emits=["location_id", "ward_id", "area"], columns=1, params={
-            "location_type": Param(str, label="Type", required=False, choices=TYPES),
-            "region": Param(str, label="Region", required=False, choices=REGIONS)})
+        emits=["location_id", "ward_id", "area"], columns=1, params={"location_type": type_param(),
+                                                                       "region": region_param()})
 def demo_location_map(location_type=None, region=None):
     """The demo locations in Centurion, coloured by type, over made-up wards, as vector tiles from Martin. Click a
     location to pick it, click a ward to select it, or draw an area (the pencil) to select what's inside."""
@@ -132,11 +151,12 @@ def area_wkt(area: str) -> str:
                              help="A made-up ward (W01 to W24)"),
             "area": Param(str, label="Area", required=False, max_length=4000,
                           help="An area drawn on the map: lon lat,lon lat,..."),
+            "location_type": type_param(), "region": region_param(),
         })
-def demo_area_summary(ward_id=None, area=None):
-    """What is in a selection on the map, a ward or a drawn area, within your locations: how many of each type,
-    their visits and sophistication, and the busiest ones (click one to pick it)."""
-    w, p = within()
+def demo_area_summary(ward_id=None, area=None, location_type=None, region=None):
+    """What is in a selection on the map, a ward or a drawn area, within your locations (and the Type and Region
+    chosen): how many of each type, their visits and sophistication, and the busiest ones (click one to pick it)."""
+    w, p = narrowed("l", location_type, region)
     if ward_id:
         title = query("demo", "select name || ' · ' || region as t, round((ST_Area(geom::geography) / 1e6)::numeric, 1)"
                               " as km2 from wards where ward_id = %(w)s", w=ward_id)
@@ -184,15 +204,18 @@ def demo_area_summary(ward_id=None, area=None):
 
 @widget(title="Demo movement heatmap", category=CATEGORY, kind="summary", tags=["demo", "movement", "map"],
         tenant=True, emits=["location_id"], columns=1, params={
-            "days": Param(int, label="Days", required=False, default=7, choices=[1, 7, 30, 90])})
-def demo_movement_heatmap(days=7):
+            "days": Param(int, label="Days", required=False, default=7, choices=[1, 7, 30, 90]),
+            "location_type": type_param(), "region": region_param()})
+def demo_movement_heatmap(days=7, location_type=None, region=None):
     """Where people are: device pings per ~100 m cell over the last days (Martin's demo_movement), with the demo
-    locations over it. A tenant sees the movement in its regions and its own locations."""
+    locations over it. A tenant sees the movement in its regions and its own locations; Region narrows both,
+    Type the locations."""
     heat = [Tiles(TILES, "demo_movement", kind="heatmap", weight="pings", filters={**f, "days": days}, opacity=0.8)
-            for f in layers(region=None)]
+            for f in layers(region=region)]
     if not heat:
         return Empty("No movement to show.")
-    return Map(overlays=[*heat, *location_layers()], center=CENTURION, zoom=11.5, height=460, span="full")
+    return Map(overlays=[*heat, *location_layers(location_type, region)], center=CENTURION, zoom=11.5, height=460,
+               span="full")
 
 
 @widget(title="Demo location", category=CATEGORY, kind="detail", tags=["demo", "survey", "photos"], tenant=True,
@@ -252,11 +275,12 @@ def demo_visits_trend(location_id, metric="visits"):
                  y=[label, "7-day average"], title=label, height=280, span="full")
 
 
-@widget(title="Demo summary", category=CATEGORY, kind="summary", tags=["demo"], tenant=True, columns=1, params={})
-def demo_region_summary():
-    """Figures for the demo locations in scope: how many, visits this week against last week, the average
-    sophistication, and visits by type over the last 30 days."""
-    w, p = within()
+@widget(title="Demo summary", category=CATEGORY, kind="summary", tags=["demo"], tenant=True, columns=1,
+        params={"location_type": type_param(), "region": region_param()})
+def demo_region_summary(location_type=None, region=None):
+    """Figures for the demo locations in scope (and the Type and Region chosen): how many, visits this week
+    against last week, the average sophistication, and visits by type over the last 30 days."""
+    w, p = narrowed("l", location_type, region)
     locs = query("demo", f"select l.location_id::text as location_id, l.location_type from locations l where true{w}",
                  **p)
     if locs.empty:

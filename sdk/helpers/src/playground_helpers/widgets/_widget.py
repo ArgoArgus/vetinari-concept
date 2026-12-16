@@ -379,4 +379,8 @@ def discover(folder: Path, prefix: str = "pgw") -> Discovery:
         if unknown:
             problems.append({"file": s.module, "error": f"{s.name}: scope kind {', '.join(map(repr, unknown))} isn't "
                              "declared: add scope_kind(...) to widgets/scopes.py"})
+    # How they connect (names emitted and taken, ids that can be fed): warnings, the widgets still load.
+    from ._connect import connection_problems
+
+    problems += connection_problems({n: s.describe() for n, s in widgets.items()})
     return Discovery(widgets, problems, datasets, kinds, tiles)

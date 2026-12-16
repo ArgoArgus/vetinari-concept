@@ -114,8 +114,9 @@ def _resolve(target, name: str | None) -> WidgetSpec:
         path = Path(text).expanduser()
         if path.is_dir():
             found = discover(path)
-            if found.problems:
-                raise WidgetError(f"{found.problems[0]['file']}: {found.problems[0]['error']}")
+            errors = [p for p in found.problems if not p.get("warning")]     # warnings don't stop a render
+            if errors:
+                raise WidgetError(f"{errors[0]['file']}: {errors[0]['error']}")
             specs = list(found.widgets.values())
         else:
             # The team's dataset(...)s and scope_kind(...)s: datasets.py and scopes.py, and the

@@ -38,7 +38,10 @@ at `~/projects` on the server. Files in this local folder don't run.
    id; `summary`: figures for a set or an area), a few `tags`, and `emits` if
    clicks in it should drive other widgets. Look at the existing widgets in
    that category first: reuse their parameter names (the same `<thing>_id`
-   for the same thing) so the new widget composes with them.
+   for the same thing) so the new widget composes with them, and take the
+   filters the widgets over the same data take (`region`, a type...), optional.
+   reference.md, "Widgets in dashboards", has the rules a widget keeps to work
+   in dashboards; follow them.
 
 2. **Find the data** with `execute_code`:
    ```python
@@ -84,11 +87,15 @@ at `~/projects` on the server. Files in this local folder don't run.
    `r` shows the widget drawn when it is the last line of a JupyterLab cell.
    `check("~/projects/widgets/<name>.py", <id_name>=...)` does the same test
    and reports `ok`, or `FAILED` with the line and a hint, without raising.
+   Its warnings include how the widget connects to the others (an emitted
+   name no widget takes, an id nothing can give it, a name that means
+   something else elsewhere): fix those too.
 
    **Look at it.** End the code you run with `r.png()` (or `check(...).png()`):
    through MCP you get the widget as a picture, as a page would draw it
    (`theme="dark"` for the dark theme, `width=` in pixels). Check the layout
-   reads well (labels, empty spaces, chart scales, both themes) and fix it.
+   reads well (labels, empty spaces, chart scales, both themes) and fix it,
+   at a drawer's width too (`width=380`).
    Map layers from registered tile servers are drawn; the caption names
    anything left out (Mapbox's basemap, which pods can't reach). If the
    picture has problems (`.errors`, also in the caption: a layer that didn't
@@ -122,6 +129,8 @@ at `~/projects` on the server. Files in this local folder don't run.
 
 - No HTML or JavaScript in widgets: return blocks. For a chart the blocks
   can't express, pass a raw ECharts option (`Chart(..., option={...})`).
+- Don't invent a new name for something another widget already takes or
+  emits, and don't make a filter required: dashboards wire widgets by name.
 - Don't paste values into SQL: `%(name)s` placeholders only (`%%` for a literal `%`).
 - Don't read `team` or personal data: if the data isn't in a source or
   curated, a pipeline asset has to put it in curated first.

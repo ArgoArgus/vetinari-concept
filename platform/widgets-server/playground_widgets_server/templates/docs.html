@@ -110,6 +110,33 @@ takes it and emits <code>station_id</code>, then compose on a page:</p>
 &lt;pg-widget id="list" name="region-stations" follow="#picker"&gt;&lt;/pg-widget&gt;
 &lt;pg-widget name="station-card" follow="#list"&gt;&lt;/pg-widget&gt;</code></pre>
 
+<h2>Widgets in dashboards</h2>
+<p>Dashboards (<a href="/dashboards">Dashboards</a> in the bar) and <code>follow=</code> wire widgets together by
+parameter <b>names</b>: a click emits <code>{name: value}</code>, the widgets that take that name follow it, and a
+dashboard filter sets the parameters bound to it. A widget works in them when it keeps these rules:</p>
+<ul>
+<li><b>One name, one meaning.</b> The same thing has the same parameter name, type and scope kind in every widget
+  (<code>station_id</code>, a <code>UUID</code>, <code>scope="station"</code> everywhere). Look at what the existing
+  widgets take and emit (each widget's page: Takes, Emits, Drives, Follows) before naming one, and emit exactly
+  the names other widgets take.</li>
+<li><b>Each kind does its job.</b> A <i>picker</i> emits what people select. A <i>detail</i> takes one id: required,
+  scoped for tenants, with a <code>lookup</code> so it works on its own. A <i>summary</i> takes the filters of what it
+  summarises (<code>region</code>, a type...), so a dashboard filter narrows it along with the map beside it.</li>
+<li><b>Filters are optional, and shared.</b> A filter-like parameter defaults to everything, has the same name,
+  type and <code>choices</code> (or <code>lookup</code>) as in the other widgets over the same data, and stays within
+  <code>scope()</code> for a tenant.</li>
+<li><b>Only ids are required.</b> A dashboard holds a widget back until its required parameters are given (a card
+  waits for a pick).</li>
+<li><b>Fit a drawer:</b> readable at 380 px wide; no fixed heights over about 460 px except maps (dashboards stretch
+  those); don't repeat the title in a <code>Text</code>.</li>
+<li><b>Empty says what to do:</b> <code>Empty("Select a ward or draw an area on the map.")</code>.</li>
+</ul>
+<p>The gallery checks how the widgets connect and lists what breaks under "To tidy" (and <code>check()</code> for the
+widget it checks): a name emitted that no widget takes, an id nothing emits and without a lookup, one name with
+two types or scope kinds, a picker that emits nothing. The dashboard builder warns about wiring a layout leaves
+out: a widget that could follow a selection or a filter but doesn't, a drawer state whose widgets ignore the
+selection that opens it.</p>
+
 <h2>Limits</h2>
 <ul>
   <li><code>@widget(timeout=20)</code>: seconds a render may take (at most 60); slower calls are stopped.</li>

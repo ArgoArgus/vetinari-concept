@@ -257,6 +257,7 @@ def check_widgets(d: dict, widgets: dict) -> list[dict]:
                 if q.get("required") and q["name"] not in bound and "*" not in bound:
                     _problem(p, "warning", where, f"{it['widget']} needs {q['name']!r}: it shows a prompt until "
                                                   "it gets one")
+        p += _wiring(dev, lay, ids, widgets)
         for side in ("left", "right"):
             for st in ((lay.get(side) or {}).get("states") or []):
                 wh = st.get("when")
@@ -267,6 +268,49 @@ def check_widgets(d: dict, widgets: dict) -> list[dict]:
                         if f in ids and not set(want) & set(src.get("emits") or []):
                             _problem(p, "error", f"layouts.{dev}.{side}/{st.get('id')}",
                                      f"{f} doesn't emit {', '.join(want)}")
+    return p
+
+
+def _wiring(dev: str, lay: dict, ids: dict, widgets: dict) -> list[dict]:
+    """Connections a layout leaves out (warnings): a widget that takes what another item here emits but isn't
+    bound to it; one that takes what a filter sets on the others but isn't bound to that filter; a drawer
+    state that opens on a selection none of its widgets uses."""
+    p: list[dict] = []
+    placed = [(spot, it) for spot, it in _items(lay) if isinstance(it, dict) and it.get("widget") in widgets]
+    emits = {it["id"]: set(widgets[it["widget"]].get("emits") or []) for _, it in placed}
+    filtered: dict[str, set] = {}                 # param name -> filters bound to it somewhere in this layout
+    for _, it in placed:
+        for name, b in (it.get("params") or {}).items():
+            if isinstance(b, dict) and "filter" in b:
+                filtered.setdefault(name, set()).add(b["filter"])
+    for spot, it in placed:
+        where = f"layouts.{dev}.{spot}.{it['id']}"
+        bound = it.get("params") or {}
+        star = isinstance(bound.get("*"), dict)
+        for q in widgets[it["widget"]].get("params") or []:
+            name = q["name"]
+            if name in bound or star:
+                continue
+            feeders = sorted(i for i, e in emits.items() if i != it["id"] and name in e)
+            if feeders:
+                _problem(p, "warning", where, f"takes {name!r}, which {', '.join(feeders)} emits, but doesn't follow "
+                                              f"it: bind {name} to what is selected in {feeders[0]}")
+            elif name in filtered:
+                _problem(p, "warning", where, f"takes {name!r}, which the filter {sorted(filtered[name])[0]!r} sets on "
+                                              "other widgets here, but isn't bound to it: it won't narrow with them")
+    for side in ("left", "right"):
+        for st in ((lay.get(side) or {}).get("states") or []):
+            wh = st.get("when")
+            if not isinstance(wh, dict):
+                continue
+            src = set(sources(wh.get("from")))
+            items = [it for it in st.get("items") or [] if isinstance(it, dict) and it.get("widget") in widgets]
+            uses = any(isinstance(b, dict) and src & set(sources(b.get("from") or [])) for it in items
+                       for b in (it.get("params") or {}).values())
+            if items and not uses:
+                _problem(p, "warning", f"layouts.{dev}.{side}/{st.get('id')}",
+                         f"opens on a selection in {', '.join(sorted(src))}, but none of its widgets takes it: they "
+                         "show the same whatever is selected")
     return p
 
 

@@ -155,5 +155,17 @@ def _check_widget(path: Path, name: str | None, tenant: str | None, params: dict
         r = run(f"{path}::{name}" if name else path, params or None, quiet=True, tenant=tenant)
     except Exception as e:  # noqa: BLE001  (anything the widget raised is the answer)
         return failed("widget", path, label, t0, e, WIDGET_HINTS)
-    return Outcome("widget", label, True, r.ms / 1000, summary=r.summary(), warnings=list(r.warnings),
+    return Outcome("widget", label, True, r.ms / 1000, summary=r.summary(),
+                   warnings=list(r.warnings) + _connections(path, r.json.get("widget")),
                    preview=r.html(), hints=WIDGET_HINTS, render=r)
+
+
+def _connections(path: Path, name: str | None) -> list[str]:
+    """How this widget connects to the others in its folder (names emitted and taken, ids that can be fed):
+    the warnings the gallery shows under "To tidy", for this widget. Nothing if the folder can't be read."""
+    from .widgets import discover
+    try:
+        found = discover(path.parent)
+    except Exception:  # noqa: BLE001  (the render already passed; this is advice)
+        return []
+    return [p["error"] for p in found.problems if p.get("warning") and p.get("widget") == name]

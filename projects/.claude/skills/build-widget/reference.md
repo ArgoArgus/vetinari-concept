@@ -107,6 +107,38 @@ Make each widget useful alone (its own parameters, a lookup for the id), then le
 A typical pair: a picker that only emits (`region`), and a breakdown that follows it and emits
 `station_id`; cap live queries and fall back to a curated table for big selections.
 
+## Widgets in dashboards (and with follow=)
+
+Dashboards (built in the gallery) and `follow=` wire widgets together by parameter **names**: a click emits
+`{name: value}`, the widgets that take that name follow it, and a dashboard filter sets the parameters bound to
+it. A widget works in them when it keeps these rules:
+
+1. **One name, one meaning.** The same thing has the same parameter name, type and scope kind in every widget
+   (`station_id`, `UUID`, `scope="station"` everywhere; not `id`, `station`, `stationId`). Before naming a
+   parameter, look at what the existing widgets take and emit (the gallery's widget pages: Takes, Emits,
+   Drives, Follows). Emit exactly the names other widgets take: `emit={"station_id": "station_id"}`.
+2. **Each kind does its job.** A `picker` emits what people select (`emits=[...]` and `emit=` on the block
+   they click). A `detail` takes one id (required, `scope=` for tenants, a `lookup` so it works on its own).
+   A `summary` takes the filters of what it summarises (`region`, `kind`...), so a dashboard filter narrows it
+   along with the map next to it.
+3. **Filters are optional, and shared.** A filter-like parameter has a default (`None`: everything), the same
+   name, type and `choices` (or `lookup`) as in the other widgets over the same data, and stays within
+   `scope()` for a tenant. If a picker narrows by region and type, every widget over the same data takes
+   `region` and the type too.
+4. **Only ids are required.** A dashboard holds a widget back until its required parameters are given (a card
+   waits for a pick); everything else has a default.
+5. **Fit a drawer.** Readable at 380 px wide (blocks stack to one column under 520 px): no fixed heights over
+   ~460 px except maps (dashboards stretch those with `fill`), and the title isn't repeated in a `Text` (the
+   header shows it; dashboards often hide the header).
+6. **Empty says what to do.** `Empty("Select a ward or draw an area on the map.")`, not a blank or an error.
+
+The gallery checks how a revision's widgets connect and lists what breaks under "To tidy" (and `check()` for
+the widget it checks): a name emitted that no widget takes (with the likely intended one), an id that nothing
+emits and has no lookup, a name with different types or scope kinds in different widgets, a picker that emits
+nothing, a detail without an id. The dashboard builder warns about the wiring a layout leaves out: a widget
+that takes what another emits but doesn't follow it, one that takes what a filter sets on the others but isn't
+bound to it, a drawer state none of whose widgets uses the selection that opens it.
+
 ## Tenants
 
 A tenant is a customer we show data to. What each may see is data the team keeps in the sandbox schema

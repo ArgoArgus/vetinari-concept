@@ -19,7 +19,8 @@
         "states": [
           {"id": "overview", "title": "Centurion", "when": null,
            "items": [{"id": "summary", "widget": "demo-region-summary",
-                      "attrs": {"frameless": true, "header": "none"}}]},
+                      "attrs": {"frameless": true, "header": "none"},
+                      "params": {"location_type": {"filter": "type"}, "region": {"filter": "region"}}}]},
           {"id": "location", "when": {"from": ["map", "area"], "param": "location_id"},
            "items": [{"id": "card", "widget": "demo-location-card", "attrs": {"frameless": true, "header": "none"},
                       "params": {"location_id": {"from": ["map", "area"]}}},
@@ -27,7 +28,8 @@
                       "params": {"location_id": {"from": ["map", "area"]}}}]},
           {"id": "selection", "when": {"from": "map", "param": ["ward_id", "area"]},
            "items": [{"id": "area", "widget": "demo-area-summary", "attrs": {"frameless": true, "header": "none"},
-                      "params": {"*": {"from": "map"}}}]}
+                      "params": {"*": {"from": "map"}, "location_type": {"filter": "type"},
+                                 "region": {"filter": "region"}}}]}
         ]
       }
     },

@@ -17,9 +17,9 @@ WIDGETS = {
                           "params": P("location_type", "region")},
     "demo-location-card": {"tenant": True, "emits": [], "params": P("location_id", req=("location_id",))},
     "demo-visits-trend": {"tenant": True, "emits": [], "params": P("location_id", req=("location_id",))},
-    "demo-region-summary": {"tenant": True, "emits": [], "params": P("region")},
-    "demo-area-summary": {"tenant": True, "emits": ["location_id"], "params": P("ward_id", "area")},
-    "demo-movement-heatmap": {"tenant": True, "emits": [], "params": P("days")},
+    "demo-region-summary": {"tenant": True, "emits": [], "params": P("location_type", "region")},
+    "demo-area-summary": {"tenant": True, "emits": ["location_id"], "params": P("ward_id", "area", "location_type", "region")},
+    "demo-movement-heatmap": {"tenant": True, "emits": ["location_id"], "params": P("days", "location_type", "region")},
     "demo-locations-admin": {"tenant": False, "emits": ["location_id"], "params": []},
 }
 
@@ -236,3 +236,19 @@ def test_the_top_bar_holds_filters():
     d["layouts"]["desktop"]["top"]["items"][0]["filters"] = ["nope"]
     msgs = " | ".join(x["message"] for x in errors(d))
     assert "the top bar holds filters" in msgs and "filters lists filter ids" in msgs
+
+
+
+def test_wiring_left_out_is_a_warning():
+    d = demo("demo-market-explorer")
+    assert [x for x in D.problems(d, WIDGETS) if x["level"] == "warning"] == []      # the demo is wired
+    loose = copy.deepcopy(d)
+    states = loose["layouts"]["desktop"]["right"]["states"]
+    del states[0]["items"][0]["params"]["region"]                    # the summary ignores the Region filter
+    states[1]["items"][1]["params"] = {}                             # the trend ignores what is picked
+    msgs = [x["message"] for x in D.problems(loose, WIDGETS) if x["level"] == "warning"]
+    assert any("takes 'region', which the filter 'region' sets on other widgets here" in m for m in msgs)
+    assert any("takes 'location_id', which area, map emits, but doesn't follow it" in m for m in msgs)
+    states[1]["items"][0]["params"] = {}                             # and the card: the state ignores its selection
+    msgs = [x["message"] for x in D.problems(loose, WIDGETS) if x["level"] == "warning"]
+    assert any("opens on a selection in area, map, but none of its widgets takes it" in m for m in msgs)

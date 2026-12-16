@@ -58,10 +58,22 @@ and the wildcard Ingress.
 - [x] Dashboards, steps 1 to 4 of `docs/dashboards-plan.md` (16 Dec): storage and the API, `<pg-dashboard>`
       (the demo page on it), assignment by rules (tenants, providers, granted values; internal dashboards),
       and the builder in the gallery.
-- [ ] Dashboards, what's next (`docs/dashboards-plan.md`, "Steps" 5 and "Next"): a keyboard shortcuts
-      panel and an undo toast in the builder, snap guides while dragging, a helper that wires a widget's
-      required parameters, more item kinds (text, dividers), per-tenant default filters, saved views,
-      tenants adjusting their own dashboards. Housekeeping: archive the test dashboard `review-copy`.
+- [x] Widgets that work in dashboards (16 Dec, `docs/dashboards-plan.md`, "Widgets in dashboards"): the
+      builder's shortcuts panel (`?`) and snap guides; connection checks across a revision's widgets (an
+      emitted name nobody takes, an id nothing can feed, one name with two meanings, a picker that emits
+      nothing: gallery "To tidy" and `check()`); wiring checks in the builder (a widget that could follow a
+      selection or a filter but doesn't, a drawer state that ignores its selection); the rules in the
+      build-widget skill, the authoring docs and the widget template; the demo's summaries and heatmap take
+      the Type and Region filters.
+  - [ ] Live: the connection checks are SDK code, in the widget server's image: they show once the widget
+        server is rebuilt (`tilt trigger widgets`, a plain upgrade). The demo widgets' new parameters reach
+        main with `task ctl -- publish-projects widgets/demo_locations.py --from demo/projects --update`
+        (not `demo-publish`, which would republish the dashboards over the builder's); then bind the
+        summary's Type and Region in the live Market Explorer (the builder will say so).
+- [ ] Dashboards, what's next (`docs/dashboards-plan.md`, "Next"): an undo toast in the builder, a helper
+      that wires a widget's required parameters, more item kinds (text, dividers), per-tenant default filters,
+      saved views, tenants adjusting their own dashboards. Housekeeping: archive the test dashboard
+      `review-copy`.
 - [x] The dashboard builder's usability (`docs/dashboards-plan.md`, "Builder review"): undo/redo and keyboard
       (Delete, Escape, arrows), adding by drag or an explicit + (not a click), pointer-based dragging from the
       palette, Layers in true order with remove and a warning for items covering each other, fit to the

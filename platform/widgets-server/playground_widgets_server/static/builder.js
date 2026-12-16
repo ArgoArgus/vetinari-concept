@@ -220,9 +220,11 @@ function duplicate(id) {
 }
 
 function keys(e) {
-  if (S.mode !== "edit" || e.defaultPrevented) return;
+  if (e.defaultPrevented || document.querySelector("dialog[open]")) return;      // a dialog handles its own keys
   if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;   // typing in a field
   const mod = e.ctrlKey || e.metaKey;
+  if (!mod && (e.key === "?" || (e.code === "Slash" && e.shiftKey))) { e.preventDefault(); openShortcuts(); return; }
+  if (S.mode !== "edit") return;
   if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); undoRedo(!e.shiftKey); return; }
   if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); undoRedo(false); return; }
   if (!mod && (e.key === "[" || e.key === "]")) { e.preventDefault(); fold(e.key === "[" ? "left" : "right"); return; }
@@ -358,6 +360,8 @@ function renderToolbar() {
     S.mode === "preview" && S.layout.audience === "tenant" ? tenantSel : null,
     h("span", {id: "b-save"}),
     h("button", {type: "button", class: C.ghost, text: "History", onclick: () => select_({kind: "history"})}),
+    h("button", {type: "button", class: `${C.ghost} px-2.5 font-mono`, text: "?", title: "Keyboard shortcuts (?)",
+      "aria-label": "Keyboard shortcuts", "aria-haspopup": "dialog", onclick: () => openShortcuts()}),
     S.editor ? h("button", {type: "button", class: `${C.primary} shrink-0`, text: "Publish…", "aria-haspopup": "dialog", onclick: () => openPublish()}) : null);
   status();
 }
@@ -838,9 +842,11 @@ function box(spec, col, scale, fh) {
         spec.x = Math.max(0, Math.min(GRID - spec.w, start.x + dc));
         spec.y = Math.max(0, start.y + dr);
       }
+      showGuides(el.parentElement, snap(spec, resizing, ev.altKey, col, ROW * scale), col, ROW * scale);
       boxGeometry(el, spec, col, scale, fh);
     };
     const up = () => {
+      showGuides(el.parentElement, null);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", up);
@@ -853,6 +859,90 @@ function box(spec, col, scale, fh) {
     el.addEventListener("pointercancel", up);
   });
   return el;
+}
+
+/** The keyboard shortcuts, in a dialog (? or the toolbar's ?). */
+const SHORTCUTS = [
+  ["Editing", [
+    [["Delete", "Backspace"], "Remove the selected item"],
+    [["Ctrl", "D"], "Duplicate it (beside it, or after it in a drawer)"],
+    [["←", "↑", "→", "↓"], "Move it a column or a row (canvas)"],
+    [["Shift", "+ arrows"], "Move it 4 at a time"],
+    [["Ctrl", "Z"], "Undo"],
+    [["Ctrl", "Shift", "Z"], "Redo (also Ctrl+Y)"],
+    [["Esc"], "Deselect (the dashboard's settings show)"],
+  ]],
+  ["Dragging on the canvas", [
+    [["drag"], "Move; the corner resizes. Edges and centres snap to other items and the canvas (orange lines)"],
+    [["Alt", "while dragging"], "No snapping"],
+  ]],
+  ["The page", [
+    [["["], "Fold or open the palette"],
+    [["]"], "Fold or open the settings"],
+    [["?"], "These shortcuts"],
+  ]],
+];
+
+function openShortcuts() {
+  if (document.querySelector("dialog[open]")) return;
+  const kbd = (k) => h("kbd", {class: `rounded border ${C.line} bg-surface-alt px-1.5 py-0.5 font-mono text-[11px] ${C.ink} dark:bg-surface-dark`, text: k});
+  const dlg = h("dialog", {class: `tw m-auto w-[min(520px,calc(100vw-32px))] rounded-lg border ${C.line} bg-surface p-0 text-sm ${C.ink} shadow-2xl backdrop:bg-black/50 dark:bg-surface-dark-alt`,
+    onclose: () => dlg.remove(), onclick: (e) => { if (e.target === dlg) dlg.close(); }},
+  h("div", {class: `flex items-center justify-between gap-3 border-b ${C.line} px-5 py-3`},
+    h("h2", {class: C.h2, text: "Keyboard shortcuts"}),
+    h("button", {type: "button", class: C.icon, text: "✕", "aria-label": "Close", onclick: () => dlg.close()})),
+  h("div", {class: "grid max-h-[70vh] gap-5 overflow-y-auto px-5 py-4"},
+    ...SHORTCUTS.map(([group, rows]) => h("div", {class: "grid gap-2"},
+      h("div", {class: `text-[11px] font-semibold uppercase tracking-wider ${C.muted}`, text: group}),
+      h("dl", {class: "m-0 grid grid-cols-[180px_1fr] items-baseline gap-x-4 gap-y-1.5"},
+        ...rows.flatMap(([ks, what]) => [h("dt", {class: "flex flex-wrap gap-1"}, ...ks.map(kbd)), h("dd", {class: "m-0", text: what})])))),
+    h("p", {class: C.note, text: "On a Mac, Cmd works where Ctrl is written. Shortcuts wait while you type in a field."})));
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+/** Snap a box being moved (or resized) to the other canvas items' edges and centres and to the canvas's edges
+ *  and middle, when one is within about 16 screen pixels (at least a grid step); Alt turns it off. Returns the lines it lines up with
+ *  ({x: [cols], y: [rows]}) for showGuides. Grid units stay whole numbers. */
+function snap(spec, resizing, off, colPx, rowPx) {
+  const others = (lay().canvas || []).filter((o) => o !== spec);
+  const tall = (o) => typeof o.h === "number";
+  const xs = new Set([0, GRID / 2, GRID, ...others.flatMap((o) => [o.x, o.x + o.w, o.x + o.w / 2])]);
+  const ys = new Set([0, ...others.flatMap((o) => (tall(o) ? [o.y || 0, (o.y || 0) + o.h, (o.y || 0) + o.h / 2] : [o.y || 0]))]);
+  const near = (mine, lines, unitPx) => {          // the smallest whole-number move that lines one of mine up
+    const reach = Math.max(1, Math.round(16 / unitPx));      // about 16 screen pixels, at least one step
+    let best = null;
+    for (const m of mine) for (const l of lines) {
+      const d = l - m;
+      if (Number.isInteger(d) && Math.abs(d) <= reach && (best === null || Math.abs(d) < Math.abs(best))) best = d;
+    }
+    return best;
+  };
+  if (!off) {
+    if (resizing) {
+      const dx = near([spec.x + spec.w], xs, colPx), dy = tall(spec) ? near([spec.y + spec.h], ys, rowPx) : null;
+      if (dx !== null && spec.w + dx >= 1 && spec.x + spec.w + dx <= GRID) spec.w += dx;
+      if (dy !== null && spec.h + dy >= 1) spec.h += dy;
+    } else {
+      const dx = near([spec.x, spec.x + spec.w, spec.x + spec.w / 2], xs, colPx);
+      const dy = spec.h === "fill" ? null : near(tall(spec) ? [spec.y, spec.y + spec.h, spec.y + spec.h / 2] : [spec.y], ys, rowPx);
+      if (dx !== null && spec.x + dx >= 0 && spec.x + spec.w + dx <= GRID) spec.x += dx;
+      if (dy !== null && spec.y + dy >= 0) spec.y += dy;
+    }
+  }
+  const mineX = resizing ? [spec.x + spec.w] : [spec.x, spec.x + spec.w, spec.x + spec.w / 2];
+  const mineY = !tall(spec) ? (resizing ? [] : [spec.y]) : resizing ? [spec.y + spec.h] : [spec.y, spec.y + spec.h, spec.y + spec.h / 2];
+  return {x: mineX.filter((v) => xs.has(v)), y: mineY.filter((v) => ys.has(v) && v > 0)};
+}
+
+/** Dashed lines across the canvas where the dragged box lines up (null: clear them). */
+function showGuides(canvas, lines, colPx, rowPx) {
+  if (!canvas) return;
+  canvas.querySelectorAll(".js-guide").forEach((g) => g.remove());
+  if (!lines) return;
+  const line = (style) => canvas.append(h("div", {class: "js-guide pointer-events-none absolute z-[800] border-cdeepOrange", style}));
+  for (const x of new Set(lines.x)) line(`left:${x * colPx}px;top:0;bottom:0;border-left-width:1px;border-left-style:dashed`);
+  for (const y of new Set(lines.y)) line(`top:${y * rowPx}px;left:0;right:0;border-top-width:1px;border-top-style:dashed`);
 }
 
 function drawerEdit(side, height, wide = false) {
@@ -1150,8 +1240,9 @@ function itemSettings() {
   if (S.editor) out.push(h("div", {class: "mt-2 flex flex-wrap gap-2"},
     h("button", {type: "button", class: `${C.btn} ${C.small}`, title: "Ctrl+D", text: "Duplicate", onclick: () => duplicate(spec.id)}),
     h("button", {type: "button", class: `${C.danger} ${C.small}`, title: "Delete", text: "Remove", onclick: () => removeItem(spec.id)})),
-  h("p", {class: C.note}, ...["Delete", "removes ·", "Ctrl+D", "duplicates ·", "arrows", "move (Shift: 4) ·", "Ctrl+Z", "undoes ·", "Esc", "deselects ·", "[ ]", "fold the side columns"]
-    .map((t, i) => (i % 2 ? ` ${t} ` : h("kbd", {class: `rounded border ${C.line} px-1 font-mono text-[10px]`, text: t})))));
+  h("p", {class: C.note}, "Delete removes it, Ctrl+D duplicates it, arrows move it. ",
+    h("button", {type: "button", class: "text-cprimary-500 underline-offset-2 hover:underline dark:text-cprimary", text: "All shortcuts (?)",
+      onclick: () => openShortcuts()})));
   return out;
 }
 

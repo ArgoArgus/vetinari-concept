@@ -214,9 +214,8 @@ Embed keys gain a list of dashboards they may show, as they have for widgets.
    adjusting their own dashboards.
 
 **Next** (from the reviews; in `OUTSTANDING.md` too):
-- The builder: a keyboard shortcuts panel (`?`) and an undo toast; snap guides while dragging (edges and
-  centres of other items); a helper that wires a widget's required parameters (offer the filters and
-  selections that can feed them).
+- The builder: an undo toast; a helper that wires a widget's required parameters (offer the filters and
+  selections that can feed them; the wiring warnings below already name them).
 - The demo: decide which Market Explorer and Movement are the demo's (the builder's published v7 and v3,
   or `demo/dashboards/*.json`) and bring the repo files in line; highlight the selected ward or location on
   the map.
@@ -274,6 +273,34 @@ The work area fits the window: its grid row was sized by its content, and the st
 own height, so the two grew together and the stage, palette and inspector ran past the window's bottom edge
 (a scrollbar on the stage, the inspector's end out of reach). Checked in edit and preview on every device,
 folded and not.
+
+## Widgets in dashboards (16 December 2026)
+
+Dashboards wire widgets by parameter **names** (a click emits `{name: value}`, the widgets that take the name
+follow it, a filter sets the parameters bound to it), so a widget works in them only if its names do. What
+made the demo's widgets awkward in Market Explorer wasn't a broken name (their names connect) but filters that
+reached some widgets and not others: the summary, the selection summary and the movement heatmap took no
+`region` or `location_type`, so the dashboard's filters left them showing everything.
+
+- **Rules for widget authors** (the build-widget skill's `reference.md` and `SKILL.md`, the authoring docs'
+  "Widgets in dashboards", a comment in the widget template): one name, one meaning (name, type, scope kind);
+  pickers emit, details take one id with a lookup, summaries take the filters of what they summarise; filters
+  optional and shared; only ids required; readable at a drawer's 380 px; `Empty` says what to do.
+- **Connection checks across a revision's widgets** (`playground_helpers.widgets._connect`, run by
+  `discover()`, so the gallery's "To tidy" and `check()` show them as warnings; `run()` ignores warnings): an
+  emitted name no widget takes (with the likely intended one), an id nothing emits and without a lookup, a
+  name with different types or scope kinds, a picker that emits nothing, a detail without an id.
+- **Wiring checks in a dashboard** (`dashboards._wiring`, warnings in the builder and the publish modal): a
+  widget that takes what another item emits but doesn't follow it, one that takes what a filter sets on the
+  others but isn't bound to it, a drawer state that opens on a selection none of its widgets uses.
+- **The demo's widgets:** the summary, the selection summary and the heatmap take the same optional
+  `location_type` and `region` as the map (shared `type_param()`, `region_param()`), narrowed within the
+  tenant's scope; `demo/dashboards/demo-market-explorer.json` binds them to the filters.
+- **The builder:** a shortcuts panel (`?`, or the toolbar's `?`; Shift+/ too, as some keyboards and tools send
+  it); snap guides: a box being moved or resized snaps its edges and centre to the other items' and the
+  canvas's within about 16 px (at least a grid step), dashed orange lines show the alignment, Alt turns it
+  off. Checked in Chrome (the snap by scripted drags: the centre landed on the canvas's centre from 0.8 of a
+  column off; with Alt it stayed off).
 
 ## Filters: dropdowns, placed anywhere, options from the server
 
