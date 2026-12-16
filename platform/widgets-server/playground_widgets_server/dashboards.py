@@ -685,7 +685,7 @@ def save_draft(name: str, layout: dict, base: int, by: str) -> int:
 
 
 def _set_aside(con, name: str, version: int, by: str, why: str) -> None:
-    con.execute("UPDATE dashboards.versions SET status = 'discarded', note = concat_ws(' · ', note, %s) "
+    con.execute("UPDATE dashboards.versions SET status = 'discarded', note = concat_ws(' · ', note, %s::text) "
                 "WHERE dashboard = %s AND version = %s AND status = 'draft'", (f"{why} by {by}", name, version))
 
 
