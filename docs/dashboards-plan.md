@@ -4,6 +4,11 @@ Pre-built dashboards made from the widgets, put together by staff in the gallery
 data, and embedded in an app (M360) with one element. Agreed on 16 December 2026; `OUTSTANDING.md` (section 2)
 tracks it.
 
+**Status (16 December 2026):** steps 1 to 4 are done and checked in Chrome: storage and the API,
+`<pg-dashboard>` (the demo M360 page runs on it), assignment by rules, and the builder in the gallery, with
+two review passes, filters as dropdowns (canvas, drawer or a top bar; options from the server), a publish
+modal that shows what changed, and the gallery on Tailwind. What's next is under "Next" below.
+
 ## Principles
 
 - **Built, not coded.** The widgets already declare what a builder needs (their parameters, what they emit,
@@ -32,15 +37,16 @@ A dashboard has a name, a title, and a layout per **device type** (desktop, tabl
 {
   "name": "market-explorer", "title": "Market Explorer",
   "filters": [{"id": "type", "label": "Type", "dimension": "location_type"},
-              {"id": "region", "label": "Region", "dimension": "region"}],
+              {"id": "region", "label": "Region", "dimension": "region"},
+              {"id": "place", "label": "Location", "options": {"widget": "demo-location-card", "param": "location_id"}}],
   "layouts": {
     "desktop": {
       "canvas": [
         {"id": "map", "widget": "demo-location-map", "x": 0, "y": 0, "w": 48, "h": "fill", "z": 0,
          "attrs": {"fill": true, "map-controls": "bottom-left"},
-         "params": {"location_type": {"filter": "type"}, "region": {"filter": "region"}}},
-        {"id": "filters", "kind": "filters", "x": 1, "y": 2, "w": 8, "h": "auto", "z": 1}
+         "params": {"location_type": {"filter": "type"}, "region": {"filter": "region"}}}
       ],
+      "top": {"items": [{"id": "filters", "kind": "filters"}]},
       "right": {"width": 420, "mode": "overlay", "open": true, "states": [
         {"when": null, "items": [{"id": "summary", "widget": "demo-region-summary"}]},
         {"when": {"from": "map", "param": "location_id"},
@@ -148,13 +154,14 @@ Embed keys gain a list of dashboards they may show, as they have for widgets.
 - **List:** every dashboard, its status (draft, published, broken), who it's assigned to; new, clone,
   archive.
 - **Canvas:** a palette of widgets (searchable by category, kind and tags, as the gallery is) to drag onto
-  the canvas; move, resize and layer items freely with snapping (interact.js: plain JavaScript, MIT, as the
-  gallery is). Add a left or right drawer, then drag widgets into its states.
+  the canvas; move, resize and layer items on the grid (pointer events, no library). Add a top bar, a left or
+  a right drawer, then drag widgets (filters, in the top bar) into them.
 - **Device tabs:** desktop, tablet, phone; the derived ones can be detached and laid out by hand.
 - **Item settings,** generated from the widget's declared parameters: each one fixed, from a filter, or from
   a selection (only the sources that emit it are offered); host attributes (`map-controls`, header, frame).
 - **Drawer states:** "show when …" from what items emit; the default state.
-- **Filters:** add one, pick a grant dimension, label it.
+- **Filters:** add one, label it, and say where its options come from (automatic, a widget parameter's
+  choices or lookup) and which grant dimension keeps them to a tenant; the builder says what it offers.
 - **Preview as a tenant,** live with real tokens, at each device's width; a draft against a widget branch.
 - **Publish** (with a note), version history, roll back. **Assign** to tenants and providers.
 - Who: staff with the role `dashboard-editors` (Keycloak group); everyone on staff can view and preview.
@@ -205,6 +212,15 @@ Embed keys gain a list of dashboards they may show, as they have for widgets.
    dashboards that don't exist: once there, the builder owns them.
 5. **Later:** more item kinds (text, dividers), per-tenant default filters, saved views per user, tenants
    adjusting their own dashboards.
+
+**Next** (from the reviews; in `OUTSTANDING.md` too):
+- The builder: a keyboard shortcuts panel (`?`) and an undo toast; snap guides while dragging (edges and
+  centres of other items); a helper that wires a widget's required parameters (offer the filters and
+  selections that can feed them).
+- The demo: decide which Market Explorer and Movement are the demo's (the builder's published v7 and v3,
+  or `demo/dashboards/*.json`) and bring the repo files in line; highlight the selected ward or location on
+  the map.
+- Housekeeping: archive the test dashboard `review-copy`.
 
 Each step is checked live as the demo has been (the demo page, tenant scoping, screenshots in both themes)
 and ends with `task test`, `task validate`, `task check`.
@@ -285,53 +301,37 @@ with a search field when there are more. Inference covers most cases with nothin
 
 ## Styling: Tailwind v4 with the frontend's theme
 
-The gallery, builder, home page and demo page carry hand-written CSS (`brand/vetinari.css`, `gallery.css`,
-`builder.css`, `m360.css`) that copies ../frontend's tokens. ../frontend is Tailwind v4 (`@theme` in
-`resources/css/app.css`, `@custom-variant dark` on `.dark`) with Alpine.js. Proposal:
+Every Vetinari page is on Tailwind v4 with M360's theme (done 16 December 2026, page by page, checked in
+Chrome in both themes): the gallery and the builder, the integration page, the home page and the demo M360
+page. The hand-written stylesheets (`brand/vetinari.css`, `gallery.css`, `builder.css`, `m360.css`) are gone.
+Not the widgets: `embed.js` draws inside a shadow root in other people's pages, themed by `--pg-*` custom
+properties; Tailwind there would ship a stylesheet into every host.
 
-- One shared theme file with the frontend's `@theme` tokens (cprimary/csecondary scales, surface/on-surface/
-  outline and their dark variants, Manrope) and the same `dark` variant, so Vetinari and M360 can't drift.
-- Tailwind's standalone CLI (one binary, no Node) builds the CSS in the widget server's image, pinned like the
-  other vendored assets; Tilt's live update reruns it when templates or scripts change.
-- Pages use utility classes in their markup (and in the builder's `h()` calls); component classes only where a
-  pattern repeats (a chip, a panel), with `@apply` in the theme file.
-- Not the widgets themselves: `embed.js` renders inside a shadow root in other people's pages and is themed by
-  `--pg-*` custom properties; Tailwind there would ship a stylesheet into every host. It stays as it is.
-- Order: the builder and the dashboards list first (where the styling work is now), then the rest of the
-  gallery, then the home and demo pages (served elsewhere: they'd use the built CSS from the widget server, as
-  they use the brand kit now).
-
-Started 16 December: the builder and the dashboards list are on Tailwind.
-- `styles/theme.css` is ../frontend's `@theme` and dark variant, copied by `task theme:sync`
-  (`deploy/theme-sync.sh`); `task validate` warns when they differ.
-- `styles/app.css` is the entry: layer order `theme, base, legacy, components, utilities`. The older CSS
-  (`brand/vetinari.css`, `gallery.css`) comes in as `legacy`, between Tailwind's reset and its utilities, so
-  pages not yet moved keep their look and utilities win on the ones that have. Tailwind-built sections carry
-  the class `tw`, which clears the older control styles (borders and padding on every button and field) there.
-- The standalone CLI (4.3.0, ../frontend's version; SHA-256 checked by `vendor.py`, in `/opt/tools`) builds
-  `static/build/app.css` in the image; Tilt's live update reruns it when templates, `builder.js` or the styles
-  change. Pages on it load only that file (`{% block styles %}`).
-- `builder.js` uses utilities directly; the controls that repeat share class strings (`C`, `pill()`), and
-  elements the code looks up carry `js-*` classes; only the canvas grid, the resize corner and the drop target
-  are component classes.
-- The rest of the gallery followed the same day: the widget list (filters, categories, cards), a widget's page
-  (parameters, look, preview, snippets), tenants and the authoring docs. `gallery.css` is gone; every gallery
-  page loads only `static/build/app.css`, and `<main>` carries `tw`. The class strings and the DOM helper live
-  in `static/ui.js`, shared by `gallery.js` and `builder.js` (an import map in `base.html` points
-  `/static/ui.js` at its versioned URL, as static files aren't). Component classes only for what utilities
-  don't say well: the docs' prose (`.doc`: lists, tables, code blocks), the preview's checkerboard, the
-  preview's host styles (`--pg-*` sets), the cards' fade. Checked in Chrome, light and dark.
-- The home page (vetinari-workspace, `files/home`) and the demo M360 page (vetinari-demo, `files/site`) followed:
-  static files in ConfigMaps, so their stylesheets are built by `task css` (`deploy/page-css.sh`, the same pinned
-  CLI fetched into `.build/tools`) from entries in each chart's `styles/` that import the gallery's theme, and
-  committed (`home.css`, `site.css`); `task validate` fails when one isn't what its entry builds. The home page
-  no longer loads `vetinari.css` (only `vetinari.js`, the theme switch); `m360.css` is gone. Their repeated
-  markup (the home page's cards, icons, panels) is component classes with `@apply` in the entry.
-- Then the gallery's top bar, its base type and the integration page: the top bar is utilities (`base.html`; the
-  integration page has a copy), the page basics (colours, type, links, inline code, code blocks, `--vt-bar`)
-  are `app.css`'s `@layer base`, the prose headings and paragraphs are `.doc`, and the integration page loads
-  the gallery's build (`app.css` scans it). `brand/vetinari.css` and the legacy layer are gone; `brand/` keeps
-  the font, the logos, the favicon and `vetinari.js` (the theme switch every page uses). Every Vetinari page is
-  now on Tailwind with M360's theme.
-- The CSS live update's triggers list `static/ui.js` and `static/gallery.js` (not `gallery.css`). Editing the
-  Tiltfile made Tilt rebuild the widgets images and `helm upgrade` the chart (50s, a new pod, no uninstall).
+- **The theme:** `styles/theme.css` (in the widget server) is ../frontend's `@theme` and `dark` variant
+  (`.dark` on `<html>`), copied by `task theme:sync` (`deploy/theme-sync.sh`); `task validate` warns when
+  they differ. `brand/vetinari.js` sets `.dark` or `.light` (dark unless the viewer chose light) on every page;
+  `brand/` keeps it, Manrope, the logos and the favicon.
+- **The gallery** (`styles/app.css` → `static/build/app.css`): its templates, `gallery.js`, `builder.js`, the
+  shared `static/ui.js` (class strings `C`, `pill()`, the DOM helper `h()`) and `static/integration.html`.
+  `@layer base` has the page basics (colours, type, links, inline code, code blocks, `--vt-bar`); component
+  classes only where utilities don't say it well: the docs' prose (`.doc`), the canvas grid, the resize corner,
+  a drop target, the preview's checkerboard and host styles, the cards' fade. Elements the code looks up
+  carry `js-*` classes. Built in the image and by Tilt's live update (its triggers: styles, templates,
+  `ui.js`, `gallery.js`, `builder.js`, `integration.html`). An import map in `base.html` gives `/static/ui.js`
+  the build's `?v=` stamp, as static files aren't versioned.
+- **The home and demo pages** (vetinari-workspace `files/home`, vetinari-demo `files/site`): static files in
+  ConfigMaps, so their stylesheets (`home.css`, `site.css`) are built by `task css` (`deploy/page-css.sh`)
+  from an entry in each chart's `styles/` that imports the gallery's theme, and committed; `task validate`
+  fails when one isn't what its entry builds. The home page's repeated markup (cards, icons, panels) is
+  component classes with `@apply` in its entry.
+- **The CLI:** Tailwind's standalone binary 4.3.0 (../frontend's version; no Node), pinned and SHA-256
+  checked by `platform/widgets-server/vendor.py`: in `/opt/tools` in the image, in `.build/tools` for
+  `task css`.
+- **Pitfalls met:** two width utilities on one element don't combine (the generated CSS's order decides, not
+  the class order), so `C.field` is `C.input` without its width; without the brand kit's default margins a
+  paragraph's spacing is its own utility (or `.doc`); editing the Tiltfile or `vendor.py` makes Tilt rebuild
+  the widget server's images and `helm upgrade` its chart (about 50 s, a new pod).
+- **How it got there:** the builder first, with the older CSS kept in a `legacy` cascade layer (and a `tw`
+  class clearing its control styles) so pages not yet moved kept their look; then the rest of the gallery
+  (`gallery.css` out, `ui.js` shared); then the home and demo pages; then the top bar and base type, when the
+  legacy layer and `vetinari.css` went.

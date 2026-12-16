@@ -1,6 +1,6 @@
 # Outstanding
 
-What is still open, as of 15 December 2026. Take items off as they are
+What is still open, as of 16 December 2026. Take items off as they are
 done; `README.md` and `DEMO.md` describe what exists.
 
 ## 1. The first install (to do together)
@@ -39,8 +39,14 @@ and the wildcard Ingress.
   - Done: made-up wards (seed v3, Voronoi cells; Martin `demo_wards`, scope kind `demo_ward`),
     area drawing on the map, and the selection widget `demo-area-summary` (a ward or a drawn area).
   - Done: the M360 demo page at `demo.<domain>` (chart `vetinari-demo`, `files/site`): dashboard
-    tabs (Market Explorer, Movement), filters on the left from the tenant's grants, the selection's
-    widgets in a sidebar on the right, "Viewing as" standing in for M360's sign-in.
+    tabs (Market Explorer, Movement) drawn by `<pg-dashboard>` from their published layouts (filters,
+    the selection's widgets in a drawer), "Viewing as" standing in for M360's sign-in; on Tailwind with
+    M360's theme since 16 Dec.
+  - Live state (16 Dec): Market Explorer published v7 with a draft v8, Movement published v3 with a draft
+    v4, both edited in the builder (the demo hook leaves existing dashboards alone). v7 has the map at half
+    width and the right drawer closed at first; `demo/dashboards/*.json` (a fresh install) has the earlier
+    layouts with the filters in a top bar. Decide which is the demo's, and copy it into the repo files
+    (or publish the files over the builder's versions from a checkout).
   - [ ] The demo page, next: highlight the selected ward or location on the map; the movement
         heatmap is washed out in dark mode.
   - [ ] Step 6, on hold until the demo is complete (not now): `task demo:remove` and
@@ -49,6 +55,13 @@ and the wildcard Ingress.
 
   The old demo material isn't at the tag `demo-set-source` in this clone
   (it was local only); `9362c60^` has most of it.
+- [x] Dashboards, steps 1 to 4 of `docs/dashboards-plan.md` (16 Dec): storage and the API, `<pg-dashboard>`
+      (the demo page on it), assignment by rules (tenants, providers, granted values; internal dashboards),
+      and the builder in the gallery.
+- [ ] Dashboards, what's next (`docs/dashboards-plan.md`, "Steps" 5 and "Next"): a keyboard shortcuts
+      panel and an undo toast in the builder, snap guides while dragging, a helper that wires a widget's
+      required parameters, more item kinds (text, dividers), per-tenant default filters, saved views,
+      tenants adjusting their own dashboards. Housekeeping: archive the test dashboard `review-copy`.
 - [x] The dashboard builder's usability (`docs/dashboards-plan.md`, "Builder review"): undo/redo and keyboard
       (Delete, Escape, arrows), adding by drag or an explicit + (not a click), pointer-based dragging from the
       palette, Layers in true order with remove and a warning for items covering each other, fit to the
@@ -63,16 +76,10 @@ and the wildcard Ingress.
       version, the errors (they stop it) and warnings, and the toolbar counts unpublished changes; the work
       area fits the window (its grid row grew with the stage, so every column ran past the bottom edge).
 - [x] Styling on Tailwind v4 with ../frontend's `@theme` (`docs/dashboards-plan.md`, "Styling"): the
-      gallery and builder first, then the home and demo pages; not `embed.js` (shadow DOM, `--pg-*`).
-      Done (16 Dec): the builder, the dashboards list, and the rest of the gallery (widgets, a widget,
-      tenants, docs; `gallery.css` gone, shared `static/ui.js`); the home and demo pages (built by `task
-      css`, committed, checked by `task validate`). Then the gallery's top bar and base type
-      and the integration page; `brand/vetinari.css` and the legacy layer are gone (16 Dec).
-- [ ] Dashboards, planned in `docs/dashboards-plan.md`: built by staff in the gallery (drag and
-      drop, a freeform canvas per device type, left/right drawers), stored with versions, assigned
-      by rules (named tenants, whole providers, tenants granted a value such as an outlet type),
-      embedded with `<pg-dashboard>`. In order: storage and the
-      API, `<pg-dashboard>` (the demo page rebuilt on it), assignment, the builder.
+      every Vetinari page; not `embed.js` (shadow DOM, `--pg-*`). Done 16 Dec: the builder and the
+      gallery (`styles/app.css`, shared `static/ui.js`), the integration page, and the home and demo pages
+      (their stylesheets built by `task css` and committed, checked by `task validate`). `gallery.css`,
+      `m360.css` and `brand/vetinari.css` are gone.
 - [ ] Examples to build on real data: a dlt load, GeoParquet in `curated` with
       an app map on it, `llm_embed` with pgvector in a pipeline, a per-source
       run limit in Dagster, and an end-to-end check of a MySQL source
@@ -148,6 +155,10 @@ Maintainers:
       seconds, shutting down", 15 Dec 18:06): the proxy stays up, Dagster sees no code (the demo's sensor
       went missing) until the pod is restarted. A liveness probe on the code server (gRPC ping) would
       restart it.
+- [ ] Editing the Tiltfile, or a file of the widget server's image other than its code (`vendor.py`,
+      the Dockerfile), makes Tilt rebuild the widget server's images and `helm upgrade` its chart (about 50 s,
+      a new pod; seen three times on 16 Dec). Harmless (no uninstall), but worth knowing before such an
+      edit; a note in the Tiltfile, or a README line.
 - [ ] Tilt doesn't rebuild the widget server for SDK edits: its image is `FROM
       playground-notebook`, and its live update syncs only the server's own code,
       so a change to `sdk/helpers` reaches the widget server only after
@@ -164,9 +175,9 @@ Maintainers:
 
 ## 5. Decisions on hold
 
-- [ ] The rename to Vetinari. Done, what people see: the brand kit (`/static/brand` on the
-      widget server: tokens from ../frontend, Manrope, the Intrade arrow), the home page, the
-      widget gallery and integration docs, and the tool titles (Keycloak, Gitea, files,
+- [ ] The rename to Vetinari. Done, what people see: the brand (M360's Tailwind theme from
+      ../frontend; `/static/brand` on the widget server keeps Manrope, the Intrade arrow and the
+      theme switch), the home page, the widget gallery and integration docs, and the tool titles (Keycloak, Gitea, files,
       CloudBeaver). Not yet: a Keycloak login theme in the brand. Then code names
       (`playground_helpers` with an alias, `playgroundctl`, `PLAYGROUND_*`),
       then names that hold state (hosts, realm, OpenBao paths, Gitea, the
