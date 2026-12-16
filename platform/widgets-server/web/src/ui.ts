@@ -1,3 +1,4 @@
+// @ts-nocheck -- moved from static/*.js as it was (step 1 of docs/web-plan.md); typed module by module next
 // The gallery's shared look and DOM helpers (Tailwind, styles/app.css): the builder and the gallery pages
 // import them (base.html maps /static/ui.js to its versioned URL). Class strings live here as literals so
 // Tailwind finds them.

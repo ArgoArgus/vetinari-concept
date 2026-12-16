@@ -11,9 +11,7 @@
 
 /* What Tailwind scans for class names (nothing else: no surprises from other files). */
 @source "../templates";
-@source "../static/ui.js";
-@source "../static/gallery.js";
-@source "../static/builder.js";
+@source "../../web/src";
 @source "../static/integration.html";
 
 /* Manrope, as M360 (the brand kit's copy; an absolute URL, as this file is built into static/build/). */

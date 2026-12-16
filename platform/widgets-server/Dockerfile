@@ -8,8 +8,12 @@ COPY vendor.py /tmp/vendor.py
 RUN /opt/conda/bin/python /tmp/vendor.py /opt/widgets-vendor /opt/tools && chmod -R a+rX /opt/widgets-vendor /opt/tools \
     && rm /tmp/vendor.py
 COPY playground_widgets_server /opt/widgets-server/playground_widgets_server
-# The gallery's stylesheet (Tailwind; styles/app.css). Tilt's live update rebuilds it when its inputs change.
-RUN /opt/tools/tailwindcss -i /opt/widgets-server/playground_widgets_server/styles/app.css \
+COPY web/build.sh web/tsconfig.json /opt/widgets-server/web/
+COPY web/src /opt/widgets-server/web/src
+# The front end (web/src, TypeScript) bundled into static/js, and the gallery's stylesheet (Tailwind;
+# styles/app.css, which reads web/src for class names). Tilt's live update rebuilds both when their inputs change.
+RUN ESBUILD=/opt/tools/esbuild bash /opt/widgets-server/web/build.sh \
+    && /opt/tools/tailwindcss -i /opt/widgets-server/playground_widgets_server/styles/app.css \
       -o /opt/widgets-server/playground_widgets_server/static/build/app.css --minify \
     && chown -R ${NB_UID}:${NB_GID} /opt/widgets-server
 USER ${NB_UID}

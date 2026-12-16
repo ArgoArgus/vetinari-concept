@@ -1,5 +1,6 @@
+// @ts-nocheck -- moved from static/*.js as it was (step 1 of docs/web-plan.md); typed module by module next
 // Chart blocks: ECharts (vendored, loaded only when a widget has a chart).
-import * as echarts from "../vendor/echarts-6.1.0/echarts.esm.min.mjs";
+import * as echarts from "/static/vendor/echarts-6.1.0/echarts.esm.min.mjs";
 
 function css(host, name, fallback) {
   const v = getComputedStyle(host.shadowRoot.querySelector(".pg") || host).getPropertyValue(name).trim();

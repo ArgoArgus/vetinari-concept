@@ -6,7 +6,8 @@ Usage: python vendor.py <dest> [<tools>]    (versions recorded in platform/versi
        python vendor.py --tools <tools>     the build tools only (deploy/page-css.sh, on a workstation)
 
 <tools> gets the build tools (not served): Tailwind's standalone CLI, which builds the gallery's stylesheet
-(styles/app.css) in the image and in Tilt's live update. Checked against its release's SHA-256.
+(styles/app.css), and esbuild, which bundles the front end (web/build.sh), in the image and in Tilt's live
+update. Tailwind is checked against its release's SHA-256, esbuild against its npm registry integrity hash.
 """
 
 import base64
@@ -44,8 +45,36 @@ TOOLS = {
 }
 
 
+NPM_TOOLS = {
+    # name: (version, {machine: (npm package, sha512 integrity)}, the binary inside package/)
+    "esbuild": ("0.28.2", {
+        "x86_64": ("@esbuild/linux-x64",
+                   "4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ=="),
+        "aarch64": ("@esbuild/linux-arm64",
+                    "pW4AC0P3it8c7do9MVM4p51FzHzdM/TZrerurgRcHJ2WTa1VQ1CIq18xncfpBJw4ojkiZZrKW2yIBWBP92j6Ug=="),
+    }, "bin/esbuild"),
+}
+
+
 def tools(dest: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
+    for name, (version, builds, inside) in NPM_TOOLS.items():
+        machine = platform.machine()
+        if machine not in builds:
+            sys.exit(f"{name}@{version}: no build for {machine}")
+        package, integrity = builds[machine]
+        url = f"https://registry.npmjs.org/{package}/-/{package.split('/')[-1]}-{version}.tgz"
+        data = urllib.request.urlopen(url, timeout=300).read()
+        if base64.b64encode(hashlib.sha512(data).digest()).decode() != integrity:
+            sys.exit(f"{name}@{version}: integrity mismatch")
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            member = tar.extractfile(f"package/{inside}")
+            if member is None:
+                sys.exit(f"{name}@{version}: no {inside}")
+            out = dest / name
+            out.write_bytes(member.read())
+        os.chmod(out, 0o755)
+        print(f"{name}@{version}: {package}")
     for name, (version, builds) in TOOLS.items():
         machine = platform.machine()
         if machine not in builds:

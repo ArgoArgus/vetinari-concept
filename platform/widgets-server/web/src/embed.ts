@@ -1,3 +1,4 @@
+// @ts-nocheck -- moved from static/*.js as it was (step 1 of docs/web-plan.md); typed module by module next
 /*
  * <pg-widget> and <pg-dashboard>: Vetinari widgets and dashboards in any web page.
  *
@@ -562,7 +563,7 @@ const RENDER = {
   },
   chart(b, ctx) {
     const box = el("div", {class: "chart", style: `height:${b.height || 240}px`});
-    ctx.lazy(box, () => import(new URL("./static/blocks/chart.js", import.meta.url).href).then((m) => m.mount(box, b, ctx)));
+    ctx.lazy(box, () => import(new URL("/static/js/blocks/chart.js", import.meta.url).href).then((m) => m.mount(box, b, ctx)));
     return box;
   },
   carousel(b, ctx) {
@@ -638,7 +639,7 @@ const RENDER = {
   },
   map(b, ctx) {
     const box = el("div", {class: "map", style: `height:${b.height || 320}px`});
-    ctx.lazy(box, () => import(new URL("./static/blocks/map.js", import.meta.url).href).then((m) => m.mount(box, b, ctx)));
+    ctx.lazy(box, () => import(new URL("/static/js/blocks/map.js", import.meta.url).href).then((m) => m.mount(box, b, ctx)));
     return box;
   },
 };

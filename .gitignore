@@ -38,3 +38,7 @@ platform/widgets-server/playground_widgets_server/static/build/
 
 # local backups of cluster state
 /.backups/
+
+# the front end: built bundles and local tooling (platform/widgets-server/web)
+platform/widgets-server/playground_widgets_server/static/js/
+platform/widgets-server/web/node_modules/

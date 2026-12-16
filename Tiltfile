@@ -142,19 +142,21 @@ docker_build('playground-mlflow', 'platform/mlflow')
 docker_build('playground-notebook', 'sdk', dockerfile='sdk/images/notebook/Dockerfile')
 docker_build('playground-pipeline-base', 'sdk', dockerfile='sdk/images/pipeline-base/Dockerfile',
              only=['images/pipeline-base', 'helpers'])
-# Server edits sync into the pod and uvicorn reloads; helper edits rebuild.
+# Server edits sync into the pod and uvicorn reloads; front-end edits (web/src, TypeScript) sync and esbuild
+# bundles them in the pod; helper edits rebuild.
 docker_build('playground-widgets', 'platform/widgets-server',
-             only=['Dockerfile', 'vendor.py', 'playground_widgets_server'],
+             only=['Dockerfile', 'vendor.py', 'playground_widgets_server', 'web/build.sh', 'web/tsconfig.json', 'web/src'],
              live_update=[sync('platform/widgets-server/playground_widgets_server',
                                '/opt/widgets-server/playground_widgets_server'),
+                          sync('platform/widgets-server/web/src', '/opt/widgets-server/web/src'),
+                          run('ESBUILD=/opt/tools/esbuild bash /opt/widgets-server/web/build.sh',
+                              trigger=['platform/widgets-server/web/src']),
                           # the gallery's Tailwind stylesheet, when what it reads changes
                           run('/opt/tools/tailwindcss -i /opt/widgets-server/playground_widgets_server/styles/app.css ' +
                               '-o /opt/widgets-server/playground_widgets_server/static/build/app.css --minify',
                               trigger=['platform/widgets-server/playground_widgets_server/styles',
                                        'platform/widgets-server/playground_widgets_server/templates',
-                                       'platform/widgets-server/playground_widgets_server/static/ui.js',
-                                       'platform/widgets-server/playground_widgets_server/static/gallery.js',
-                                       'platform/widgets-server/playground_widgets_server/static/builder.js',
+                                       'platform/widgets-server/web/src',
                                        'platform/widgets-server/playground_widgets_server/static/integration.html'])])
 
 # ---------------------------------------------------------------------------

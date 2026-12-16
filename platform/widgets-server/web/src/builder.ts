@@ -1,3 +1,4 @@
+// @ts-nocheck -- moved from static/*.js as it was (step 1 of docs/web-plan.md); typed module by module next
 // The dashboard builder (gallery → Dashboards; docs/dashboards-plan.md). Two pages:
 // - /dashboards: every dashboard, and a new one (blank, or a copy).
 // - /d/<name>: a palette of widgets, a canvas per device type (drag, move and resize on a grid of 48 columns and
@@ -9,7 +10,7 @@
 // that repeat share the class strings in C (static/ui.js, with the gallery). Elements the code looks up carry js-*
 // classes.
 
-import {C, pill, h, clone, fill, asList, input, select, option, field} from "/static/ui.js";
+import {C, pill, h, clone, fill, asList, input, select, option, field} from "./ui";
 
 const API = "/gallery-api/v1";
 const GRID = 48, ROW = 8;

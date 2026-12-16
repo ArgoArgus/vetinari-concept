@@ -1,0 +1,14 @@
+{
+  "name": "vetinari-widgets-web",
+  "private": true,
+  "description": "The widget server's front end (TypeScript): embed.js, the gallery and the dashboard builder. See docs/web-plan.md.",
+  "type": "module",
+  "scripts": {
+    "build": "bash build.sh",
+    "check": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}

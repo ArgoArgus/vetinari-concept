@@ -372,14 +372,14 @@ properties; Tailwind there would ship a stylesheet into every host.
   (`.dark` on `<html>`), copied by `task theme:sync` (`deploy/theme-sync.sh`); `task validate` warns when
   they differ. `brand/vetinari.js` sets `.dark` or `.light` (dark unless the viewer chose light) on every page;
   `brand/` keeps it, Manrope, the logos and the favicon.
-- **The gallery** (`styles/app.css` → `static/build/app.css`): its templates, `gallery.js`, `builder.js`, the
-  shared `static/ui.js` (class strings `C`, `pill()`, the DOM helper `h()`) and `static/integration.html`.
+- **The gallery** (`styles/app.css` → `static/build/app.css`): its templates, `web/src` (`gallery.ts`,
+  `builder.ts`, the shared `ui.ts`: class strings `C`, `pill()`, the DOM helper `h()`; TypeScript bundled into
+  `static/js`, see `docs/web-plan.md`) and `static/integration.html`.
   `@layer base` has the page basics (colours, type, links, inline code, code blocks, `--vt-bar`); component
   classes only where utilities don't say it well: the docs' prose (`.doc`), the canvas grid, the resize corner,
   a drop target, the preview's checkerboard and host styles, the cards' fade. Elements the code looks up
   carry `js-*` classes. Built in the image and by Tilt's live update (its triggers: styles, templates,
-  `ui.js`, `gallery.js`, `builder.js`, `integration.html`). An import map in `base.html` gives `/static/ui.js`
-  the build's `?v=` stamp, as static files aren't versioned.
+  `web/src`, `integration.html`). The pages load the bundles with the build's `?v=` stamp.
 - **The home and demo pages** (vetinari-workspace `files/home`, vetinari-demo `files/site`): static files in
   ConfigMaps, so their stylesheets (`home.css`, `site.css`) are built by `task css` (`deploy/page-css.sh`)
   from an entry in each chart's `styles/` that imports the gallery's theme, and committed; `task validate`

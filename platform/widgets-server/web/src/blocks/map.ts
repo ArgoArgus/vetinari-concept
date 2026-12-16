@@ -1,9 +1,10 @@
+// @ts-nocheck -- moved from static/*.js as it was (step 1 of docs/web-plan.md); typed module by module next
 // Map blocks: MapLibre GL (vendored, loaded only when a widget has a map).
 // A raster basemap (Mapbox with the playground's public token, or CARTO),
 // points and shapes from the widget, and any raw layers it adds.
-import * as maplibregl from "../vendor/maplibre-gl-6.16.0/maplibre-gl.mjs";
+import * as maplibregl from "/static/vendor/maplibre-gl-6.16.0/maplibre-gl.mjs";
 
-const CSS_URL = new URL("../vendor/maplibre-gl-6.16.0/maplibre-gl.css", import.meta.url).href;
+const CSS_URL = new URL("/static/vendor/maplibre-gl-6.16.0/maplibre-gl.css", import.meta.url).href;
 const TILE_HOSTS = [/^https:\/\/api\.mapbox\.com\//, /^https:\/\/[a-d]\.basemaps\.cartocdn\.com\//];
 let SHEET = null;
 
@@ -441,7 +442,7 @@ export async function mount(box, b, ctx) {
   const trail = [];
   const tilesFor = (o) => (o.drill && trail.length ? o.tiles.map((t) => withParam(t, o.drill, trail[trail.length - 1].id)) : o.tiles);
   const hexOverlays = (b.overlays || []).map((o, i) => [o, `overlay-${i}`]).filter(([o]) => o.kind === "hexagons");
-  const h3 = hexOverlays.length ? await import(new URL("../vendor/h3-js-4.5.0/h3-js.es.js", import.meta.url).href) : null;
+  const h3 = hexOverlays.length ? await import(new URL("/static/vendor/h3-js-4.5.0/h3-js.es.js", import.meta.url).href) : null;
   const map = new maplibregl.Map({container: box, style: style(b, ctx, dark, tilesFor), attributionControl: {compact: true},
     // Tenant maps get their tiles from the widget server's tile gateway, with the page's tenant token.
     // Dataset tiles in a gallery or notebook preview come from the gallery's route, with the viewer's sign-in.

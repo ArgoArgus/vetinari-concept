@@ -1100,7 +1100,7 @@ async def page_docs(request: Request):
 
 
 async def embed_js(request: Request):
-    resp = FileResponse(STATIC / "embed.js", media_type="text/javascript")
+    resp = FileResponse(STATIC / "js" / "embed.js", media_type="text/javascript")   # built from web/src/embed.ts
     resp.headers.update({"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=60"})
     return resp
 

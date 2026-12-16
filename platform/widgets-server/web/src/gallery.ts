@@ -1,8 +1,9 @@
+// @ts-nocheck -- moved from static/*.js as it was (step 1 of docs/web-plan.md); typed module by module next
 // The gallery (signed in): cards for every widget at a ref, a page per widget with a parameter form, a live
 // preview and copy-paste snippets, and the tenants. Styling: Tailwind utilities (styles/app.css), the controls
 // that repeat from static/ui.js (shared with the builder).
 
-import {C, pill, h, fill, INK, MUTED, LINE} from "/static/ui.js";
+import {C, pill, h, fill, INK, MUTED, LINE} from "./ui";
 
 const API = "/gallery-api/v1";
 const body = document.body;

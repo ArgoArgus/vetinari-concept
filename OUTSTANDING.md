@@ -95,9 +95,13 @@ and the wildcard Ingress.
       at the edge) and both slide open and closed; publishing is a modal with the changes since the published
       version, the errors (they stop it) and warnings, and the toolbar counts unpublished changes; the work
       area fits the window (its grid row grew with the stage, so every column ran past the bottom edge).
+- [ ] The widget server's front end in TypeScript, in modules (`docs/web-plan.md`): step 1 (toolchain:
+      esbuild vendored in the image, tsc on workstations via devbox's Node, Tilt bundles in the pod; the files
+      moved to `web/src/*.ts` unchanged) done 16 Dec. Next: embed.ts into typed modules, then builder.ts,
+      then strict types and unit tests.
 - [x] Styling on Tailwind v4 with ../frontend's `@theme` (`docs/dashboards-plan.md`, "Styling"): the
       every Vetinari page; not `embed.js` (shadow DOM, `--pg-*`). Done 16 Dec: the builder and the
-      gallery (`styles/app.css`, shared `static/ui.js`), the integration page, and the home and demo pages
+      gallery (`styles/app.css`, shared `web/src/ui.ts`), the integration page, and the home and demo pages
       (their stylesheets built by `task css` and committed, checked by `task validate`). `gallery.css`,
       `m360.css` and `brand/vetinari.css` are gone.
 - [ ] Examples to build on real data: a dlt load, GeoParquet in `curated` with
