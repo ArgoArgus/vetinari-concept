@@ -70,7 +70,8 @@ at `~/projects` on the server. Files in this local folder don't run.
    then checked against each tenant's grants by that scope kind, declared in
    `widgets/scopes.py` (declare it there first if it is new; see
    `widgets/README.md`, "Tenants"). Then write the widget into `~/projects/widgets/<name>.py` (replace
-   the template's placeholder query and lookup). One widget per file; one that belongs with others
+   the template's placeholder query and lookup). (Prototyping in the person's marimo notebook first is fine: `run(fn)` draws a widget defined in a
+   cell, and `save_widget(fn, "<group>/<name>.py")` writes it here.) One widget per file; one that belongs with others
    goes in their folder (`widgets/<group>/<name>.py`), importing what they share from its `_<group>.py`
    (`widgets/README.md`). When there is nothing to
    show, return `Empty("why")`: host pages can hide an empty widget. Keep heavy lifting in SQL;

@@ -149,7 +149,9 @@ def check(target, *, partition: str | None = None, tenant: str | None = None, **
 
 def _check_widget(path: Path, name: str | None, tenant: str | None, params: dict) -> Outcome:
     from .widgets._run import run
-    label = f"widgets/{path.name}" + (f"::{name}" if name else "")
+    from .widgets._widget import widgets_root
+    root = widgets_root(path)
+    label = f"widgets/{path.resolve().relative_to(root).as_posix()}" + (f"::{name}" if name else "")
     t0 = time.monotonic()
     try:
         r = run(f"{path}::{name}" if name else path, params or None, quiet=True, tenant=tenant)

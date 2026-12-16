@@ -585,3 +585,59 @@ def test_a_map_names_its_data_and_can_focus_on_a_selection():
     out = Map([{"lat": -25.8, "lon": 28.2}], name="Your locations", focus=(28.1, -25.9, 28.3, -25.7)).to_json([])
     assert out["name"] == "Your locations" and out["focus"] == [[28.1, -25.9], [28.3, -25.7]]
     assert Map([{"lat": -25.8, "lon": 28.2}]).to_json([])["focus"] is None
+
+
+# --- save_widget: a widget prototyped in a notebook, written to a file ------------------------------------
+
+NOTEBOOK_CELL = '''
+import pandas as pd
+from playground_helpers.widgets import Chart, Kpi, Param, widget
+
+TYPES = ["shop", "kiosk"]
+COLOURS = {"shop": "#2f7d5b", "kiosk": "#d97706"}
+
+@widget(title="Counts", params={"kind": Param(str, required=False, choices=TYPES, example="shop")})
+def counts(kind=None):
+    df = pd.DataFrame({"kind": TYPES, "n": [3, 5]})
+    df = df[df.kind == kind] if kind else df
+    return [Kpi(int(df.n.sum()), label="N"), Chart(df, kind="bar", x="kind", y="n", colors=COLOURS)]
+'''
+
+
+def _cell(source, name="marimo://untitled#cell=cell-1"):
+    """Run source as a notebook cell does: compiled under a name that isn't a file, its text only in linecache
+    (marimo and IPython both do this), in a namespace of its own."""
+    import linecache
+    linecache.cache[name] = (len(source), None, source.splitlines(keepends=True), name)
+    ns = {"__name__": "__main__"}
+    exec(compile(source, name, "exec"), ns)
+    return ns
+
+
+def test_a_notebook_widget_is_saved_as_a_file_that_renders_the_same(tmp_path, notebook):
+    ns = _cell(NOTEBOOK_CELL)
+    path = w.save_widget(ns["counts"], tmp_path / "widgets" / "shops" / "counts.py")
+    text = path.read_text()
+    assert "import pandas as pd" in text and "from playground_helpers.widgets import Chart" in text
+    assert "TYPES = ['shop', 'kiosk']" in text and "COLOURS = {" in text
+    assert "@widget(title=\"Counts\"" in text
+    saved = w.run(str(path), quiet=True)
+    assert saved.json["blocks"] == w.run(ns["counts"], quiet=True).json["blocks"]
+    assert w.save_widget(ns["counts"], path) == path                       # the same again: fine
+    from playground_helpers import check
+    outcome = str(check(path))
+    assert outcome.startswith("ok: widgets/shops/counts.py"), outcome     # checked as the platform runs it
+    with pytest.raises(w.WidgetError, match="exists"):
+        (path.parent / "counts.py").write_text("# someone's edit\n")
+        w.save_widget(ns["counts"], path)
+    w.save_widget(ns["counts"], path, overwrite=True)
+
+
+def test_save_widget_says_what_it_can_t_take_along(tmp_path):
+    ns = _cell(NOTEBOOK_CELL.replace("df = pd.DataFrame", "df = BASE.copy() if BASE is not None else pd.DataFrame")
+               .replace('TYPES = ["shop", "kiosk"]', 'TYPES = ["shop", "kiosk"]\nimport pandas\nBASE = pandas.DataFrame()'),
+               name="marimo://untitled#cell=cell-2")
+    with pytest.raises(w.WidgetError, match="uses BASE from the notebook"):
+        w.save_widget(ns["counts"], tmp_path / "counts.py")
+    with pytest.raises(w.WidgetError, match="files starting with _"):
+        w.save_widget(_cell(NOTEBOOK_CELL, "marimo://x#cell=3")["counts"], tmp_path / "_counts.py")

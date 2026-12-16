@@ -30,6 +30,7 @@ from ._errors import ParamError, SourceUnavailable, WidgetDataTooLarge, WidgetEr
 from ._params import UUID, Param
 from ._query import available, query
 from ._run import Result, run
+from ._save import save_widget, widget_source
 from ._scope import (NotInScope, Scope, ScopeKind, ScopeViolation, TileScope, list_tenants, load_scope, scope, scope_kind,
                      tile_scope)
 from ._widget import CATEGORIES, KINDS, Discovery, WidgetSpec, discover, lookup, render, spec_of, widget
@@ -37,7 +38,7 @@ from ._widget import CATEGORIES, KINDS, Discovery, WidgetSpec, discover, lookup,
 __all__ = [
     "CATEGORIES", "KINDS", "Block", "Carousel", "Chart", "Discovery", "Items", "Kpi", "Layout", "List", "Map", "Param", "ParamError", "Result",
     "SourceUnavailable", "Table", "Text", "Empty", "Tiles", "Dataset", "dataset", "UUID", "WidgetDataTooLarge", "WidgetError", "WidgetSpec",
-    "available", "discover", "lookup", "query", "render", "run", "spec_of", "widget",
+    "available", "discover", "lookup", "query", "render", "run", "save_widget", "spec_of", "widget", "widget_source",
     "NotInScope", "Scope", "ScopeKind", "ScopeViolation", "TileScope", "list_tenants", "load_scope", "scope",
     "scope_kind", "tile_scope",
 ]

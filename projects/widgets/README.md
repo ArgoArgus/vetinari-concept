@@ -20,6 +20,12 @@ from playground_helpers import check
 check("~/projects/widgets/station_card.py")      # renders it as the widget server does
 ```
 
+Or prototype it in a marimo notebook first, with nothing to clone: define the
+function in a cell, draw it with `run(station_card, station_id="42")` while you
+change it, then `save_widget(station_card, "stations/station_card.py")` writes
+the file here for `check()` and `deliver()`. `~/examples/widget_prototype.py`
+in your notebook server walks through it.
+
 One widget per file, named after it (`station_card.py` holds `station_card`).
 Widgets that belong together go in a folder of their own, with what they share
 in a file starting with `_` beside them, imported relatively:

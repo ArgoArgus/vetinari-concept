@@ -85,10 +85,30 @@ PY
 
 # Exchange the person's Keycloak access token (put in KC_ACCESS_TOKEN by the
 # hub's auth_state_hook) for an OpenBao token. The JWT goes on stdin, not argv.
+# Tried for up to 45 s: a new pod's network rules can take a few seconds to
+# apply (OpenBao refuses the first connections), and OpenBao itself may still
+# be starting after the cluster restarted.
 umask 077
-if [ -n "${KC_ACCESS_TOKEN:-}" ] &&
-   printf '%s' "$KC_ACCESS_TOKEN" | bao write -field=token auth/jwt-playground/login role=notebook jwt=- > ~/.bao-token.new &&
-   [ -s ~/.bao-token.new ]; then
+bao_login() {
+  [ -n "${KC_ACCESS_TOKEN:-}" ] || return 1
+  local deadline=$((SECONDS + 45)) try=1
+  while :; do
+    if printf '%s' "$KC_ACCESS_TOKEN" | bao write -field=token auth/jwt-playground/login role=notebook jwt=- \
+         > ~/.bao-token.new 2> ~/.bao-login.err && [ -s ~/.bao-token.new ]; then
+      rm -f ~/.bao-login.err
+      return 0
+    fi
+    # A refused token won't be accepted on a second try: only network trouble is worth waiting out.
+    grep -qiE "connection refused|i/o timeout|no such host|connection reset|503|502" ~/.bao-login.err || break
+    [ $SECONDS -lt $deadline ] || break
+    echo "OpenBao not reachable yet (try $try): $(head -c 160 ~/.bao-login.err | tr '\n' ' ')"
+    try=$((try + 1))
+    sleep 3
+  done
+  cat ~/.bao-login.err; rm -f ~/.bao-login.err
+  return 1
+}
+if bao_login; then
   mv ~/.bao-token.new ~/.bao-token
   # The bao CLI's own token file, so `bao read ...` in a terminal just works.
   ln -sf .bao-token ~/.vault-token
