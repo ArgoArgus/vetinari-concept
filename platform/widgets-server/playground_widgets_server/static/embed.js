@@ -982,7 +982,8 @@ class PgWidget extends HTMLElement {
 // canvas (columns of GRID, rows of ROW px) and left/right drawers whose state follows what is selected. Every
 // tile is a <pg-widget>; a widget gets its name (and so fetches) only when it is shown.
 const GRID = 48, ROW = 8;
-const DRAWER_STRIP = 44;   // what a closed drawer leaves showing: its toggle (the .closed transform in the CSS)
+const DRAWER_STRIP = 44;
+const AUTO_ROWS = 12;      // an auto-height item's height in the layout (the builder draws it so): see flow()   // what a closed drawer leaves showing: its toggle (the .closed transform in the CSS)
 const DEVICES = ["desktop", "tablet", "phone"];
 const PASS = ["theme", "embed-key", "api", "ref", "params"];   // what a dashboard passes on to its widgets
 const asList = (v) => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]);
@@ -1231,12 +1232,15 @@ class PgDashboard extends HTMLElement {
     this.current = {device, derived, layout: lay};
     this.items = new Map();     // item id -> {spec, node}
     this.foldButton = null;
+    this.flowing?.disconnect();
+    this.flowing = null;
     this.reloads = {};          // filter id -> reloads of its dropdowns' options (filters it depends on changed)
     for (const d of Object.values(this.drawers || {})) d.sized?.disconnect();
     this.drawers = {};
     const canvas = el("div", {class: "canvas", part: "canvas"});
     const cells = [...(lay.canvas || [])];
     if (derived) cells.sort((a, b) => (a.h === "fill") - (b.h === "fill") || (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
+    const placed = [];
     for (const spec of cells) {
       const node = this.item(spec, "canvas");
       if (!node) continue;
@@ -1252,13 +1256,15 @@ class PgDashboard extends HTMLElement {
             node.setAttribute("stretch", "");
             if (!node.hasAttribute("frameless")) cell.classList.add("card");   // the gutter is between framed cards
           }
-        }
+        } else if (node.localName === "pg-widget" && !node.hasAttribute("frameless")) cell.classList.add("card");
         cell.style.zIndex = String(spec.z || 0);
       }
       cell.append(node);
       canvas.append(cell);
+      placed.push({spec, cell, node});
       if (node.localName === "pg-widget") this.activate(node);
     }
+    if (!derived) this.flow(placed);
     const area = el("div", {class: "area"}, canvas);
     const board = el("div", {class: `board ${derived ? "derived" : ""}`});
     const top = lay.top && this.topbar(lay.top);
@@ -1266,6 +1272,40 @@ class PgDashboard extends HTMLElement {
     board.append(area);
     for (const side of ["left", "right"]) if (lay[side]) area.append(this.drawer(side, lay[side], derived, canvas));
     this.root.replaceChildren(board);
+  }
+
+  /** Auto height on the canvas: an item with h "auto" takes its content's height, and the items below it (in
+   *  columns it shares) move by the difference, keeping the gaps the layout has. The layout is drawn with an auto
+   *  item AUTO_ROWS tall (the editor's placeholder), so that is what "below" and the gaps are measured from.
+   *  Laid out again whenever an auto item's content changes size (it loads, the screen narrows). */
+  flow(placed) {
+    const autos = placed.filter((p) => p.spec.h === "auto");
+    if (!autos.length) return;
+    const items = placed.filter((p) => p.spec.h !== "fill").sort((a, b) => (a.spec.y || 0) - (b.spec.y || 0));
+    const relayout = () => {
+      const done = [];
+      for (const p of items) {
+        const y = (p.spec.y || 0) * ROW, x0 = p.spec.x || 0, x1 = x0 + (p.spec.w || GRID);
+        let top = null;
+        for (const a of done) {
+          const shares = a.x0 < x1 && x0 < a.x1;
+          if (shares && a.nominal <= y + 0.5) top = Math.max(top ?? -Infinity, a.bottom + (y - a.nominal));
+        }
+        top = top ?? y;
+        const auto = p.spec.h === "auto";
+        const height = auto ? p.cell.offsetHeight : p.spec.h * ROW;     // the cell: the card and its gutter
+        p.cell.style.top = `${Math.round(top)}px`;
+        done.push({x0, x1, nominal: y + (auto ? AUTO_ROWS : p.spec.h) * ROW, bottom: top + height});
+      }
+    };
+    let queued = false;
+    this.flowing = new ResizeObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; relayout(); });
+    });
+    for (const p of autos) this.flowing.observe(p.node);
+    relayout();
   }
 
   /** The bar fixed across the top (above the canvas and the drawers): its filters in a row. Left out when

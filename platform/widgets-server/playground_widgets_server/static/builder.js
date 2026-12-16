@@ -811,6 +811,7 @@ function boxGeometry(el, spec, col, scale, fh) {
   el.style.left = `${spec.x * col + g}px`;
   el.style.width = `${spec.w * col - 2 * g}px`;
   el.style.top = `${spec.y * ROW * scale + g}px`;
+  // auto: drawn AUTO_ROWS tall (embed.js measures the page's layout from this height and moves what's below)
   el.style.height = spec.h === "fill" ? `${fh * scale - spec.y * ROW * scale}px` : spec.h === "auto" ? `${12 * ROW * scale}px`
     : `${spec.h * ROW * scale - 2 * g}px`;
   el.style.zIndex = String(spec.z || 0);
@@ -837,7 +838,7 @@ function box(spec, col, scale, fh) {
     return under ? h("span", {class: "shrink-0 rounded bg-cdeepOrange/20 px-1.5 py-0.5 text-[10px] font-semibold text-cdeepOrange",
       text: `+${under} under it`, title: "Items in exactly the same place: see Layers"}) : null;
   })()),
-  h("code", {class: `block truncate font-mono text-[11px] ${C.muted}`, text: `${spec.id}${spec.h === "fill" ? " · fills" : spec.h === "auto" ? " · auto height" : ""}${spec.widget && (spec.attrs || {}).frameless ? " · no frame" : ""}`}),
+  h("code", {class: `block truncate font-mono text-[11px] ${C.muted}`, text: `${spec.id}${spec.h === "fill" ? " · fills" : spec.h === "auto" ? " · grows to its content; what's below moves with it" : ""}${spec.widget && (spec.attrs || {}).frameless ? " · no frame" : ""}`}),
   S.editor ? h("div", {class: "resize-handle"}) : null);
   boxGeometry(el, spec, col, scale, fh);
   el.addEventListener("pointerdown", (e) => {
