@@ -1044,9 +1044,9 @@ const DASH_CSS = `
   .topbar .fold::after { content: ""; width: 6px; height: 6px; margin: -3px 0 0 2px; border: solid var(--_muted);
     border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
   .topbar.open .fold::after { transform: rotate(225deg); margin-top: 3px; }
-  /* to the filters' own height (interpolate-size; a ceiling far above it made the opening a snap) */
-  .topbar { interpolate-size: allow-keywords; }
-  .topbar > .filters { overflow: hidden; height: auto; transition: height .28s ease, opacity .22s ease, margin .28s ease; }
+  /* to the filters' own height (interpolate-size, on them: a container query can't style the container itself;
+     a ceiling far above their height made the opening a snap) */
+  .topbar > .filters { interpolate-size: allow-keywords; overflow: hidden; height: auto; transition: height .28s ease, opacity .22s ease, margin .28s ease; }
   .topbar:not(.open) > .filters { height: 0; opacity: 0; margin-top: -8px; pointer-events: none; }
 }
 @container (max-width: 600px) {
