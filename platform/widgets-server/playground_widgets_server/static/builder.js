@@ -230,7 +230,7 @@ function keys(e) {
   if (e.defaultPrevented || document.querySelector("dialog[open]")) return;      // a dialog handles its own keys
   if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;   // typing in a field
   const mod = e.ctrlKey || e.metaKey;
-  if (!mod && (e.key === "?" || (e.code === "Slash" && e.shiftKey))) { e.preventDefault(); openShortcuts(); return; }
+  if (!mod && S.mode !== "preview" && (e.key === "?" || (e.code === "Slash" && e.shiftKey))) { e.preventDefault(); openShortcuts(); return; }
   if (S.mode !== "edit") return;
   if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); undoRedo(!e.shiftKey); return; }
   if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); undoRedo(false); return; }
@@ -428,8 +428,9 @@ function renderToolbar() {
     seg([["edit", "Edit"], ["preview", "Preview"]], S.mode, async (m) => { await save(); S.mode = m; S.viewing = null; render(); }),
     S.mode === "preview" && S.layout.audience === "tenant" ? tenantSel : null,
     h("span", {id: "b-save"}),
-    h("button", {type: "button", class: C.ghost, text: "History", onclick: () => select_({kind: "history"})}),
-    h("button", {type: "button", class: `${C.ghost} px-2.5 font-mono`, text: "?", title: "Keyboard shortcuts (?)",
+    // History (a panel in the settings column) and the editing shortcuts belong to Edit: Preview has neither
+    S.mode === "preview" ? null : h("button", {type: "button", class: C.ghost, text: "History", onclick: () => select_({kind: "history"})}),
+    S.mode === "preview" ? null : h("button", {type: "button", class: `${C.ghost} px-2.5 font-mono`, text: "?", title: "Keyboard shortcuts (?)",
       "aria-label": "Keyboard shortcuts", "aria-haspopup": "dialog", onclick: () => openShortcuts()}),
     S.editor ? h("button", {type: "button", class: `${C.primary} shrink-0`, text: "Publish…", "aria-haspopup": "dialog", onclick: () => openPublish()}) : null);
   status();
