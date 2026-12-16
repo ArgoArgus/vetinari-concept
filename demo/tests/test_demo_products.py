@@ -239,6 +239,21 @@ def test_clicks_select_ids_while_people_read_names(found, fake):
     assert regions and all(r[0] == r[2] and r[3] is None and r[4] is None for r in regions)
 
 
+def test_the_flow_reads_only_the_levels_it_draws(found, fake):
+    """Every region, type and line by month is more than a widget may read for staff (all regions): the flow asks
+    for categories, or a chosen category's lines, not both."""
+    def flow_sql(params):
+        fake.calls.clear()
+        out = w.render(found.widgets["demo-category-flow"], params)["blocks"][0]
+        sql = next(s for s, _ in fake.calls if "product_sales" in s)
+        return out, sql
+    out, sql = flow_sql({})
+    assert out["kind"] == "sankey" and "s.category" in sql and "s.subcategory" not in sql
+    out, sql = flow_sql({"category": "groceries"})
+    assert out["kind"] == "sankey" and "s.subcategory" in sql and "s.category," not in sql
+    assert any(r[5] for r in out["nodes"]["rows"])        # its lines are nodes (node, label, ..., subcategory)
+
+
 def test_the_gaps_are_locations_whose_peers_mostly_sell_it(found, fake):
     blocks = w.render(found.widgets["demo-range-map"], {"subcategory": "airtime", "category": "services",
                                                         "show": "gaps"})["blocks"]

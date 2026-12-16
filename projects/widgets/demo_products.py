@@ -342,12 +342,14 @@ def demo_category_flow(location_type=None, region=None, category=None, months=12
     """How revenue flows from regions through location types to categories (or, with a Category chosen, to its
     lines). Click a region, a type or a category to select it."""
     cat = catalogue()
-    m = monthly(location_type, region, category, None, by=("region", "location_type", "category", "subcategory"))
+    # Only the levels drawn (categories, or a chosen category's lines): every region, type and line by month is
+    # more rows than a widget may read once a viewer sees all the regions (staff).
+    last = "subcategory" if category else "category"
+    m = monthly(location_type, region, category, None, by=("region", "location_type", last))
     if m.empty:
         return Empty("No sales for this selection in your locations.")
     now, _, _ = periods(m, months)
     a = m[now]
-    last = "subcategory" if category else "category"
     links = pd.concat([
         a.groupby(["region", "location_type"], as_index=False).revenue.sum().set_axis(["source", "target", "revenue"], axis=1),
         a.groupby(["location_type", last], as_index=False).revenue.sum().set_axis(["source", "target", "revenue"], axis=1),
