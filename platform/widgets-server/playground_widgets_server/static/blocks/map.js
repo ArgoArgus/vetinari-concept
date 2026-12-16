@@ -366,17 +366,14 @@ function legend(box, b, ctx, dark, corner, hidden, onToggle) {
   const switchable = groups.length > 1;
   const n = document.createElement("div");
   n.className = `pg-map-legend${switchable ? " layers" : ""}`;
-  // On a narrow map (a phone) the key folds behind one button, starting folded, so it doesn't cover the map.
-  const narrow = (box.clientWidth || 999) < 560;
-  if (narrow) {
-    const head = document.createElement("button");
-    head.type = "button"; head.className = "head";
-    head.textContent = "Map key";
-    head.setAttribute("aria-expanded", "false");
-    head.onclick = () => { const open = n.classList.toggle("open"); head.setAttribute("aria-expanded", String(open)); };
-    n.classList.add("foldable");
-    n.append(head);
-  }
+  // On a narrow map (a phone; a container query on the map's own width) the key folds behind one button,
+  // folded at first, so it doesn't cover the map; on a wide one the button isn't shown.
+  const head = document.createElement("button");
+  head.type = "button"; head.className = "head";
+  head.textContent = "Map key";
+  head.setAttribute("aria-expanded", "false");
+  head.onclick = () => { const open = n.classList.toggle("open"); head.setAttribute("aria-expanded", String(open)); };
+  n.append(head);
   for (const g of groups) {
     const row = document.createElement(switchable ? "label" : "div");
     row.className = `row${hidden.has(g.key) ? " off" : ""}`;
@@ -398,7 +395,7 @@ function legend(box, b, ctx, dark, corner, hidden, onToggle) {
   Object.assign(n.style, {position: "absolute", [v]: "8px", zIndex: 2, display: "flex", flexDirection: "column",
     gap: "4px", maxWidth: "min(70%, 420px)", padding: "6px 9px", borderRadius: "8px", font: "11px/1.3 var(--_font, system-ui, sans-serif)",
     background: dark ? "rgba(17,17,17,.82)" : "rgba(255,255,255,.9)", color: dark ? "#e5e5e5" : "#262626",
-    boxShadow: "0 1px 4px rgba(0,0,0,.18)", backdropFilter: "blur(4px)", pointerEvents: switchable || narrow ? "auto" : "none"});
+    boxShadow: "0 1px 4px rgba(0,0,0,.18)", backdropFilter: "blur(4px)"});
   return n;
 }
 
@@ -411,11 +408,16 @@ const LEGEND_CSS = `.pg-map-legend .i { display: inline-flex; align-items: cente
 .pg-map-legend .row .body { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
 .pg-map-legend.layers .row { cursor: pointer; }
 .pg-map-legend .row.off .body { opacity: .45; }
-.pg-map-legend .head { all: unset; cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.pg-map-legend { pointer-events: none; }
+.pg-map-legend.layers .row, .pg-map-legend .head { pointer-events: auto; }
+.pg-map-legend .head { all: unset; cursor: pointer; font-weight: 600; display: none; align-items: center; gap: 6px; }
 .pg-map-legend .head::after { content: ""; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
   transform: rotate(45deg); margin-top: -3px; }
 .pg-map-legend.open .head::after { transform: rotate(225deg); margin-top: 2px; }
-.pg-map-legend.foldable:not(.open) .row { display: none; }
+@container pgmap (max-width: 560px) {
+  .pg-map-legend .head { display: inline-flex; }
+  .pg-map-legend:not(.open) .row { display: none; }
+}
 .pg-map-legend input { margin: 1px 0 0; accent-color: var(--_accent, #007BC2); cursor: pointer; }
 .pg-map-legend .i > i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
 .pg-map-legend .i > i.d { border-radius: 50%; }
@@ -463,6 +465,8 @@ export async function mount(box, b, ctx) {
     full.on("fullscreenend", () => map.cooperativeGestures.enable());
   }
   box.pgMap = map;   // for scripted tests and host pages that want the map instance
+  box.style.containerType = "inline-size";    // the legend folds on a narrow map (LEGEND_CSS)
+  box.style.containerName = "pgmap";
   // Layers turned off (legend keys): kept across a restyle (a theme change) and the legend's redraws.
   const hidden = new Set();
   const applyHidden = () => {
