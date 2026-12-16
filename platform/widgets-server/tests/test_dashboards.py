@@ -221,7 +221,7 @@ def test_filter_options_come_from_choices_a_lookup_or_the_dimension():
     assert got["place"]["lookup"] == got["where"]["lookup"] == {"widget": "demo-location-card", "param": "location_id"}
     assert got["kind"]["values"] == ["shop", "depot"]
     assert {f["id"]: f["values"] for f in D.filter_values(d, widgets, HARBOR)}["kind"] == ["shop", "kiosk"]
-    assert D.problems(d, widgets) == []
+    assert [x for x in D.problems(d, widgets) if x["level"] == "error"] == []      # (unbound filters: warnings)
     lonely = {**demo("demo-movement"), "filters": [{"id": "x", "label": "X"}]}
     assert any("has no options yet" in x["message"] for x in D.problems(lonely, widgets))
     bad = {**demo("demo-movement"), "filters": [{"id": "x", "options": {"widget": "demo-movement-heatmap", "param": "days"}}]}
@@ -252,3 +252,15 @@ def test_wiring_left_out_is_a_warning():
     states[1]["items"][0]["params"] = {}                             # and the card: the state ignores its selection
     msgs = [x["message"] for x in D.problems(loose, WIDGETS) if x["level"] == "warning"]
     assert any("opens on a selection in area, map, but none of its widgets takes it" in m for m in msgs)
+
+
+
+def test_a_filter_bound_to_nothing_or_to_different_things():
+    widgets = {**WIDGETS, "demo-location-map": {**WIDGETS["demo-location-map"], "params": [
+        {"name": "location_type", "choices": ["shop", "kiosk"]}, {"name": "region", "choices": ["north", "south"]}]}}
+    d = demo("demo-market-explorer")
+    d["filters"].append({"id": "spare", "label": "Spare", "dimension": "region"})
+    d["layouts"]["desktop"]["canvas"][0]["params"]["region"] = {"filter": "type"}       # a slip: region on Type
+    msgs = [x["message"] for x in D.problems(d, widgets) if x["level"] == "warning"]
+    assert any("filter 'Spare' isn't bound to any widget" in m for m in msgs)
+    assert any("filter 'Type' is bound to parameters with different choices (location_type, region)" in m for m in msgs)

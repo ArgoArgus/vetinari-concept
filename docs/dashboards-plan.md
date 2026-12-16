@@ -290,9 +290,11 @@ reached some widgets and not others: the summary, the selection summary and the 
   `discover()`, so the gallery's "To tidy" and `check()` show them as warnings; `run()` ignores warnings): an
   emitted name no widget takes (with the likely intended one), an id nothing emits and without a lookup, a
   name with different types or scope kinds, a picker that emits nothing, a detail without an id.
-- **Wiring checks in a dashboard** (`dashboards._wiring`, warnings in the builder and the publish modal): a
-  widget that takes what another item emits but doesn't follow it, one that takes what a filter sets on the
-  others but isn't bound to it, a drawer state that opens on a selection none of its widgets uses.
+- **Wiring checks in a dashboard** (`dashboards._wiring` and the filter checks, warnings in the builder and the
+  publish modal): a widget that takes what another item emits but doesn't follow it, one that takes what a
+  filter sets on the others but isn't bound to it, a drawer state that opens on a selection none of its widgets
+  uses, a filter bound to nothing, a filter bound to parameters with different choices (its dropdown mixes
+  them). The live Market Explorer draft v8 showed the last two at once (the map's region bound to Type).
 - **The demo's widgets:** the summary, the selection summary and the heatmap take the same optional
   `location_type` and `region` as the map (shared `type_param()`, `region_param()`), narrowed within the
   tenant's scope; `demo/dashboards/demo-market-explorer.json` binds them to the filters.

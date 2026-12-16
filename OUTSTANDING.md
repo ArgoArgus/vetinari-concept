@@ -65,11 +65,11 @@ and the wildcard Ingress.
       selection or a filter but doesn't, a drawer state that ignores its selection); the rules in the
       build-widget skill, the authoring docs and the widget template; the demo's summaries and heatmap take
       the Type and Region filters.
-  - [ ] Live: the connection checks are SDK code, in the widget server's image: they show once the widget
-        server is rebuilt (`tilt trigger widgets`, a plain upgrade). The demo widgets' new parameters reach
-        main with `task ctl -- publish-projects widgets/demo_locations.py --from demo/projects --update`
-        (not `demo-publish`, which would republish the dashboards over the builder's); then bind the
-        summary's Type and Region in the live Market Explorer (the builder will say so).
+    Live since 16 Dec (widget server rebuilt, revision 27; `demo_locations.py` published to main with
+    `publish-projects --update`, 20cf55db). Main's 7 widgets connect cleanly.
+  - [ ] Market Explorer's draft v8 (the builder's, by hand): the builder warns that the map's `region` is
+        bound to the Type filter (so Type offers types and regions, and Region is bound to nothing), the
+        filter "Filter" is bound to nothing, and the summary takes Type and Region but isn't bound to them.
 - [ ] Dashboards, what's next (`docs/dashboards-plan.md`, "Next"): an undo toast in the builder, a helper
       that wires a widget's required parameters, more item kinds (text, dividers), per-tenant default filters,
       saved views, tenants adjusting their own dashboards. Housekeeping: archive the test dashboard

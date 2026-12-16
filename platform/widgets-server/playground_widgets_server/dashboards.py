@@ -226,6 +226,22 @@ def check_widgets(d: dict, widgets: dict) -> list[dict]:
         elif not f.get("dimension") and options_source(d, f, widgets)[0] is None:
             _problem(p, "warning", where, f"filter {f.get('id')!r} has no options yet: bind a parameter with choices or "
                                           "a lookup to it, pick a widget parameter for its options, or a dimension")
+        # What it is bound to: something, and things that mean the same (one set of choices).
+        bound = [(it.get("widget"), name) for lay in (d.get("layouts") or {}).values() if isinstance(lay, dict)
+                 for _, it in _items(lay) if isinstance(it, dict)
+                 for name, b in (it.get("params") or {}).items() if isinstance(b, dict) and b.get("filter") == f.get("id")]
+        if not bound:
+            _problem(p, "warning", where, f"filter {f.get('label') or f.get('id')!r} isn't bound to any widget: choosing "
+                                          "a value changes nothing (bind a widget's parameter to it)")
+        sets = {}
+        for wname, name in bound:
+            q = next((q for q in (widgets.get(wname) or {}).get("params") or [] if q["name"] == name), None)
+            if q and q.get("choices"):
+                sets.setdefault(tuple(sorted(map(str, q["choices"]))), set()).add(name)
+        if len(sets) > 1:
+            _problem(p, "warning", where, f"filter {f.get('label') or f.get('id')!r} is bound to parameters with different "
+                     f"choices ({', '.join(sorted(n for ns in sets.values() for n in ns))}): its dropdown mixes them; "
+                     "bind each to a filter of its own")
     for dev, lay in (d.get("layouts") or {}).items():
         if not isinstance(lay, dict) or "derived_from" in lay:
             continue
