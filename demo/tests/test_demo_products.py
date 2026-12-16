@@ -270,3 +270,4 @@ def test_what_stands_out_is_actions_ranked_by_what_they_are_worth(found, fake):
     assert items and values == sorted(values, reverse=True) and len(items) <= 6
     assert all(i["params"]["subcategory"] for i in items)          # a click looks at that line across the page
     assert any(i["label"].startswith("Add ") for i in items)
+    assert sum(i["label"].startswith("Add ") for i in items) <= 3      # not all one kind

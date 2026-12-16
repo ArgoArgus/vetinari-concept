@@ -684,7 +684,10 @@ def demo_category_insights(location_type=None, region=None, category=None, subca
         act(f"Look into {lab[sub]}", f"{pct(r.growth)} on last year", (r.before - r.now) / months, sub)
     if not acts:
         return Empty("Nothing stands out for this selection.")
-    df = pd.DataFrame(acts).sort_values("value", ascending=False).drop_duplicates("action").head(6)
+    # At most three of one kind (gaps can outweigh everything else), so the list says more than one thing.
+    df = pd.DataFrame(acts).assign(kind=lambda d: d.action.str.split().str[0])
+    df = (df.sort_values("value", ascending=False).drop_duplicates("action").groupby("kind").head(3)
+          .head(6).drop(columns="kind"))
     return [Text(f"About **{money(df.value.sum())} a month** to go after", kind="finding"),
             List(df, label="action", subtitle="reason", value="value", format=MONEY, bar=True, color="colour",
                  emit={"subcategory": "subcategory"})]
