@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,7 +12,11 @@ from pathlib import Path
 from .. import _bao, _config
 from ._errors import WidgetError
 from ._scope import load_scope
-from ._widget import WidgetSpec, discover, load_module, lookup, render, spec_of, widgets_in
+from ._widget import (WidgetSpec, _fresh, discover, load_in_tree, lookup, render, spec_of, widget_files, widgets_in,
+                      widgets_root)
+
+# The modules of a widget run() or check() loads on its own (see _resolve).
+RUN_PREFIX = "pgw_run"
 
 EMBED_JS = f"https://widgets.{_config.domain()}/embed.js"
 
@@ -119,13 +124,15 @@ def _resolve(target, name: str | None) -> WidgetSpec:
                 raise WidgetError(f"{errors[0]['file']}: {errors[0]['error']}")
             specs = list(found.widgets.values())
         else:
-            # The team's dataset(...)s and scope_kind(...)s: datasets.py and scopes.py, and the
-            # datasets_*.py / scopes_*.py of a self-contained set (the demo's scopes_demo.py).
-            for pattern in ("datasets.py", "datasets_*.py", "scopes.py", "scopes_*.py"):
-                for sibling in sorted(path.parent.glob(pattern)):
-                    if sibling.is_file() and sibling.resolve() != path.resolve():
-                        load_module(sibling)
-            specs = widgets_in(load_module(path), path.name)
+            # Loaded in a package tree for its widgets/ folder (it may import its group's _helpers), after the
+            # team's dataset(...)s and scope_kind(...)s: every datasets*.py and scopes*.py in that folder
+            # (widgets/scopes.py, a set's own demo/scopes.py). Afresh each time: an edited helper is read again.
+            root = widgets_root(path)
+            _fresh(RUN_PREFIX)
+            for decl in widget_files(root):
+                if decl.resolve() != path.resolve() and re.fullmatch(r"(datasets|scopes)(_\w+)?\.py", decl.name):
+                    load_in_tree(root, decl, RUN_PREFIX)
+            specs = widgets_in(load_in_tree(root, path, RUN_PREFIX), path.resolve().relative_to(root).as_posix())
         if name:
             specs = [s for s in specs if s.name == name]
         if len(specs) != 1:

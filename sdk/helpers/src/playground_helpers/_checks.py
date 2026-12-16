@@ -164,8 +164,9 @@ def _connections(path: Path, name: str | None) -> list[str]:
     """How this widget connects to the others in its folder (names emitted and taken, ids that can be fed):
     the warnings the gallery shows under "To tidy", for this widget. Nothing if the folder can't be read."""
     from .widgets import discover
+    from .widgets._widget import widgets_root
     try:
-        found = discover(path.parent)
+        found = discover(widgets_root(path), prefix="pgw_connections")
     except Exception:  # noqa: BLE001  (the render already passed; this is advice)
         return []
     return [p["error"] for p in found.problems if p.get("warning") and p.get("widget") == name]

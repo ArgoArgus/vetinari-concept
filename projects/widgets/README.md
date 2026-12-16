@@ -20,9 +20,25 @@ from playground_helpers import check
 check("~/projects/widgets/station_card.py")      # renders it as the widget server does
 ```
 
-Files starting with `_` are ignored. Widgets can't import each other: share
-code through `playground_helpers`. The full reference (blocks, parameters,
-composition, formats) is in the gallery's docs, `https://widgets.<domain>/docs`.
+One widget per file, named after it (`station_card.py` holds `station_card`).
+Widgets that belong together go in a folder of their own, with what they share
+in a file starting with `_` beside them, imported relatively:
+
+```
+widgets/
+  stations/
+    _stations.py          # shared: queries, parameters, colours (not a widget: files starting with _ aren't)
+    station_card.py       # from ._stations import station_params, latest
+    station_map.py
+```
+
+Files and folders starting with `_` are not searched for widgets; anything
+else in `widgets/` and its folders is. A widget's name comes from its function,
+not its file or folder, so moving a file doesn't change what pages embed. The
+demo set (`demo/`, made-up data; removed with it) is laid out this way: a folder
+per group, `demo/_common.py` for what they all share. The full reference
+(blocks, parameters, composition, formats) is in the gallery's docs,
+`https://widgets.<domain>/docs`.
 
 ## Files with a fixed role
 

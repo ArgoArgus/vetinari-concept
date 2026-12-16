@@ -346,48 +346,94 @@ def _picks_data(name: str, p) -> bool:
     return p.type == "uuid" or name == "id" or name.endswith("_id")
 
 
+def widget_files(folder: Path) -> list[Path]:
+    """The widget files of a widgets/ folder, its subfolders too: every *.py, leaving out any file or folder whose
+    name starts with _ or . (a group's shared helpers: _products.py, _common.py; caches)."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        return []
+    return [p for p in sorted(folder.rglob("*.py"))
+            if not any(part.startswith(("_", ".")) for part in p.relative_to(folder).parts)]
+
+
+def widgets_root(path: Path) -> Path:
+    """The widgets/ folder a widget file is in (its nearest folder of that name), else the file's own folder."""
+    path = Path(path).expanduser().resolve()
+    return next((d for d in path.parents if d.name == "widgets"), path.parent)
+
+
+def _ident(name: str) -> str:
+    return re.sub(r"[^0-9a-zA-Z_]", "_", name)
+
+
+def _fresh(prefix: str) -> None:
+    """Forget the modules of an earlier load under prefix (an edited helper is read again)."""
+    for k in [k for k in sys.modules if k == prefix or k.startswith(prefix + ".")]:
+        del sys.modules[k]
+
+
+def load_in_tree(root: Path, path: Path, prefix: str):
+    """Load a widget file as a module of a package tree for its widgets/ folder (prefix.<folder>.<file>), so it can
+    import what is beside it: `from ._products import monthly`, `from .._common import REGIONS`."""
+    import types
+
+    root, path = Path(root).resolve(), Path(path).expanduser().resolve()
+    rel = path.relative_to(root)
+    name, where = prefix, root
+    for part in (None, *rel.parts[:-1]):
+        if part is not None:
+            name, where = f"{name}.{_ident(part)}", where / part
+        if name not in sys.modules:
+            pkg = types.ModuleType(name)
+            pkg.__path__ = [str(where)]
+            pkg.__package__ = name
+            sys.modules[name] = pkg
+    return load_module(path, f"{name}.{_ident(path.stem)}")
+
+
 def discover(folder: Path, prefix: str = "pgw") -> Discovery:
-    """Every widget in folder/*.py (files starting with _ are skipped). A file
-    that fails to import, or a duplicate name, is a problem, not a crash."""
+    """Every widget in folder/**/*.py (files and folders starting with _ are skipped: helpers the widgets
+    import). A file that fails to import, or a duplicate name, is a problem, not a crash. A file is named by its
+    path in the folder (products/category_flow.py)."""
     folder = Path(folder)
     widgets: dict[str, WidgetSpec] = {}
     problems: list[dict] = []
     datasets: dict = {}
     kinds: dict = {}
     tiles: dict = {}
-    for path in sorted(folder.glob("*.py")) if folder.is_dir() else []:
-        if path.name.startswith("_"):
-            continue
+    _fresh(prefix)
+    for path in widget_files(folder):
+        file = path.relative_to(folder).as_posix()
         _scope.DECLARED.clear()
         _datasets.DECLARED.clear()
         try:
-            mod = load_module(path, f"{prefix}_{re.sub(r'[^0-9a-zA-Z_]', '_', path.stem)}")
+            mod = load_in_tree(folder, path, prefix)
         except BaseException as e:   # SyntaxError, ImportError, anything at import time
-            problems.append({"file": path.name, "error": f"{type(e).__name__}: {e}",
+            problems.append({"file": file, "error": f"{type(e).__name__}: {e}",
                              "traceback": traceback.format_exc(limit=8)})
             continue
-        for s in widgets_in(mod, path.name):
+        for s in widgets_in(mod, file):
             if s.name in widgets:
-                problems.append({"file": path.name, "error": f"duplicate widget name {s.name!r} "
+                problems.append({"file": file, "error": f"duplicate widget name {s.name!r} "
                                  f"(also in {widgets[s.name].module})"})
                 continue
             widgets[s.name] = s
         declared = list(_scope.DECLARED)
-        for d in _datasets.datasets_in(mod, path.name, list(_datasets.DECLARED)):
+        for d in _datasets.datasets_in(mod, file, list(_datasets.DECLARED)):
             if d.name in datasets and datasets[d.name].module != d.module:
-                problems.append({"file": path.name, "error": f"duplicate dataset name {d.name!r} "
+                problems.append({"file": file, "error": f"duplicate dataset name {d.name!r} "
                                  f"(also in {datasets[d.name].module})"})
                 continue
             datasets[d.name] = d
-        for k in _scope.kinds_in(mod, path.name, declared):
+        for k in _scope.kinds_in(mod, file, declared):
             if k.name in kinds and kinds[k.name].module != k.module:
-                problems.append({"file": path.name, "error": f"duplicate scope kind {k.name!r} "
+                problems.append({"file": file, "error": f"duplicate scope kind {k.name!r} "
                                  f"(also in {kinds[k.name].module})"})
                 continue
             kinds[k.name] = k
-        for t in _scope.tile_scopes_in(mod, path.name, declared):
+        for t in _scope.tile_scopes_in(mod, file, declared):
             if t.key in tiles and tiles[t.key].module != t.module:
-                problems.append({"file": path.name, "error": f"duplicate tile_scope {t.key!r} "
+                problems.append({"file": file, "error": f"duplicate tile_scope {t.key!r} "
                                  f"(also in {tiles[t.key].module})"})
                 continue
             tiles[t.key] = t

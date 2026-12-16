@@ -211,6 +211,43 @@ def test_discover_reports_problems_without_crashing(tmp_path):
     assert w.lookup(found.widgets["good"], "n", "", 1) == [{"value": 1, "label": "one"}]
 
 
+def _folders(root):
+    """widgets/ with a group of widget files in subfolders and the helpers they import."""
+    (root / "sales" / "regions").mkdir(parents=True)
+    (root / "_common.py").write_text("REGIONS = ('north', 'south')\n")
+    (root / "sales" / "_sales.py").write_text("from .._common import REGIONS\n\ndef total(n):\n    return n * len(REGIONS)\n")
+    (root / "sales" / "totals.py").write_text(
+        "from playground_helpers.widgets import Kpi, Param, widget\nfrom ._sales import total\n\n"
+        "@widget(title='Totals', params={'n': Param(int, example=2)})\ndef sales_totals(n):\n    return Kpi(total(n), label='T')\n")
+    (root / "sales" / "regions" / "by_region.py").write_text(
+        "from playground_helpers.widgets import Kpi, widget\nfrom .._sales import total\nfrom ..._common import REGIONS\n\n"
+        "@widget(title='By region')\ndef sales_by_region():\n    return Kpi(total(1) + len(REGIONS), label='R')\n")
+    (root / "_drafts").mkdir()
+    (root / "_drafts" / "half.py").write_text("raise SystemExit")      # a folder starting with _: not widgets
+    return root
+
+
+def test_widgets_live_in_folders_and_import_their_helpers(tmp_path):
+    root = _folders(tmp_path / "widgets")
+    found = w.discover(root, prefix="t_folders")
+    assert set(found.widgets) == {"sales-totals", "sales-by-region"} and not found.problems
+    assert found.widgets["sales-totals"].module == "sales/totals.py"
+    assert found.widgets["sales-by-region"].module == "sales/regions/by_region.py"
+    assert w.render(found.widgets["sales-totals"], {"n": 3})["blocks"][0]["items"][0]["value"] == 6
+    assert w.render(found.widgets["sales-by-region"], {})["blocks"][0]["items"][0]["value"] == 4
+    # an edited helper is read again by the next discovery
+    (root / "_common.py").write_text("REGIONS = ('north', 'south', 'east')\n")
+    again = w.discover(root, prefix="t_folders")
+    assert w.render(again.widgets["sales-totals"], {"n": 3})["blocks"][0]["items"][0]["value"] == 9
+
+
+def test_run_takes_a_file_in_a_folder(tmp_path, notebook, capsys):
+    root = _folders(tmp_path / "widgets")
+    assert w.run(str(root / "sales" / "regions" / "by_region.py"), quiet=True).blocks[0]["items"][0]["value"] == 4
+    (root / "sales" / "_sales.py").write_text("from .._common import REGIONS\n\ndef total(n):\n    return 100 * n\n")
+    assert w.run(str(root / "sales" / "totals.py"), quiet=True).blocks[0]["items"][0]["value"] == 200
+
+
 def test_run_uses_examples(tmp_path, notebook, capsys):
     path = tmp_path / "good.py"
     path.write_text(GOOD)

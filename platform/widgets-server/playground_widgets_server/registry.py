@@ -30,6 +30,18 @@ DESCRIBE_TIMEOUT = 60.0
 REF = re.compile(r"^(pr/\d+|[A-Za-z0-9._/-]{1,200})$")
 
 
+
+def preview_path(member: str) -> Path | None:
+    """Where an archive member goes under a preview's widgets/ folder: <repo>/widgets/<path>.py or .md, in
+    subfolders too (a group's widgets and helpers); None for anything else or a path that could leave the folder."""
+    parts = Path(member).parts
+    if len(parts) < 3 or parts[1] != "widgets" or not parts[-1].endswith((".py", ".md")):
+        return None
+    rest = parts[2:]
+    if any(p in ("", ".", "..") or p.startswith("/") for p in rest) or Path(member).is_absolute():
+        return None
+    return Path(*rest)
+
 @dataclass
 class Revision:
     ref: str                 # main, a branch or pr/<n>
@@ -152,12 +164,12 @@ class Registry:
         (tmp / "widgets").mkdir(parents=True)
         with tarfile.open(fileobj=io.BytesIO(r.content), mode="r:gz") as tar:
             for m in tar.getmembers():
-                parts = Path(m.name).parts
-                # <repo>/widgets/<file>: only plain files directly in widgets/
-                if len(parts) == 3 and parts[1] == "widgets" and m.isfile() and parts[2].endswith((".py", ".md")):
+                rel = preview_path(m.name)
+                if rel is not None and m.isfile():
                     data = tar.extractfile(m)
                     if data is not None:
-                        (tmp / "widgets" / parts[2]).write_bytes(data.read())
+                        (tmp / "widgets" / rel).parent.mkdir(parents=True, exist_ok=True)
+                        (tmp / "widgets" / rel).write_bytes(data.read())
         shutil.rmtree(PREVIEW_ROOT / sha, ignore_errors=True)
         tmp.rename(PREVIEW_ROOT / sha)
         return str(dest)
