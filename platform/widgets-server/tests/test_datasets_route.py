@@ -7,7 +7,8 @@ from starlette.requests import Request
 from playground_helpers import widgets as w
 from playground_helpers.widgets._datasets import Dataset
 from playground_widgets_server import tilegate
-from playground_widgets_server.app import ApiError, _dataset_query
+from playground_widgets_server.api.core import ApiError
+from playground_widgets_server.api.tiles import _dataset_query
 
 SITES = Dataset("sites", "sites/sites.parquet", "site_id", "lat", "lon", ("kind", "name", "region"),
                 ("kind", "name"))

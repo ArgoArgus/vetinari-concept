@@ -8,7 +8,10 @@ import pytest
 from starlette.testclient import TestClient
 
 from playground_helpers import widgets as w
+from starlette.responses import Response
+
 from playground_widgets_server import app as A
+from playground_widgets_server.api import tiles as T
 from playground_widgets_server import tilegate
 
 SERVERS = {"inside": {"url": "", "upstream": "http://inside.vetinari.svc:3000", "private": True,
@@ -34,17 +37,17 @@ def client(monkeypatch):
 
     async def tile_response(p, params, scope, origin, rev):
         seen.update(server=p["server"], params=params, scope=scope)
-        return A.Response(b"tile", media_type="application/x-protobuf")
+        return Response(b"tile", media_type="application/x-protobuf")
 
     async def revision(ref):
         return None
 
     import playground_helpers
     monkeypatch.setattr(playground_helpers, "tile_servers", lambda: SERVERS)
-    monkeypatch.setattr(A, "_public_gate", gate)
-    monkeypatch.setattr(A, "_tenant", tenant)
-    monkeypatch.setattr(A, "_tile_response", tile_response)
-    monkeypatch.setattr(A, "_revision", revision)
+    monkeypatch.setattr(T, "_public_gate", gate)
+    monkeypatch.setattr(T, "_tenant", tenant)
+    monkeypatch.setattr(T, "_tile_response", tile_response)
+    monkeypatch.setattr(T, "_revision", revision)
     c = TestClient(A.app, raise_server_exceptions=False)
     c.seen = seen
     return c

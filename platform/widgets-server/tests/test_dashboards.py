@@ -146,13 +146,13 @@ def test_filters_offer_the_bound_choices_kept_to_the_tenant():
 
 def _found(monkeypatch, *dashes):
     import asyncio
-    from playground_widgets_server import app as A
+    from playground_widgets_server.api import access, core
     by_name = {d["name"]: d for d in dashes}
 
     async def refresh(force=False):
         return by_name
-    monkeypatch.setattr(A.dashboards, "refresh", refresh)
-    return A, asyncio.run
+    monkeypatch.setattr(core.dashboards, "refresh", refresh)
+    return access, asyncio.run
 
 
 def _dash(name, audience, rules, layout):
@@ -163,31 +163,32 @@ def _dash(name, audience, rules, layout):
 def test_an_assigned_dashboard_carries_its_widgets(monkeypatch):
     me = _dash("demo-market-explorer", "tenant", [{"provider": "demo"}], demo("demo-market-explorer"))
     ops = _dash("demo-operations", "internal", [], demo("demo-operations"))
-    A, run = _found(monkeypatch, me, ops)
+    access, run = _found(monkeypatch, me, ops)
     embed = Embed("t", "k", (), ("demo-location-map",), tenant=True, dashboards=("demo-market-explorer",))
-    wide = run(A._with_dashboard_widgets_embed(embed))
+    wide = run(access._with_dashboard_widgets_embed(embed))
     assert "demo-region-summary" in wide.widgets and "demo-locations-admin" not in wide.widgets
     narrow = Scope(tenant="demo:harbor-foods", provider="demo", version="7",
                    grants={"widget": ("demo-location-map",), "region": ("north",)})
-    s = run(A._with_dashboard_widgets(wide, narrow))
+    s = run(access._with_dashboard_widgets(wide, narrow))
     assert s.allows_widget("demo-region-summary") and s.allows_widget("demo-area-summary")
     assert not s.allows_widget("demo-locations-admin")                  # an internal dashboard's: never
     assert s.version.startswith("7+d") and s.fingerprint != narrow.fingerprint
     other = Scope(tenant="m360:acme", provider="m360", grants={"widget": ("demo-location-map",)})
-    assert run(A._with_dashboard_widgets(wide, other)) is other          # no rule matches: unchanged
+    assert run(access._with_dashboard_widgets(wide, other)) is other          # no rule matches: unchanged
     anything = Scope(tenant="demo:x", provider="demo", grants={"region": ("north",)})
-    assert run(A._with_dashboard_widgets(wide, anything)) is anything    # no widget grants: any tenant-safe one
+    assert run(access._with_dashboard_widgets(wide, anything)) is anything    # no widget grants: any tenant-safe one
     unlisted = Embed("t", "k", (), ("demo-location-map",), tenant=True)
-    assert run(A._with_dashboard_widgets_embed(unlisted)) is unlisted    # an embed without dashboards
+    assert run(access._with_dashboard_widgets_embed(unlisted)) is unlisted    # an embed without dashboards
 
 
 def test_only_editors_build(monkeypatch):
     from starlette.testclient import TestClient
     from playground_widgets_server import app as A
+    from playground_widgets_server.api import core
 
     async def refresh(force=False):
         return {}
-    monkeypatch.setattr(A.dashboards, "refresh", refresh)
+    monkeypatch.setattr(core.dashboards, "refresh", refresh)
     c = TestClient(A.app)
     staff = {"X-Auth-Request-User": "second", "X-Auth-Request-Groups": "playground-users"}
     editor = {"X-Auth-Request-User": "jaco", "X-Auth-Request-Groups": "/playground-users,/dashboard-editors"}
