@@ -109,14 +109,15 @@ def test_anonymous_gets_read_on_the_pictures_alone_and_loses_only_that(monkeypat
     assert demo.drop_anonymous_read() == "not there"
 
 
-def test_the_demo_files_are_published_from_their_own_root(tmp_path, monkeypatch):
-    (tmp_path / "demo" / "projects" / "pipelines").mkdir(parents=True)
-    (tmp_path / "demo" / "projects" / "widgets").mkdir()
+def test_the_demo_files_are_published_from_projects(tmp_path, monkeypatch):
     monkeypatch.setenv("PLAYGROUND_SEED_ROOT", str(tmp_path))
     a = demo.publish_args(demo.files_root())
-    assert a.paths == ["pipelines", "widgets"] and a.update and a.src == str(tmp_path / "demo" / "projects")
+    assert a.paths == demo.DEMO_FILES and a.update and a.src == str(tmp_path / "projects")
     monkeypatch.delenv("PLAYGROUND_SEED_ROOT")
-    assert str(demo.files_root()) == "demo/projects"
+    assert str(demo.files_root()) == "projects"
+    import pathlib
+    root = pathlib.Path(__file__).parents[4] / "projects"
+    assert all((root / f).is_file() for f in demo.DEMO_FILES)
 
 
 def test_the_automation_sensor_is_started_once_it_exists(monkeypatch):
@@ -164,13 +165,13 @@ def test_martin_logs_in_as_the_read_only_reader(kv):
     assert creds["reader_password"] in url and url.endswith("sslmode=require")
 
 
-def test_the_chart_hook_only_adds_and_a_checkout_updates(tmp_path):
+def test_the_chart_hook_updates_the_cluster_from_the_repo(tmp_path):
     (tmp_path / "widgets").mkdir()
     assert demo.publish_args(tmp_path).update is True
     assert demo.publish_args(tmp_path, update=False).update is False
     import pathlib
     hook = pathlib.Path(__file__).parents[4] / "charts/vetinari-demo/files/scripts/demo-publish.sh"
-    assert "demo-publish --add-only" in hook.read_text()
+    assert "--add-only" not in hook.read_text() and "demo-publish" in hook.read_text()
 
 
 def test_the_demo_dashboards_ship_with_their_rules_and_embeds():

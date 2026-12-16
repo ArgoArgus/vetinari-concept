@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Fill the empty playground/projects repository with the seed copy of this
 # repository's projects/ folder (in the ops image at $PLAYGROUND_SEED_ROOT),
-# pushed by the platform bot. After that,
-# Gitea is where pipelines and apps change: through pull requests. Does
-# nothing once the repository has a main branch.
+# pushed by the platform bot. Once main exists, brings it up to date with
+# projects/ instead: this repository is the source of truth and Gitea a copy
+# of it, so files that differ are replaced (files only on main, a team's own
+# work, are left alone).
 set -euo pipefail
 domain="$PLAYGROUND_DOMAIN"
 root="${PLAYGROUND_SEED_ROOT:?the seed copy of projects/}"
@@ -19,7 +20,8 @@ url=http://gitea.${PLAYGROUND_NAMESPACE:?}.svc:3000/playground/projects.git
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: token $token"
 
 if [[ -n "$(git ls-remote "$url" refs/heads/main)" ]]; then
-  echo "playground/projects: main exists, nothing to seed"
+  mapfile -t paths < <(cd "$root/projects" && ls -A)
+  playgroundctl publish-projects --update "${paths[@]}"
   exit 0
 fi
 

@@ -8,7 +8,8 @@ example widgets to the projects repository.
     playgroundctl embeds                      the keys, their origins and widgets
     playgroundctl remove-embed <name>
     playgroundctl sync-embeds                 restore OpenBao from the mirror (should it lose its data)
-    playgroundctl publish-projects <path>...  put files of projects/ on main that aren't there yet
+    playgroundctl publish-projects [--update] <path>...  put files of projects/ on main (--update: also replace
+        the ones that differ: this repository is the source, the projects repository a copy of it)
         [--from DIR] [--update]                (a set laid out like projects/, e.g. the demo's; --update
                                                also replaces files of the set that differ on main)
     playgroundctl unpublish-projects --from DIR <path>...  remove that set's files from main
@@ -305,7 +306,7 @@ def files_under(root: Path, paths: list[str], relative: bool = True) -> list[Pat
 
 def project_files(a: argparse.Namespace) -> list[tuple[str, Path]]:
     """(path in the repository, file here) for the paths asked for: from projects/ (the team's seed), or
-    with --from from a set laid out the same way (the demo's demo/projects)."""
+    with --from from a folder laid out the same way."""
     if getattr(a, "src", None):
         root = Path(a.src)
         if not root.is_dir():
@@ -344,9 +345,6 @@ def _summary(verb: str, rels: list[str]) -> str:
 def cmd_publish_projects(a: argparse.Namespace) -> None:
     # Called from other commands too (bootstrap-ci) with only paths: the options default off.
     a.src, a.update = getattr(a, "src", None), getattr(a, "update", False)
-    if a.update and not a.src:
-        raise b.CommandError("--update is for a set the platform owns (--from DIR); the team's files change "
-                             "through pull requests")
     files = project_files(a)
     where = a.src or "projects"
     if not files:
@@ -372,8 +370,7 @@ def cmd_publish_projects(a: argparse.Namespace) -> None:
     for attempt in range(3):
         ops = changes()
         if not ops:
-            say(f"projects: all {len(files)} file(s) already on main"
-                + ("" if a.update else " (changes go through pull requests)"))
+            say(f"projects: all {len(files)} file(s) already on main")
             return
         added = [o["path"] for o in ops if o["operation"] == "create"]
         updated = [o["path"] for o in ops if o["operation"] == "update"]
@@ -443,12 +440,13 @@ def add_parsers(sub) -> None:
     sp.set_defaults(fn=cmd_remove_embed)
     sub.add_parser("embeds", help="list embed keys").set_defaults(fn=cmd_embeds)
     sub.add_parser("sync-embeds", help="restore embed keys to OpenBao from the mirror").set_defaults(fn=cmd_sync_embeds)
-    sp = sub.add_parser("publish-projects", help="add files of projects/<path> that main doesn't have yet")
+    sp = sub.add_parser("publish-projects", help="add files of projects/<path> that main doesn't have yet "
+                        "(--update: and replace the ones that differ)")
     sp.add_argument("paths", nargs="+")
     sp.add_argument("--from", dest="src", metavar="DIR",
                     help="a set laid out like projects/ (e.g. the demo's), instead of projects/")
     sp.add_argument("--update", action="store_true",
-                    help="with --from: also replace the set's files that differ on main")
+                    help="also replace the files that differ on main (this repository is the source of truth)")
     sp.set_defaults(fn=cmd_publish_projects)
     sp = sub.add_parser("unpublish-projects", help="remove a set's files (--from DIR) from main")
     sp.add_argument("paths", nargs="+")

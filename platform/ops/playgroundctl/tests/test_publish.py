@@ -86,9 +86,15 @@ def test_update_replaces_the_sets_changed_files_and_nothing_else(gitea, demo_set
     assert len(gitea.commits) == 1
 
 
-def test_update_needs_a_set(gitea):
-    with pytest.raises(b.CommandError, match="--from"):
-        w.cmd_publish_projects(args(update=True))
+def test_update_brings_main_up_to_date_with_projects(gitea, tmp_path, monkeypatch):
+    seed = tmp_path / "seed"
+    (seed / "projects" / "widgets").mkdir(parents=True)
+    (seed / "projects" / "widgets" / "scopes.py").write_text("# the repo's, newer\n")
+    monkeypatch.setenv("PLAYGROUND_SEED_ROOT", str(seed))
+    monkeypatch.chdir(tmp_path)
+    w.cmd_publish_projects(args(update=True))
+    assert gitea.main["widgets/scopes.py"] == b"# the repo's, newer\n"
+    assert gitea.main["widgets/demo_card.py"] == b"old\n"            # only on main: left alone
 
 
 def test_unpublish_removes_only_the_sets_files(gitea, demo_set):

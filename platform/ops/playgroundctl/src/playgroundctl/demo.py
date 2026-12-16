@@ -110,11 +110,16 @@ def embed_args(name: str) -> argparse.Namespace:
         tenants=["demo:*"] if e["tenant"] else [], secret_to=e.get("secret_to"), unscoped=not e["tenant"])
 
 
+# The demo's files in projects/ (the copy of the projects repository; demo-remove takes exactly these off main).
+DEMO_FILES = ["widgets/demo_locations.py", "widgets/demo_admin.py", "widgets/demo_products.py",
+              "widgets/scopes_demo.py", "pipelines/pipelines/assets/demo_tenants.py",
+              "pipelines/pipelines/assets/demo_location_measurement.py"]
+
+
 def files_root() -> Path:
-    """The demo's files for the projects repository, laid out like projects/: in the ops image
-    (PLAYGROUND_SEED_ROOT/demo/projects), or demo/projects of this checkout."""
+    """projects/: in the ops image (PLAYGROUND_SEED_ROOT/projects), or of this checkout."""
     seed = os.environ.get("PLAYGROUND_SEED_ROOT")
-    return Path(seed) / "demo" / "projects" if seed else Path("demo") / "projects"
+    return Path(seed) / "projects" if seed else Path("projects")
 
 
 def dashboards_root() -> Path:
@@ -123,9 +128,9 @@ def dashboards_root() -> Path:
 
 
 def publish_dashboards(add_only: bool = False) -> None:
-    """The demo's dashboards and their rules (added if missing). add_only (the chart's hook): only dashboards that
-    don't exist yet, as once there the gallery's builder owns them (and a hook's image can be older than them).
-    Else (from a checkout) a file that changed becomes a new version, over any edits made in the builder."""
+    """The demo's dashboards and their rules. demo/dashboards is their source: a file that changed becomes a new
+    published version, over any edits made in the builder (an unchanged one is left as it is). add_only: only
+    dashboards that don't exist yet."""
     root = dashboards_root()
     have = set(b.psql("SELECT name FROM dashboards.dashboards").split()) if add_only else set()
     for name, rules in DASHBOARDS.items():
@@ -142,7 +147,7 @@ def publish_dashboards(add_only: bool = False) -> None:
 
 
 def publish_args(root: Path, update: bool = True) -> argparse.Namespace:
-    return argparse.Namespace(paths=sorted(p.name for p in root.iterdir()), src=str(root), update=update)
+    return argparse.Namespace(paths=list(DEMO_FILES), src=str(root), update=update)
 
 
 def say(msg: str) -> None:
@@ -451,17 +456,22 @@ def start_automation(timeout: int = 720) -> str:
         time.sleep(20)
 
 
-def wait_for_widgets(timeout: int = 180) -> None:
-    """The widget server syncs main every few seconds; the embeds name its demo widgets."""
+def wait_for_widgets(root: Path, timeout: int = 180) -> None:
+    """The widget server syncs main every few seconds; the dashboards are checked against, and the embeds name,
+    its demo widgets: wait until its copy has every widget file of the set, as it is here."""
+    files = {Path(f).name: (root / f).read_bytes() for f in DEMO_FILES if f.startswith("widgets/")}
     deadline = time.time() + timeout
-    want = set(EMBEDS["demo-internal"]["widgets"])
     while time.time() < deadline:
-        out = b.run(["kubectl", "-n", "vetinari", "exec", "deploy/widgets", "--", "sh", "-c",
-                     "ls /git/repo/current/widgets/"], check=False).stdout
-        if {"demo_locations.py", "demo_admin.py"} <= set(out.split()):
+        if all(widget_file(name) == data for name, data in files.items()):
             return
         time.sleep(5)
-    say(f"demo: the widget server hasn't synced the demo widgets ({', '.join(sorted(want))}) yet; embeds made anyway")
+    say(f"demo: the widget server hasn't synced the demo widgets ({', '.join(files)}) yet; carrying on")
+
+
+def widget_file(name: str) -> bytes | None:
+    proc = b.run(["kubectl", "-n", "vetinari", "exec", "deploy/widgets", "--", "cat",
+                  f"/git/repo/current/widgets/{name}"], check=False)
+    return proc.stdout.encode() if proc.returncode == 0 else None
 
 
 def cmd_demo_publish(a: argparse.Namespace) -> None:
@@ -471,10 +481,10 @@ def cmd_demo_publish(a: argparse.Namespace) -> None:
     if not root.is_dir():
         raise b.CommandError(f"no {root} here (run from the repository's root, or in the ops image)")
     register_tiles()        # first: the widgets name the tile server
-    # The chart's hook adds only what main lacks (--add-only): its copy is the ops image's, which can be older than
-    # main (built before the latest edits), and replacing main from it would undo them. Updates come from a checkout.
+    # This repository is the source: files that differ on main are replaced (the ops image is built from the
+    # checkout before any chart upgrades, so the hook's copy is the current one). --add-only: only what main lacks.
     widgets.cmd_publish_projects(publish_args(root, update=not getattr(a, "add_only", False)))
-    wait_for_widgets()
+    wait_for_widgets(root)
     publish_dashboards(add_only=getattr(a, "add_only", False))    # before the embeds that list them
     for name in EMBEDS:
         widgets.cmd_add_embed(embed_args(name))
@@ -541,7 +551,7 @@ def add_parsers(sub) -> None:
     sp = sub.add_parser("demo-publish", help="put the demo's pipeline and widgets on main of the projects repository "
                         "(replacing older versions of them), register Martin and the embeds")
     sp.add_argument("--add-only", action="store_true",
-                    help="only add files main lacks (the chart's hook: its copy may be older than main)")
+                    help="only add files and dashboards that aren't there yet (by default, ones that differ are replaced)")
     sp.set_defaults(fn=cmd_demo_publish)
     sp = sub.add_parser("demo-remove", help="remove what demo-setup and demo-publish made (asks first)")
     sp.add_argument("--yes", action="store_true", help="don't ask")

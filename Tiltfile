@@ -130,7 +130,7 @@ helm_resource('external-secrets', 'external-secrets', release_name='external-sec
 # deploy/validate.sh sets VETINARI_TILTFILE_DRY: it evaluates this file without a registry, so no build.
 OPS_PATHS = ['platform/ops/Dockerfile', 'platform/ops/Dockerfile.dockerignore', 'platform/ops/bin',
              'platform/ops/playgroundctl/pyproject.toml', 'platform/ops/playgroundctl/src', 'projects',
-             'demo/projects', 'demo/dashboards', 'deploy/ops-image.sh']
+             'demo/dashboards', 'deploy/ops-image.sh']
 for p in OPS_PATHS:
     watch_file(p)
 OPS_TAG = str(local('bash deploy/ops-image.sh tag', quiet=True, echo_off=True)).strip()

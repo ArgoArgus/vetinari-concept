@@ -24,9 +24,11 @@ sources. Agreed on 15 December 2026; `OUTSTANDING.md` (section 2) tracks it.
    and `dataset` in any widget file; a single file's `run()` now also loads
    the `scopes_*.py` and `datasets_*.py` next to it. The demo ships
    `scopes_demo.py` and never edits the team's files.
-2. `playgroundctl publish-projects --from DIR [--update]` (a set laid out like
-   `projects/`, e.g. `demo/projects/`; `--update` replaces the set's files
-   that differ on main) and `unpublish-projects --from DIR`.
+2. `playgroundctl publish-projects [--from DIR] [--update]` (`--update`
+   replaces files that differ on main) and `unpublish-projects --from DIR`.
+   The demo's files live in `projects/` like everything else in the projects
+   repository (`DEMO_FILES` in `playgroundctl/demo.py` lists them):
+   `projects/` is the source, Gitea's main a copy of it.
 3. The name `demo` is reserved (`RESERVED`, `playgroundctl/cli.py`).
 4. Mapbox: Tilt already passes `MAPBOX_TOKEN` / `MAPBOX_TOKEN_FILE` to
    `deploy/mapbox-token.sh`; `task mapbox-token` puts the token in OpenBao

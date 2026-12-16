@@ -16,7 +16,7 @@ from playground_helpers.widgets import _scope
 from playground_helpers.widgets._widget import lookup
 
 ROOT = pathlib.Path(__file__).parents[2]
-WIDGETS = ROOT / "demo" / "projects" / "widgets"
+WIDGETS = ROOT / "projects" / "widgets"
 _spec = importlib.util.spec_from_file_location("demo_seed_p", ROOT / "charts/vetinari-demo/files/seed/demo_seed.py")
 S = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(S)

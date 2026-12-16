@@ -9,7 +9,7 @@ import pytest
 from playground_helpers import widgets as w
 from playground_helpers.widgets import _scope
 
-WIDGETS = pathlib.Path(__file__).parents[1] / "projects" / "widgets"
+WIDGETS = pathlib.Path(__file__).parents[2] / "projects" / "widgets"
 LOC = "5c9ae3dd-07e3-5f9d-952a-56181a2fe9b8"
 HARBOR = _scope.Scope(tenant="demo:harbor-foods", version="1",
                       grants={"region": ("north", "central"), "location_type": ("shop", "kiosk")})

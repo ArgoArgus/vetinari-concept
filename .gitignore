@@ -35,3 +35,6 @@ __pycache__/
 charts/*/charts/
 charts/*/Chart.lock
 platform/widgets-server/playground_widgets_server/static/build/
+
+# local backups of cluster state
+/.backups/

@@ -4,7 +4,6 @@
 !platform/ops/playgroundctl/pyproject.toml
 !platform/ops/playgroundctl/src
 !projects
-!demo/projects
 !demo/dashboards
 **/__pycache__
 **/.venv

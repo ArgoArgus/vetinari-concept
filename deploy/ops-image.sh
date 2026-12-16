@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 
 # The build context's files (platform/ops/Dockerfile.dockerignore lets in these, less caches).
 PATHS=(platform/ops/Dockerfile platform/ops/Dockerfile.dockerignore platform/ops/bin
-       platform/ops/playgroundctl/pyproject.toml platform/ops/playgroundctl/src projects demo/projects demo/dashboards)
+       platform/ops/playgroundctl/pyproject.toml platform/ops/playgroundctl/src projects demo/dashboards)
 
 tag() {
   local h

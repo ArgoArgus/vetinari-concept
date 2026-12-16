@@ -18,7 +18,7 @@ def load(name, path):
     return mod
 
 
-P = load("demo_location_measurement", ROOT / "demo/projects/pipelines/pipelines/assets/demo_location_measurement.py")
+P = load("demo_location_measurement", ROOT / "projects/pipelines/pipelines/assets/demo_location_measurement.py")
 S = load("demo_seed", ROOT / "charts/vetinari-demo/files/seed/demo_seed.py")
 
 L1, L2, L3 = ("00000000-0000-0000-0000-00000000000" + c for c in "123")
@@ -100,7 +100,7 @@ def test_on_the_generated_data_most_locations_get_visits():
     assert len(out[out.origin == "survey"]) == len(locs) * 2 * 2
 
 
-T = load("demo_tenants", ROOT / "demo/projects/pipelines/pipelines/assets/demo_tenants.py")
+T = load("demo_tenants", ROOT / "projects/pipelines/pipelines/assets/demo_tenants.py")
 
 
 def test_the_demo_tenants_have_different_scopes_and_only_demo_ids():
@@ -116,7 +116,7 @@ def test_the_demo_tenants_have_different_scopes_and_only_demo_ids():
 
 
 def test_the_tenants_asset_never_deletes_tenants_and_versions_its_definitions():
-    src = (ROOT / "demo/projects/pipelines/pipelines/assets/demo_tenants.py").read_text()
+    src = (ROOT / "projects/pipelines/pipelines/assets/demo_tenants.py").read_text()
     assert "DELETE FROM entitlements.tenants" not in src and "TRUNCATE" not in src.upper()
     assert "DELETE FROM entitlements.governed_columns" not in src
     assert "t.provider = %(p)s" in src                                  # grants replaced for demo tenants only
