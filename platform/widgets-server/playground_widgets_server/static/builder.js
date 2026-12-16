@@ -367,8 +367,10 @@ function confirmBox(title, body, buttons) {
       ...buttons.map(([label, run, kind]) => h("button", {type: "button", class: kind === "primary" ? C.primary : kind === "danger" ? C.danger : C.btn,
         text: label, onclick: async (e) => {
           if (!run) { dlg.close(); return; }
-          e.currentTarget.disabled = true;
-          try { await run(); dlg.close(); } catch (x) { err.textContent = x.message; e.currentTarget.disabled = false; }
+          const btn = e.currentTarget;      // (gone from the event after an await)
+          btn.disabled = true;
+          err.textContent = "";
+          try { await run(); dlg.close(); } catch (x) { err.textContent = x.message; btn.disabled = false; }
         }}))));
   document.body.append(dlg);
   dlg.showModal();
