@@ -51,7 +51,8 @@ and the wildcard Ingress.
   (it was local only); `9362c60^` has most of it.
 - [ ] Dashboards, planned in `docs/dashboards-plan.md`: built by staff in the gallery (drag and
       drop, a freeform canvas per device type, left/right drawers), stored with versions, assigned
-      to named tenants or whole providers, embedded with `<pg-dashboard>`. In order: storage and the
+      by rules (named tenants, whole providers, tenants granted a value such as an outlet type),
+      embedded with `<pg-dashboard>`. In order: storage and the
       API, `<pg-dashboard>` (the demo page rebuilt on it), assignment, the builder.
 - [ ] Examples to build on real data: a dlt load, GeoParquet in `curated` with
       an app map on it, `llm_embed` with pgvector in a pipeline, a per-source

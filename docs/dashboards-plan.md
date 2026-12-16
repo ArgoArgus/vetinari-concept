@@ -74,7 +74,7 @@ A `dashboards` schema in the platform database (beside `entitlements`), owned by
 | ----- | ---- |
 | `dashboards` | name (unique, like a widget name), title, created by/at, archived (never hard-deleted) |
 | `versions` | dashboard, version number, the JSON, status (`draft` / `published`), by, at, note |
-| `assignments` | dashboard, target kind (`tenant` / `provider`), target, by, at |
+| `assignments` | dashboard, a rule (below), by, at, note |
 
 - Edits save a draft; **publish** makes a new version after validation; embeds show the latest published
   version. Earlier versions stay, so a publish can be rolled back.
@@ -87,15 +87,29 @@ A `dashboards` schema in the platform database (beside `entitlements`), owned by
 
 ## Assignment
 
-Staff assign a dashboard, from its page in the gallery, to **named tenants** and/or **whole tenant
-providers** (every tenant from a provider, e.g. every M360 customer, including ones added later).
+Staff assign a dashboard, from its page in the gallery, with **rules**. A tenant may open the dashboard
+when any of its rules matches; within a rule, every condition must hold:
 
-- Checked when a token is used: a tenant may open a dashboard assigned to its id or to its provider (active
-  tenants only, within their dates, as now). Nothing is copied into `entitlements.grants`, so the providers'
-  rows stay theirs alone (tenants are never wiped; each provider touches only its own rows).
+| Condition | Matches |
+| --------- | ------- |
+| `tenant` | named tenants (`demo:harbor-foods`) |
+| `provider` | every tenant from a provider (e.g. every M360 customer), including ones added later |
+| `grant` | tenants granted a value in a dimension: `location_type` has `shop`, `region` has `north`; any dimension the grants use |
+
+For example, "M360 customers with outlet type shop" is one rule, `provider = m360` and `grant
+location_type has shop`; "Harbor Foods" is another, `tenant = demo:harbor-foods`.
+
+- A tenant granted **all** of a dimension (`*`) matches any value in it: a customer with every outlet type
+  has shops. A rule can say "exactly" to match only tenants granted that value by name.
+- Checked when a token is used, from the tenant and its grants (active tenants only, within their dates, as
+  now), so a grant a provider adds or removes later changes who sees the dashboard with no reassigning.
+  Nothing is copied into `entitlements.grants`, so the providers' rows stay theirs alone (tenants are never
+  wiped; each provider touches only its own rows).
+- Validation: a `grant` condition's dimension must be one the grants use, and the builder offers the values
+  seen in them. The assign screen shows which tenants a rule matches now, before saving.
 - A dashboard assignment lets the tenant use the dashboard's widgets **inside that dashboard**, so its widgets
   needn't also be granted one by one. Outside a dashboard, the `widget` grants apply as now.
-- The tenants page shows each tenant's dashboards and where each comes from (named, or its provider).
+- The tenants page shows each tenant's dashboards and the rule that gives each one.
 
 ## The runtime: `<pg-dashboard>`
 
@@ -154,8 +168,9 @@ Embed keys gain a list of dashboards they may show, as they have for widgets.
    demo, from `demo/`). Unit tests for validation.
 2. **`<pg-dashboard>`:** the canvas, drawers and states, filters, bindings, device types. The demo page is
    rebuilt on it: M360's bar, tabs from `/api/v1/dashboards`, one `<pg-dashboard>`; most of `app.js` goes.
-3. **Assignment:** `assignments`, the token-time check (named and provider), widgets allowed inside an
-   assigned dashboard, the tenants page. The demo tenants get different dashboards.
+3. **Assignment:** `assignments` and their rules (tenant, provider, grant value), the token-time check,
+   widgets allowed inside an assigned dashboard, the tenants page. The demo tenants get different
+   dashboards by rule (e.g. Movement for tenants with the kiosk type).
 4. **The builder:** the list, the canvas and palette, drawers and states, settings and bindings, filters,
    device tabs, preview as a tenant, publish and history, assign. The hand-written demo dashboards are then
    edited in it.
