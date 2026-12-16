@@ -1,7 +1,5 @@
-// @ts-nocheck -- moved from static/*.js as it was (step 1 of docs/web-plan.md); typed module by module next
 // The gallery's shared look and DOM helpers (Tailwind, styles/app.css): the builder and the gallery pages
-// import them (base.html maps /static/ui.js to its versioned URL). Class strings live here as literals so
-// Tailwind finds them.
+// import them (each bundles its own copy). Class strings live here as literals so Tailwind finds them.
 
 // --- the look: class strings for the controls that repeat ---------------------------------------------
 export const INK = "text-on-surface-strong dark:text-on-surface-dark-strong";
@@ -41,29 +39,45 @@ export const C = {
     aria-pressed:hover:bg-cprimary aria-pressed:hover:text-on-cprimary aria-pressed:hover:brightness-110
     dark:aria-pressed:hover:bg-cprimary dark:aria-pressed:hover:text-on-cprimary`,
 };
-export const pill = (kind) => `inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+export const pill = (kind?: "ok" | "warn" | "bad" | ""): string => `inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ${
   kind === "ok" ? "bg-success/15 text-success" : kind === "warn" ? "bg-cdeepOrange/15 text-cdeepOrange"
   : kind === "bad" ? "bg-danger/15 text-danger"
   : `bg-surface-alt ring-1 ring-inset ring-outline ${MUTED} dark:bg-surface-dark dark:ring-outline-dark`}`;
 
+/** What an event handler gets: the event, with its target and currentTarget as the form control they are in
+ *  practice (the DOM types them as plain EventTarget, which helps nobody in a handler). */
+export type Ev = Event & PointerEvent & KeyboardEvent & {
+  target: HTMLInputElement & HTMLElement;
+  currentTarget: HTMLInputElement & HTMLButtonElement & HTMLElement;
+};
+/** Attributes: class, text, on<event> handlers, value, checked; null, undefined and false are left out. */
+export type Attrs = { [handler: `on${string}`]: ((e: Ev) => unknown) | null | undefined } & { [attr: string]: unknown };
+export type Kid = Node | string | number | null | undefined | false | Kid[];
+
 /** An element: attrs (class, text, on<event>, value, checked; null/false left out) and children. */
-export function h(tag, attrs = {}, ...kids) {
-  const n = document.createElement(tag);
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs?: Attrs, ...kids: Kid[]): HTMLElementTagNameMap[K];
+export function h(tag: string, attrs?: Attrs, ...kids: Kid[]): HTMLElement;
+export function h(tag: string, attrs: Attrs = {}, ...kids: Kid[]): HTMLElement {
+  const n = document.createElement(tag) as HTMLElement & { value?: unknown; checked?: boolean };
   for (const [k, v] of Object.entries(attrs)) {
     if (v === null || v === undefined || v === false) continue;
-    if (k === "text") n.textContent = v; else if (k === "class") n.className = v.replace(/\s+/g, " ").trim();
-    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    if (k === "text") n.textContent = String(v); else if (k === "class") n.className = String(v).replace(/\s+/g, " ").trim();
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v as EventListener);
     else if (k === "value") n.value = v; else if (k === "checked") n.checked = !!v;
-    else n.setAttribute(k, v === true ? "" : v);
+    else n.setAttribute(k, v === true ? "" : String(v));
   }
-  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : String(c));
+  for (const c of (kids as unknown[]).flat(Infinity))
+    if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : String(c));
   return n;
 }
-export const clone = (x) => JSON.parse(JSON.stringify(x));
+export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 // replaceChildren writes null as the text "null": leave out the parts a page doesn't have.
-export const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
-export const asList = (v) => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]);
-export const input = (attrs = {}) => h("input", {class: C.input, ...attrs});
-export const select = (attrs = {}, ...options) => h("select", {class: C.input, ...attrs}, ...options);
-export const option = (value, text, selected = false, disabled = false) => h("option", {value, text, selected, disabled});
-export const field = (label, control) => h("label", {class: C.label}, h("span", {text: label}), control);
+export const fill = (el: Element, ...kids: Kid[]): void =>
+  el.replaceChildren(...(kids as unknown[]).flat(Infinity).filter((k): k is Node | string => k !== null && k !== undefined && k !== false)
+    .map((k) => (typeof k === "number" ? String(k) : k as Node | string)));
+export const asList = <T>(v: T | T[] | null | undefined): T[] => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]);
+export const input = (attrs: Attrs = {}): HTMLInputElement => h("input", {class: C.input, ...attrs});
+export const select = (attrs: Attrs = {}, ...options: Kid[]): HTMLSelectElement => h("select", {class: C.input, ...attrs}, ...options);
+export const option = (value: unknown, text: unknown, selected = false, disabled = false): HTMLOptionElement =>
+  h("option", {value, text, selected, disabled});
+export const field = (label: string, control: Kid): HTMLLabelElement => h("label", {class: C.label}, h("span", {text: label}), control);
