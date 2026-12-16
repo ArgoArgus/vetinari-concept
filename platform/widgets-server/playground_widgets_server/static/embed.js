@@ -195,6 +195,11 @@ const CSS = `
 :host([frameless]) .frame { background: transparent; border: 0; padding: 0; }
 /* fill: the widget takes its element's height (the host sizes it, e.g. a full-screen map); a map block stretches. */
 :host([fill]) { display: block; height: 100%; }
+/* In a dashboard cell of a set height: the card reaches the cell's bottom (its content keeps its own size), so the
+   cards of a row end level instead of leaving the canvas showing under the shorter ones. */
+:host([stretch]) { height: 100%; }
+:host([stretch]) .pg { height: 100%; }
+:host([stretch]) .frame { min-height: 100%; box-sizing: border-box; }
 :host([fill]) .pg, :host([fill]) .frame { height: 100%; }
 :host([fill]) .frame { display: flex; flex-direction: column; box-sizing: border-box; }
 :host([fill]) .grid { flex: 1 1 auto; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
@@ -961,7 +966,8 @@ const DASH_CSS = `
 .area { position: relative; flex: 1 1 auto; min-height: 0; }
 .topbar { flex: none; position: relative; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
   padding: 8px 14px; background: var(--_bar); border-bottom: 1px solid var(--_line); backdrop-filter: blur(8px); }
-.canvas { position: absolute; inset: 0; transition: left .2s ease, right .2s ease; }
+/* A canvas taller than the board (rows below the fold) scrolls; the top bar and the drawers stay put. */
+.canvas { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; transition: left .2s ease, right .2s ease; }
 .cell { position: absolute; min-width: 0; }
 .cell.fill > pg-widget { height: 100%; }
 .derived .canvas { display: flex; flex-direction: column; gap: 8px; overflow: auto; padding: 8px; }
@@ -1175,7 +1181,10 @@ class PgDashboard extends HTMLElement {
         cell.style.width = `${(spec.w / GRID) * 100}%`;
         cell.style.top = `${(spec.y || 0) * ROW}px`;
         if (spec.h === "fill") cell.style.bottom = "0";
-        else if (spec.h !== "auto") cell.style.height = `${spec.h * ROW}px`;
+        else if (spec.h !== "auto") {
+          cell.style.height = `${spec.h * ROW}px`;
+          if (node.localName === "pg-widget") node.setAttribute("stretch", "");
+        }
         cell.style.zIndex = String(spec.z || 0);
       }
       cell.append(node);

@@ -599,7 +599,8 @@ def demo_price_position(location_type=None, region=None, category=None, subcateg
                   colors={names[t]: c for t, c in TYPE_COLOURS.items()}, emit={"location_id": "location_id"},
                   option={"yAxis": {"name": "Revenue per m², a month", "nameTextStyle": {"align": "left"}},
                           "series": [{"markLine": {"silent": True, "symbol": "none", "data": [{"xAxis": 100}],
-                                                   "label": {"formatter": "market price"},
+                                                   "label": {"formatter": "market price", "position": "insideStartTop",
+                                                             "color": "#94a3b8"},
                                                    "lineStyle": {"type": "dashed", "color": "#94a3b8"}}}]})
     return [chart, Text(note)] if note else chart
 
@@ -615,8 +616,11 @@ def demo_category_leaderboard(location_type=None, region=None, category=None, su
         return Empty("No sales for this selection in your locations.")
     df["share"] = df.revenue / df.all_revenue.where(df.all_revenue > 0)
     df["where"] = df.location_type + ", " + df.region
-    return Table(df, columns={"name": "Location", "where": "Type, region", "revenue": "A month", "growth": "On last year",
-                              "share": "Of its revenue", "price_index": "Price", "oos": "Out of stock (days)"},
+    columns = {"name": "Location", "where": "Type, region", "revenue": "A month", "growth": "On last year",
+               "share": "Of its revenue", "price_index": "Price", "oos": "Out of stock (days)"}
+    if not (category or subcategory):
+        del columns["share"]                     # everything they sell: always 100%
+    return Table(df, columns=columns,
                  format={"revenue": "currency:ZAR", "growth": "percent:0", "share": "percent:0", "price_index": "decimal:0",
                          "oos": "decimal:1"}, emit={"location_id": "location_id"}, page_size=8)
 

@@ -96,9 +96,11 @@ function option(b, ctx) {
       label: {show: true, color: "#fff", fontSize: 12, overflow: "truncate",
         formatter: (p) => `{n|${p.name}}\n{v|${fmt(p.value, b.format)}}`,
         rich: {n: {fontWeight: 600, fontSize: 12, color: "#fff"}, v: {fontSize: 11, color: "rgba(255,255,255,.85)", padding: [3, 0, 0, 0]}}},
-      upperLabel: {show: true, height: 22, color: "#fff", fontWeight: 700, fontSize: 12},
+      // a group's header: plain text (the label's rich formatter would show its markup here)
+      upperLabel: {show: true, height: 22, color: "#fff", fontWeight: 700, fontSize: 12, overflow: "truncate",
+        formatter: (p) => `${p.name}   ${fmt(p.value, b.format)}`},
       itemStyle: {borderColor: surface},
-      levels: [{itemStyle: {borderWidth: 0, gapWidth: 3, borderColor: surface}},
+      levels: [{itemStyle: {borderWidth: 0, gapWidth: 3, borderColor: surface}, upperLabel: {show: false}},
         {itemStyle: {borderWidth: 3, gapWidth: 1, borderColor: surface, borderColorSaturation: 0.5}, colorSaturation: [0.35, 0.6]},
         {colorSaturation: [0.3, 0.55], itemStyle: {gapWidth: 1, borderColorSaturation: 0.6}}]}]};
     return {...base, tooltip: tip, series: [{type: "sunburst", data, radius: ["14%", "96%"], sort: undefined,
@@ -157,7 +159,8 @@ function option(b, ctx) {
       series: [{type: "graph", layout: "force", data: nodes, links: edges, roam: true, draggable: true,
         categories: groups.map((g, i) => ({name: g, itemStyle: {color: named(g, i)}})),
         top: groups.length > 1 ? 32 : 8, bottom: 8, left: 8, right: 8,
-        force: {repulsion: 260, edgeLength: [50, 150], gravity: 0.09, friction: 0.15},
+        // enough pull to the middle that loosely linked nodes stay in the box
+        force: {repulsion: 200, edgeLength: [40, 120], gravity: 0.22, friction: 0.15},
         emphasis: {focus: "adjacency", lineStyle: {width: 6}}, lineStyle: {color: "source", curveness: 0.18},
         label: {position: "right", color: ink, fontSize: 11, formatter: (p) => display(p.name)},
         itemStyle: {borderColor: surface, borderWidth: 1.5}}]};
