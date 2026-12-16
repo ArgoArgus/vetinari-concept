@@ -218,11 +218,11 @@ def demo_product_pulse(location_type=None, region=None, category=None, subcatego
         "s_selling": list(m.locations), "s_avail": list(avail), "s_lost": list(m.lost),
     }
     keys = ["revenue", "per_loc", "units", "selling", "avail", "lost"]
-    vs = f"vs same {months} months last year"
+    vs = "on a year ago"                   # short: six tiles share a row (the label says which months)
     return Kpi(figures, value=keys, delta=[f"d_{k}" for k in keys], spark=[f"s_{k}" for k in keys],
-               label=[f"Revenue, {span_label(months)}", "Revenue per location (a month)", "Units sold",
-                      "Locations selling it", "On the shelf", "Lost to stock-outs"],
-               caption=[vs, vs, vs, "last month, vs a year before", "of days, vs a year before", vs],
+               label=[f"Revenue, {span_label(months)}", "Per location, a month", "Units sold",
+                      "Locations selling", "On the shelf", "Lost to stock-outs"],
+               caption=[vs, vs, vs, vs, "of days, on a year ago", vs],
                format=[MONEY, MONEY, "compact", "int", "percent:1", MONEY],
                delta_format=["percent:1"] * 5 + ["percent:1"], good=["up"] * 5 + ["down"], span="full")
 

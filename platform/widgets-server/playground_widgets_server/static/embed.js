@@ -195,11 +195,13 @@ const CSS = `
 :host([frameless]) .frame { background: transparent; border: 0; padding: 0; }
 /* fill: the widget takes its element's height (the host sizes it, e.g. a full-screen map); a map block stretches. */
 :host([fill]) { display: block; height: 100%; }
-/* In a dashboard cell of a set height: the card reaches the cell's bottom (its content keeps its own size), so the
-   cards of a row end level instead of leaving the canvas showing under the shorter ones. */
+/* In a dashboard cell of a set height: the card is the cell's size, so the cards of a row end level, and content
+   taller than the cell (a narrower screen wraps text) scrolls inside the card instead of running under the next. */
 :host([stretch]) { height: 100%; }
 :host([stretch]) .pg { height: 100%; }
-:host([stretch]) .frame { min-height: 100%; box-sizing: border-box; }
+:host([stretch]) .frame { height: 100%; box-sizing: border-box; overflow: auto; scrollbar-width: thin;
+  scrollbar-color: transparent transparent; }
+:host([stretch]:hover) .frame { scrollbar-color: color-mix(in srgb, var(--_muted) 45%, transparent) transparent; }
 :host([fill]) .pg, :host([fill]) .frame { height: 100%; }
 :host([fill]) .frame { display: flex; flex-direction: column; box-sizing: border-box; }
 :host([fill]) .grid { flex: 1 1 auto; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
@@ -222,9 +224,11 @@ const CSS = `
 .kpi-item { background: var(--_surface-2); border: 1px solid var(--_line); border-radius: calc(var(--_radius) - 2px);
   padding: 10px 12px; min-width: 0; border-left: 3px solid var(--_primary); }
 .kpi-label { font-size: 12px; color: var(--_muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.kpi-value { font-size: 22px; font-weight: 700; color: var(--_ink); letter-spacing: -0.02em; line-height: 1.2;
-  overflow-wrap: break-word; }
-.kpi-value.words { font-size: 17px; letter-spacing: -0.01em; line-height: 1.3; hyphens: auto; }
+.kpi-item { container-type: inline-size; }
+/* A figure never breaks ("ZAR 175.6 / M"): it shrinks with its tile instead. */
+.kpi-value { font-size: clamp(15px, 15cqi, 22px); font-weight: 700; color: var(--_ink); letter-spacing: -0.02em;
+  line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kpi-value.words { font-size: 17px; letter-spacing: -0.01em; line-height: 1.3; hyphens: auto; white-space: normal; }
 .kpi-caption { font-size: 12px; color: var(--_muted); margin-top: 2px; }
 .delta { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .delta.good, .spark.good { color: var(--_good); } .delta.bad, .spark.bad { color: var(--_bad); }
@@ -970,6 +974,9 @@ const DASH_CSS = `
 .canvas { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; transition: left .2s ease, right .2s ease; }
 .cell { position: absolute; min-width: 0; }
 .cell.fill > pg-widget { height: 100%; }
+/* A gutter between cards: a framed widget in a cell of a set height sits inset from the cell's edges (the builder
+   draws the same inset, CARD_GAP). Frameless widgets (over a map, say) keep their cell's exact edges. */
+.cell.card { padding: 5px; box-sizing: border-box; }
 .derived .canvas { display: flex; flex-direction: column; gap: 8px; overflow: auto; padding: 8px; }
 .derived .cell { position: relative; inset: auto !important; width: auto !important; height: auto !important; }
 .derived .cell.fill { flex: 1 1 auto; min-height: 320px; margin: -8px -8px 0; }
@@ -1183,7 +1190,10 @@ class PgDashboard extends HTMLElement {
         if (spec.h === "fill") cell.style.bottom = "0";
         else if (spec.h !== "auto") {
           cell.style.height = `${spec.h * ROW}px`;
-          if (node.localName === "pg-widget") node.setAttribute("stretch", "");
+          if (node.localName === "pg-widget") {
+            node.setAttribute("stretch", "");
+            if (!node.hasAttribute("frameless")) cell.classList.add("card");   // the gutter is between framed cards
+          }
         }
         cell.style.zIndex = String(spec.z || 0);
       }

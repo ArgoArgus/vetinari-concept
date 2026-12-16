@@ -355,7 +355,7 @@ function renderToolbar() {
     h("span", {class: pill(S.layout.audience === "tenant" ? "ok" : ""), text: S.layout.audience === "tenant" ? "for tenants" : "internal"}),
     h("span", {id: "b-ver", class: "flex shrink-0 gap-1.5"}, ...versionPills()),
     h("span", {class: "flex-1"}),
-    seg(DEVICES.map((d) => [d, d[0].toUpperCase() + d.slice(1)]), S.device, (d) => { S.device = d; S.sel = null; render(); }),
+    seg(DEVICES.map((d) => [d, d[0].toUpperCase() + d.slice(1)]), S.device, (d) => { S.device = d; S.sel = null; S.scrollTop = 0; render(); }),
     seg([["edit", "Edit"], ["preview", "Preview"]], S.mode, async (m) => { await save(); S.mode = m; render(); }),
     S.mode === "preview" && S.layout.audience === "tenant" ? tenantSel : null,
     h("span", {id: "b-save"}),
@@ -639,7 +639,10 @@ function defaults(spec) {
   const m = spec.widget && meta(spec.widget);
   const map = m && ((m.tags || []).includes("map") || m.kind === "picker" && /map/.test(m.name));
   if (spec.kind === "filters") return {w: 8, h: "auto", attrs: {}};
-  if (map) return {w: GRID, h: "fill", attrs: {fill: true, frameless: true, header: "none", "map-controls": "bottom-left"}};
+  // A map on an empty canvas is its background (full screen, no frame); among other cards, one more framed card.
+  const cards = (lay().canvas || []).filter((c) => c.kind !== "filters");
+  if (map && !cards.length) return {w: GRID, h: "fill", attrs: {fill: true, frameless: true, header: "none", "map-controls": "bottom-left"}};
+  if (map) return {w: 24, h: 60, attrs: {}};
   return {w: 16, h: 40, attrs: {}};
 }
 
@@ -711,7 +714,13 @@ function renderStage() {
       lay()[side] = {width: 380, mode: "overlay", open: true, states: [{id: "default", title: "", when: null, items: []}]};
       S.sel = {kind: "drawer", side};
     })}));
-  bar.append(h("span", {class: `ml-auto ${C.note}`, text: `${GRID} columns · rows of ${ROW}px · ${fw}×${fh}`}));
+  // A canvas may run below the screen (the page scrolls it): the frame is the screen, and the canvas scrolls in it.
+  const topRows = lay().top ? TOP_H : 0;
+  const usedRows = Math.max(0, ...(lay().canvas || []).filter((c) => typeof c.h === "number").map((c) => (c.y || 0) + c.h));
+  const tall = usedRows * ROW > fh - topRows;
+  const canvasH = Math.max(fh - topRows, (usedRows + (S.editor ? 16 : 0)) * ROW);   // room below, to drag into
+  bar.append(h("span", {class: `ml-auto ${C.note}`, text: `${GRID} columns · rows of ${ROW}px · ${fw}×${fh}`
+    + (tall ? ` · the canvas runs to ${usedRows * ROW + topRows}px and scrolls` : "")}));
 
   // The drawers are edited in panels beside the frame (so they never cover the canvas); on the frame, a dashed
   // outline shows where each will sit. A drawer "beside the canvas" narrows the canvas, as it does in the page.
@@ -730,8 +739,17 @@ function renderStage() {
   S.geo = {col, row: ROW * scale};
   const frame = h("div", {class: `relative shrink-0 overflow-hidden rounded-md border ${C.line} bg-surface shadow-sm dark:bg-surface-dark-alt`,
     style: `width:${fw * scale}px;height:${fh * scale}px`});
-  const canvas = h("div", {class: "js-canvas canvas-grid absolute bottom-0", style: `top:${topH * scale}px;left:${inset.left}px;right:${inset.right}px;--col:${col}px;--row8:${ROW * 4 * scale}px`});
-  frame.append(canvas);
+  const scroller = h("div", {class: "js-scroller absolute inset-x-0 bottom-0 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]",
+    style: `top:${topH * scale}px`, onscroll: () => { S.scrollTop = scroller.scrollTop; }});
+  const canvas = h("div", {class: "js-canvas canvas-grid absolute top-0",
+    style: `height:${canvasH * scale}px;left:${inset.left}px;right:${inset.right}px;--col:${col}px;--row8:${ROW * 4 * scale}px`});
+  scroller.append(canvas);
+  frame.append(scroller);
+  // Where the first screen ends: what a viewer sees before scrolling.
+  if (canvasH > fh - topH) canvas.append(h("div", {class: "pointer-events-none absolute inset-x-0 border-t-2 border-dashed border-cdeepOrange/70",
+    style: `top:${(fh - topH) * scale}px;z-index:800`},
+  h("span", {class: "absolute right-1 -top-5 rounded bg-cdeepOrange/90 px-1.5 py-0.5 text-[10px] font-semibold text-white",
+    text: "bottom of the screen · the page scrolls below"})));
   if (topH) frame.append(topBar(scale));
   canvas.addEventListener("pointerdown", (e) => { if (e.target === canvas) select_(null); });
   for (const spec of lay().canvas || []) canvas.append(box(spec, col, scale, fh - topH));
@@ -742,6 +760,7 @@ function renderStage() {
   else parts.push(h("div", {class: "flex items-start justify-center gap-3"},
     lay().left ? drawerEdit("left", fh * scale) : null, frame, lay().right ? drawerEdit("right", fh * scale) : null));
   fill(stage, ...parts);
+  scroller.scrollTop = S.scrollTop || 0;      // a redraw (an edit) keeps the place
 }
 
 /** Where a drawer sits on the frame: a dashed outline (clicks go through to the canvas below it). */
@@ -782,12 +801,18 @@ function drawerOutline(side, scale, inset, top = 0) {
     text: `${side === "left" ? "Left" : "Right"} drawer · ${inset ? "beside" : "over"} the canvas`}));
 }
 
+/** A framed widget in a cell of a set height sits inset from its cell in the page (the gutter between cards, CARD_GAP
+ *  in embed.js): drawn the same here, so cards placed edge to edge don't look as if they touch. */
+const CARD_GAP = 5;
+const carded = (spec) => !!spec.widget && typeof spec.h === "number" && !(spec.attrs || {}).frameless;
+
 function boxGeometry(el, spec, col, scale, fh) {
-  el.style.left = `${spec.x * col}px`;
-  el.style.width = `${spec.w * col}px`;
-  el.style.top = `${spec.y * ROW * scale}px`;
+  const g = carded(spec) ? CARD_GAP * scale : 0;
+  el.style.left = `${spec.x * col + g}px`;
+  el.style.width = `${spec.w * col - 2 * g}px`;
+  el.style.top = `${spec.y * ROW * scale + g}px`;
   el.style.height = spec.h === "fill" ? `${fh * scale - spec.y * ROW * scale}px` : spec.h === "auto" ? `${12 * ROW * scale}px`
-    : `${spec.h * ROW * scale}px`;
+    : `${spec.h * ROW * scale - 2 * g}px`;
   el.style.zIndex = String(spec.z || 0);
 }
 
@@ -812,7 +837,7 @@ function box(spec, col, scale, fh) {
     return under ? h("span", {class: "shrink-0 rounded bg-cdeepOrange/20 px-1.5 py-0.5 text-[10px] font-semibold text-cdeepOrange",
       text: `+${under} under it`, title: "Items in exactly the same place: see Layers"}) : null;
   })()),
-  h("code", {class: `block truncate font-mono text-[11px] ${C.muted}`, text: `${spec.id}${spec.h === "fill" ? " · fills" : spec.h === "auto" ? " · auto height" : ""}`}),
+  h("code", {class: `block truncate font-mono text-[11px] ${C.muted}`, text: `${spec.id}${spec.h === "fill" ? " · fills" : spec.h === "auto" ? " · auto height" : ""}${spec.widget && (spec.attrs || {}).frameless ? " · no frame" : ""}`}),
   S.editor ? h("div", {class: "resize-handle"}) : null);
   boxGeometry(el, spec, col, scale, fh);
   el.addEventListener("pointerdown", (e) => {
@@ -826,13 +851,20 @@ function box(spec, col, scale, fh) {
     if (!S.editor) return;
     const resizing = e.target.classList.contains("resize-handle");
     // The pointer's start (px, py) apart from the item's own grid place (x, y, w).
-    const start = {...clone(spec), px: e.clientX, py: e.clientY,
+    const scroller = el.closest(".js-scroller");
+    const start = {...clone(spec), px: e.clientX, py: e.clientY, scroll: scroller ? scroller.scrollTop : 0,
       rows: typeof spec.h === "number" ? spec.h : Math.round(el.offsetHeight / (ROW * scale))};
     const before = clone(S.layout);
     el.setPointerCapture(e.pointerId);
     let moved = false;
     const move = (ev) => {
-      const dc = Math.round((ev.clientX - start.px) / col), dr = Math.round((ev.clientY - start.py) / (ROW * scale));
+      if (scroller) {     // near the top or bottom of the visible canvas: scroll it (the item follows)
+        const r = scroller.getBoundingClientRect();
+        if (ev.clientY > r.bottom - 28) scroller.scrollTop += 12;
+        else if (ev.clientY < r.top + 28) scroller.scrollTop -= 12;
+      }
+      const scrolled = scroller ? scroller.scrollTop - start.scroll : 0;
+      const dc = Math.round((ev.clientX - start.px) / col), dr = Math.round((ev.clientY - start.py + scrolled) / (ROW * scale));
       if (!dc && !dr && !moved) return;
       moved = true;
       if (resizing) {
