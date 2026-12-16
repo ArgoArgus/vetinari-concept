@@ -405,6 +405,35 @@ def options_source(d: dict, f: dict, widgets: dict) -> tuple[str | None, object]
     return ("lookup", lookup) if lookup else (None, None)
 
 
+def bound_params(d: dict, f: dict, widgets: dict) -> list[dict]:
+    """The parameters (their descriptions) bound to a filter, on every item of every layout."""
+    out = []
+    for lay in (d.get("layouts") or {}).values():
+        for _, it in _items(lay) if isinstance(lay, dict) else ():
+            for name, b in ((it or {}).get("params") or {}).items() if isinstance(it, dict) else ():
+                if isinstance(b, dict) and b.get("filter") == f.get("id"):
+                    q = next((q for q in (widgets.get(it.get("widget") or "") or {}).get("params") or []
+                              if q["name"] == name), None)
+                    if q:
+                        out.append(q)
+    return out
+
+
+def choice_display(d: dict, f: dict, widgets: dict) -> dict:
+    """How a choices filter shows: `labels` ({value: label}, from the parameters' choices={value: label}) and
+    `default` (the value every bound parameter falls back to when the filter is left empty, if they agree): the
+    empty option then reads as that value ("Last 12 months"), not "All"."""
+    qs = bound_params(d, f, widgets)
+    labels = {}
+    for q in qs:
+        for k, v in (q.get("choice_labels") or {}).items():
+            labels.setdefault(str(k), v)
+    defaults = {str(q.get("default")) for q in qs if q.get("default") is not None}
+    every = qs and all(q.get("default") is not None for q in qs)
+    return {**({"labels": labels} if labels else {}),
+            **({"default": defaults.pop()} if every and len(defaults) == 1 else {})}
+
+
 def lookup_depends(d: dict, src: dict, widgets: dict) -> dict[str, str | None]:
     """The parameters a filter's lookup depends on, and the filter that sets each here ({param: filter id or None}):
     one bound to that parameter on the lookup's own widget, else on any widget, else a filter of that id."""
@@ -440,7 +469,7 @@ def filter_values(d: dict, widgets: dict, scope=None, dimensions: dict | None = 
             choices = [c for c in choices if c in granted] if choices else list(granted)
         elif not choices and dim and scope is None:
             choices = list((dimensions or {}).get(dim) or [])
-        out.append({**f, "values": choices})
+        out.append({**f, "values": choices, **(choice_display(d, f, widgets) if kind == "choices" else {})})
     return out
 
 

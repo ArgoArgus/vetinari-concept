@@ -485,3 +485,19 @@ def test_a_lookup_may_take_the_widget_s_other_parameters():
         @widget(title="Bad", params={"sub": Param(str, required=False, lookup=subs)})
         def bad(sub=None):
             return w.Text("x")
+
+
+def test_choices_with_labels_keep_the_values_and_describe_the_labels():
+    from playground_helpers.widgets import Param
+    p = Param(int, required=False, default=7, choices={1: "Last day", 7: "Last 7 days"})
+    assert p.choices == [1, 7] and p.coerce("7") == 7
+    d = p.describe("days")
+    assert d["choices"] == [1, 7] and d["choice_labels"] == {"1": "Last day", "7": "Last 7 days"}
+    assert "choice_labels" not in Param(str, required=False, choices=["a", "b"]).describe("x")
+
+
+def test_a_map_names_its_data_and_can_focus_on_a_selection():
+    from playground_helpers.widgets import Map
+    out = Map([{"lat": -25.8, "lon": 28.2}], name="Your locations", focus=(28.1, -25.9, 28.3, -25.7)).to_json([])
+    assert out["name"] == "Your locations" and out["focus"] == [[28.1, -25.9], [28.3, -25.7]]
+    assert Map([{"lat": -25.8, "lon": 28.2}]).to_json([])["focus"] is None

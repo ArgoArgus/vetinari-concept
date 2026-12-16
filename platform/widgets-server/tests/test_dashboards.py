@@ -21,6 +21,13 @@ WIDGETS = {
     "demo-area-summary": {"tenant": True, "emits": ["location_id"], "params": P("ward_id", "area", "location_type", "region")},
     "demo-movement-heatmap": {"tenant": True, "emits": ["location_id"], "params": P("days", "location_type", "region")},
     "demo-locations-admin": {"tenant": False, "emits": ["location_id"], "params": []},
+    # Movement's (projects/widgets/demo_market.py; demo/tests check them against the real widgets)
+    "demo-movement-map": {"tenant": True, "emits": ["location_id", "ward_id", "area"],
+                          "params": P("days", "location_type", "region", "category", "subcategory", "ward_id")},
+    "demo-movement-summary": {"tenant": True, "emits": ["ward_id"],
+                              "params": P("days", "location_type", "region", "category", "subcategory")},
+    "demo-market-area": {"tenant": True, "emits": ["category", "location_id"],
+                         "params": P("ward_id", "area", "location_type", "region", "category", "subcategory")},
 }
 
 

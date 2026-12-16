@@ -3,43 +3,229 @@
   "description": "Where people are, where your locations are, and what they sell there. Choose a category or a line: the map shows who sells it, who doesn't, and the busy places with none of yours nearby. Pick a ward or draw an area for its market. Made-up demo data.",
   "audience": "tenant",
   "filters": [
-    {"id": "type", "label": "Type", "dimension": "location_type"},
-    {"id": "region", "label": "Region", "dimension": "region"},
-    {"id": "category", "label": "Category", "follow": {"from": ["overview", "area"], "param": "category"}},
-    {"id": "subcategory", "label": "Subcategory"}
+    {
+      "id": "type",
+      "label": "Type",
+      "dimension": "location_type"
+    },
+    {
+      "id": "region",
+      "label": "Region",
+      "dimension": "region"
+    },
+    {
+      "id": "category",
+      "label": "Category",
+      "follow": {
+        "from": [
+          "overview",
+          "area"
+        ],
+        "param": "category"
+      }
+    },
+    {
+      "id": "subcategory",
+      "label": "Subcategory"
+    }
   ],
   "layouts": {
     "desktop": {
       "canvas": [
-        {"id": "map", "widget": "demo-market-map", "x": 0, "y": 0, "w": 48, "h": "fill", "z": 0,
-         "attrs": {"fill": true, "frameless": true, "header": "none", "map-controls": "bottom-left"},
-         "params": {"location_type": {"filter": "type"}, "region": {"filter": "region"},
-                    "category": {"filter": "category"}, "subcategory": {"filter": "subcategory"}}}
+        {
+          "id": "map",
+          "widget": "demo-market-map",
+          "x": 0,
+          "y": 0,
+          "w": 48,
+          "h": "fill",
+          "z": 0,
+          "attrs": {
+            "fill": true,
+            "frameless": true,
+            "header": "none",
+            "map-controls": "bottom-left"
+          },
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            },
+            "category": {
+              "filter": "category"
+            },
+            "subcategory": {
+              "filter": "subcategory"
+            },
+            "ward_id": {
+              "from": "overview"
+            }
+          }
+        }
       ],
-      "top": {"items": [{"id": "filters", "kind": "filters"}]},
+      "top": {
+        "items": [
+          {
+            "id": "filters",
+            "kind": "filters"
+          }
+        ]
+      },
       "right": {
-        "width": 420, "mode": "overlay", "open": true,
+        "width": 420,
+        "mode": "overlay",
+        "open": true,
         "states": [
-          {"id": "overview", "title": "The market", "when": null,
-           "items": [{"id": "overview", "widget": "demo-market-overview", "attrs": {"frameless": true, "header": "none"},
-                      "params": {"location_type": {"filter": "type"}, "region": {"filter": "region"},
-                                 "category": {"filter": "category"}, "subcategory": {"filter": "subcategory"}}}]},
-          {"id": "location", "title": "Location", "when": {"from": ["map", "overview", "area"], "param": "location_id"},
-           "items": [{"id": "card", "widget": "demo-location-card", "attrs": {"frameless": true, "header": "none"},
-                      "params": {"location_id": {"from": ["map", "overview", "area"]}}},
-                     {"id": "range", "widget": "demo-location-range", "attrs": {"frameless": true, "header": "none"},
-                      "params": {"location_id": {"from": ["map", "overview", "area"]}}},
-                     {"id": "visits", "widget": "demo-visits-trend", "attrs": {"frameless": true},
-                      "params": {"location_id": {"from": ["map", "overview", "area"]}}}]},
-          {"id": "area", "title": "Area", "when": {"from": ["map", "overview"], "param": ["ward_id", "area"]},
-           "items": [{"id": "area", "widget": "demo-market-area", "attrs": {"frameless": true, "header": "none"},
-                      "params": {"ward_id": {"from": ["map", "overview"]}, "area": {"from": "map"},
-                                 "location_type": {"filter": "type"}, "region": {"filter": "region"},
-                                 "category": {"filter": "category"}, "subcategory": {"filter": "subcategory"}}}]}
+          {
+            "id": "overview",
+            "title": "The market",
+            "when": null,
+            "items": [
+              {
+                "id": "overview",
+                "widget": "demo-market-overview",
+                "attrs": {
+                  "frameless": true,
+                  "header": "none"
+                },
+                "params": {
+                  "location_type": {
+                    "filter": "type"
+                  },
+                  "region": {
+                    "filter": "region"
+                  },
+                  "category": {
+                    "filter": "category"
+                  },
+                  "subcategory": {
+                    "filter": "subcategory"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "location",
+            "title": "Location",
+            "when": {
+              "from": [
+                "map",
+                "overview",
+                "area"
+              ],
+              "param": "location_id"
+            },
+            "items": [
+              {
+                "id": "card",
+                "widget": "demo-location-card",
+                "attrs": {
+                  "frameless": true,
+                  "header": "none"
+                },
+                "params": {
+                  "location_id": {
+                    "from": [
+                      "map",
+                      "overview",
+                      "area"
+                    ]
+                  }
+                }
+              },
+              {
+                "id": "range",
+                "widget": "demo-location-range",
+                "attrs": {
+                  "frameless": true,
+                  "header": "none"
+                },
+                "params": {
+                  "location_id": {
+                    "from": [
+                      "map",
+                      "overview",
+                      "area"
+                    ]
+                  }
+                }
+              },
+              {
+                "id": "visits",
+                "widget": "demo-visits-trend",
+                "attrs": {
+                  "frameless": true
+                },
+                "params": {
+                  "location_id": {
+                    "from": [
+                      "map",
+                      "overview",
+                      "area"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "area",
+            "title": "Area",
+            "when": {
+              "from": [
+                "map",
+                "overview"
+              ],
+              "param": [
+                "ward_id",
+                "area"
+              ]
+            },
+            "items": [
+              {
+                "id": "area",
+                "widget": "demo-market-area",
+                "attrs": {
+                  "frameless": true,
+                  "header": "none"
+                },
+                "params": {
+                  "ward_id": {
+                    "from": [
+                      "map",
+                      "overview"
+                    ]
+                  },
+                  "area": {
+                    "from": "map"
+                  },
+                  "location_type": {
+                    "filter": "type"
+                  },
+                  "region": {
+                    "filter": "region"
+                  },
+                  "category": {
+                    "filter": "category"
+                  },
+                  "subcategory": {
+                    "filter": "subcategory"
+                  }
+                }
+              }
+            ]
+          }
         ]
       }
     },
-    "tablet": {"derived_from": "desktop"},
-    "phone": {"derived_from": "desktop"}
+    "tablet": {
+      "derived_from": "desktop"
+    },
+    "phone": {
+      "derived_from": "desktop"
+    }
   }
 }

@@ -341,6 +341,11 @@ button:disabled { opacity: .4; cursor: default; }
 .pg-toolbar button { position: relative; display: grid; place-items: center; border: 0; border-radius: 8px; padding: 8px 12px;
   background: rgba(255, 255, 255, .85); color: #404040; cursor: pointer; transition: background .2s, color .2s, box-shadow .2s; }
 .pg-toolbar button svg { width: 20px; height: 20px; }
+.pg-toolbar button:has(span) { display: flex; gap: 6px; font: 600 12px var(--_font); }
+/* A drawer over the map (a dashboard's overlay drawer): its controls, toolbar and credits stay in the part showing. */
+.pg .maplibregl-ctrl-top-right, .pg .maplibregl-ctrl-bottom-right { right: var(--pg-inset-right, 0px); transition: right .2s; }
+.pg .maplibregl-ctrl-top-left, .pg .maplibregl-ctrl-bottom-left { left: var(--pg-inset-left, 0px); transition: left .2s; }
+.pg-toolbar, .pg-toolbar-hint { left: calc(50% + (var(--pg-inset-left, 0px) - var(--pg-inset-right, 0px)) / 2); }
 .pg-toolbar button::after { content: ""; position: absolute; left: 12px; right: 12px; bottom: 4px; height: 2px; border-radius: 999px;
   background: var(--_accent); transform: scaleX(0); transition: transform .2s; }
 .pg-toolbar button:hover { background: rgba(0, 0, 0, .05); color: #171717; box-shadow: 0 0 6px rgba(0, 0, 0, .08); }
@@ -1016,8 +1021,18 @@ const DASH_CSS = `
 .filter select:focus-visible, .filter input:focus-visible { outline: 2px solid var(--_accent); outline-offset: 1px; }
 .filter select.set { border-color: var(--_accent); box-shadow: inset 0 0 0 1px var(--_accent); }
 .derived .filters.box { padding: 10px 12px; }
-/* A narrow top bar (a phone): the filters in two columns, label above, a searchable one across both. */
+/* A narrow top bar (a phone): the filters fold behind a button; open, in two columns, label above. */
 .topbar { container-type: inline-size; }
+.topbar .fold { display: none; }
+@container (max-width: 600px) {
+  .topbar .fold { display: inline-flex; align-items: center; gap: 6px; font: 600 13px var(--_font); color: var(--_ink);
+    background: var(--_field); border: 1px solid var(--_line); border-radius: calc(var(--_radius) - 2px); padding: 6px 12px;
+    cursor: pointer; }
+  .topbar .fold::after { content: ""; width: 6px; height: 6px; margin: -3px 0 0 2px; border: solid var(--_muted);
+    border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  .topbar.open .fold::after { transform: rotate(225deg); margin-top: 3px; }
+  .topbar:not(.open) > .filters { display: none; }
+}
 @container (max-width: 600px) {
   .filters.row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; width: 100%; }
   .filters.row .filter { display: grid; gap: 4px; }
@@ -1188,6 +1203,7 @@ class PgDashboard extends HTMLElement {
     if (!lay) { lay = all.desktop; derived = device !== "desktop"; }
     this.current = {device, derived, layout: lay};
     this.items = new Map();     // item id -> {spec, node}
+    this.foldButton = null;
     this.reloads = {};          // filter id -> reloads of its dropdowns' options (filters it depends on changed)
     this.drawers = {};
     const canvas = el("div", {class: "canvas", part: "canvas"});
@@ -1229,7 +1245,20 @@ class PgDashboard extends HTMLElement {
   topbar(spec) {
     const bar = el("div", {class: "topbar", part: "topbar"});
     for (const it of spec.items || []) { const n = this.item(it, "top"); if (n) bar.append(n); }
-    return bar.children.length ? bar : null;
+    if (!bar.children.length) return null;
+    // On a narrow screen the filters fold behind one button (how many are set on it), not a third of the screen.
+    const fold = el("button", {type: "button", class: "fold", part: "filters-toggle", "aria-expanded": "false",
+      onclick: () => { const open = bar.classList.toggle("open"); fold.setAttribute("aria-expanded", String(open)); }});
+    this.foldButton = fold;
+    this.foldCount();
+    bar.prepend(fold);
+    return bar;
+  }
+
+  foldCount() {
+    if (!this.foldButton) return;
+    const n = Object.values(this.filterValues || {}).filter((v) => v !== null && v !== undefined && v !== "").length;
+    this.foldButton.textContent = n ? `Filters · ${n} set` : "Filters";
   }
 
   /** A canvas, top bar or drawer item: a <pg-widget> (no name yet) or filters; null if the viewer can't use it. */
@@ -1300,6 +1329,15 @@ class PgDashboard extends HTMLElement {
     const empty = ![...d.bodies[d.current].children].some((c) => !c.hidden);
     d.node.hidden = empty;
     if (d.mode === "push") d.canvas.style[side] = !empty && d.open ? `${d.width}px` : "0";
+    this.inset(side);
+  }
+
+  /** A drawer over the canvas (overlay): the width it covers, as --pg-inset-<side> on the canvas, so a map under
+   *  it keeps its buttons, legend and credits in the part still showing. */
+  inset(side) {
+    const d = this.drawers[side];
+    const covers = d.mode === "overlay" && d.open && !d.node.hidden;
+    d.canvas.style.setProperty(`--pg-inset-${side}`, covers ? `${d.width}px` : "0px");
   }
 
   /** Filters as dropdowns ("All" first): a box on the canvas, a column in a drawer, a row in the top bar. A
@@ -1318,11 +1356,16 @@ class PgDashboard extends HTMLElement {
 
   filterNode(f) {
     const sel = el("select", {"data-filter": f.id, "aria-label": f.label || f.id, onchange: () => this.pick(f, sel.value || null)});
-    const all = () => el("option", {value: "", text: "All"});
+    // Left empty, the widgets take their own default: the empty option then says what that is ("Last 12 months"),
+    // and the default isn't listed twice; with no shared default, empty means "All".
+    const named = (v) => (f.labels && f.labels[String(v)]) ?? String(v);
+    const dflt = f.default !== undefined && f.default !== null ? String(f.default) : null;
+    const all = () => el("option", {value: "", text: dflt !== null ? named(dflt) : "All"});
     const pick = el("span", {class: "pick"}, el("span", {class: "drop"}, sel));
     const setOptions = (rows) => {
       const now = this.filterValues[f.id] || "";
-      const opts = [all(), ...rows.map((r) => el("option", {value: String(r.value), text: String(r.label ?? r.value)}))];
+      const opts = [all(), ...rows.filter((r) => dflt === null || String(r.value) !== dflt)
+        .map((r) => el("option", {value: String(r.value), text: String(r.label ?? r.value)}))];
       if (now && !rows.some((r) => String(r.value) === now)) opts.push(el("option", {value: now, text: this.filterLabels?.[f.id] || now}));
       sel.replaceChildren(...opts);
       sel.value = now;
@@ -1363,7 +1406,7 @@ class PgDashboard extends HTMLElement {
       setOptions([]);
       load();
       if (f.depends) ((this.reloads ||= {})[f.id] ||= []).push(() => load(search?.value.trim() || "", {narrowed: true}));
-    } else setOptions(f.values.map((v) => ({value: v, label: v})));
+    } else setOptions(f.values.map((v) => ({value: v, label: named(v)})));
     return el("label", {class: "filter", part: "filter"}, el("span", {text: f.label || f.id}), pick);
   }
 
@@ -1383,6 +1426,7 @@ class PgDashboard extends HTMLElement {
       s.classList.toggle("set", !!v);
       if (v && s.selectedOptions[0]) this.filterLabels[f.id] = s.selectedOptions[0].textContent;
     });
+    this.foldCount();
     this.rebind((spec) => Object.values(spec.params || {}).some((b) => b && b.filter === f.id));
     for (const side of Object.keys(this.drawers)) this.show(side, this.drawers[side].home);
     this.emit("filter", {filter: f.id, dimension: f.dimension || null, value: v});
@@ -1415,6 +1459,7 @@ class PgDashboard extends HTMLElement {
     d.toggle.setAttribute("aria-label", open ? "Hide" : "Show");
     d.toggle.setAttribute("aria-expanded", String(open));
     if (d.mode === "push") d.canvas.style[side] = open && !d.node.hidden ? `${d.width}px` : "0";
+    this.inset(side);
   }
 
   /** Show one of a drawer's states (its widgets made on first show; the others' hidden, so they don't fetch). */

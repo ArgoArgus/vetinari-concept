@@ -104,7 +104,8 @@ def subcategory_param():
 
 
 def months_param():
-    return Param(int, label="Months", required=False, default=12, choices=[3, 6, 12],
+    return Param(int, label="Months", required=False, default=12,
+                 choices={3: "Last 3 months", 6: "Last 6 months", 12: "Last 12 months"},
                  help="How many recent months the figures cover (compared with the same months a year before)")
 
 
@@ -230,7 +231,8 @@ def demo_product_pulse(location_type=None, region=None, category=None, subcatego
 @widget(title="Demo category mix", category=CATEGORY, kind="picker", tags=["demo", "products"], tenant=True,
         emits=["category", "subcategory"], columns=1,
         params=params("location_type", "region", "category", "months",
-                      view=Param(str, label="View", required=False, default="treemap", choices=["treemap", "sunburst"])))
+                      view=Param(str, label="View", required=False, default="treemap",
+                                 choices={"treemap": "Treemap", "sunburst": "Sunburst"})))
 def demo_category_mix(location_type=None, region=None, category=None, months=12, view="treemap"):
     """Where the money is: revenue by category and line over the months chosen, as a treemap or a sunburst.
     Click a category or a line to select it. With a Category chosen, its lines only."""
@@ -464,7 +466,8 @@ def gaps(df: pd.DataFrame) -> pd.DataFrame:
         emits=["location_id", "ward_id"], columns=1,
         params=params("location_type", "region", "category", "subcategory", "months",
                       show=Param(str, label="Show", required=False, default="revenue",
-                                 choices=["revenue", "growth", "gaps"])))
+                                 choices={"revenue": "What they take", "growth": "Growth on last year",
+                                          "gaps": "Gaps in the range"})))
 def demo_range_map(location_type=None, region=None, category=None, subcategory=None, months=12, show="revenue"):
     """Your locations on the map for what is chosen: bubbles by revenue (coloured by type), by growth on a year
     before, or the gaps: locations that don't sell it though most of their peers (the same type, same region)
@@ -474,9 +477,9 @@ def demo_range_map(location_type=None, region=None, category=None, subcategory=N
     if df.empty:
         return Empty("No demo locations to show.")
     label = selection_label(cat, category, subcategory)
-    wards = [Tiles(TILES, "demo_wards", kind="fill", filters=f, color="region", colors=REGION_COLOURS, opacity=0.07,
+    wards = [Tiles(TILES, "demo_wards", kind="fill", filters=f, color="region", colors=REGION_COLOURS, opacity=0.07, name="Wards",
                    label="name", popup=["region"], emit={"ward_id": "ward_id"}) for f in ward_filters(region)]
-    base = dict(lat="lat", lon="lon", label="name", emit={"location_id": "location_id"}, overlays=wards,
+    base = dict(lat="lat", lon="lon", label="name", emit={"location_id": "location_id"}, overlays=wards, name="Your locations",
                 center=CENTURION, zoom=11.3, height=470, span="full", format=MONEY)
     df["type"] = df.location_type
     df["a_month"] = df.revenue.map(money)

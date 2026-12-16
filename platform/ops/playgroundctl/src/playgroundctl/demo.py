@@ -83,7 +83,8 @@ TENANT_WIDGETS = ["demo-location-map", "demo-location-card", "demo-visits-trend"
                   "demo-category-flow", "demo-basket-network", "demo-range-map", "demo-top-movers",
                   "demo-price-position", "demo-category-leaderboard", "demo-category-insights", "demo-location-range",
                   # the market on the map (widgets/demo_market.py), for Market Map
-                  "demo-market-map", "demo-market-overview", "demo-market-area"]
+                  "demo-market-map", "demo-market-overview", "demo-market-area", "demo-movement-map",
+                  "demo-movement-summary"]
 # The demo's dashboards (demo/dashboards/<name>.json) and their rules: Market Explorer for every demo tenant,
 # Movement for demo tenants granted kiosks (Harbor Foods, not Summit Logistics); Category Pulse and Market Map for every
 # demo tenant; the team's internal one takes none.

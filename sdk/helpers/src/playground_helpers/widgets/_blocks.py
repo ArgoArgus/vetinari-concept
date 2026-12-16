@@ -470,6 +470,7 @@ class Tiles:
     filter: list | None = None
     emit: dict | None = None      # {param: feature property}, e.g. {"station_id": "id"}
     drill: str | None = None      # tile query parameter that takes a clicked feature's id
+    name: str | None = None       # the layer's name in the map's legend and layer switch ("Movement", "Wards")
 
     def to_json(self) -> dict:
         from .. import _bao
@@ -500,7 +501,7 @@ class Tiles:
                 "weight": self.weight, "minzoom": self.minzoom, "maxzoom": self.maxzoom, "label": self.label,
                 "popup": list(self.popup), "opacity": self.opacity, "paint": plain(self.paint) if self.paint else None,
                 "filter": plain(self.filter) if self.filter else None, "emit": dict(self.emit) if self.emit else None,
-                "drill": self.drill}
+                "drill": self.drill, "name": self.name}
 
     def _dataset_json(self) -> dict:
         """Tiles("curated", <dataset>): a registered curated parquet, cut into tiles by the widget server."""
@@ -560,7 +561,10 @@ class Map(Block):
     light to dark by it (`color` is then left out); `shade_colors` gives the
     two ends (default: the page's light surface to its primary colour).
     A legend shows what the colours, shading and sizes mean (`legend=False`
-    leaves it out)."""
+    leaves it out); it is also the layer switch: each overlay (by its Tiles
+    `name`, else its source) and the widget's own data (`name`) can be turned
+    off and on. `focus=(west, south, east, north)` sets the view ahead of
+    fitting the data: a selection (a ward) to zoom to."""
 
     data: Any = None
     lat: str | None = None
@@ -583,6 +587,8 @@ class Map(Block):
     shade_colors: tuple | list | None = None
     format: str | None = None      # how the legend shows size and shade values
     legend: bool = True
+    name: str | None = None        # the widget's own points and shapes, by name in the legend and layer switch
+    focus: tuple | list | None = None   # (west, south, east, north): the view, ahead of fitting the data (a selection)
 
     def to_json(self, warnings):
         out = self._base("map")
@@ -632,7 +638,7 @@ class Map(Block):
                     "layers": plain(list(self.layers)), "height": int(self.height), "zoom": self.zoom,
                     "overlays": [o.to_json() for o in self.overlays],
                     "center": [float(self.center[0]), float(self.center[1])] if self.center else None,
-                    "bounds": _bounds(self.bounds),
+                    "bounds": _bounds(self.bounds), "focus": _bounds(self.focus), "name": self.name,
                     "draw": self.draw,
                     "fullscreen": bool(self.fullscreen),
                     "colored": self.color is not None and self.shade is None,

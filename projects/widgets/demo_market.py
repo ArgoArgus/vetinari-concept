@@ -31,6 +31,7 @@ TILES = "demo-tiles"
 MONEY = "currency:ZAR:compact"
 CELL = 0.004          # degrees: the busy-place grid (~400 m)
 NEAR = 0.006          # degrees: "nearby" (~600 m)
+PERIODS = {1: "Last day", 7: "Last 7 days", 30: "Last 30 days", 90: "Last 90 days"}
 STATUS_COLOURS = {"sells it": "#16a34a", "doesn't sell it": "#94a3b8", "busy, none of yours nearby": "#f97316"}
 
 
@@ -121,6 +122,7 @@ FILTERS = {
     "subcategory": Param(str, label="Subcategory", required=False, lookup=pick_subcategory, tenant_lookup=True,
                          pattern=r"[a-z_]{1,40}", help="A line within a category (soft_drinks, airtime, ...)"),
 }
+PERIOD = Param(int, label="Period", required=False, default=7, choices=PERIODS)   # as demo_locations.py's days
 SELECTION = {
     "ward_id": Param(str, label="Ward", required=False, lookup=pick_ward, scope="demo_ward",
                      help="A made-up ward (W01 to W24)"),
@@ -173,7 +175,7 @@ def locations(location_type=None, region=None, category=None, subcategory=None) 
     return df.merge(v, on="location_id", how="left").fillna({"visits": 0})
 
 
-def unserved(sellers: pd.DataFrame, region=None, limit: int = 40) -> pd.DataFrame:
+def unserved(sellers: pd.DataFrame, region=None, limit: int = 40, days: int = 7) -> pd.DataFrame:
     """The busiest ~400 m places (pings, last 7 days, in the regions you may see) with none of `sellers` within
     ~600 m, and the ward each is in: lat, lon (the cell's corner), pings, ward_id, ward."""
     regions = movement_regions(region)
@@ -181,7 +183,7 @@ def unserved(sellers: pd.DataFrame, region=None, limit: int = 40) -> pd.DataFram
         return pd.DataFrame(columns=["lat", "lon", "pings", "ward_id", "ward"])
     return query("demo", f"""
         with recent as (select geom, pings from movement_density
-                        where day > (select max(day) from movement_density) - 7
+                        where day > (select max(day) from movement_density) - %(days)s
                           {"and region = any(%(regions)s)" if regions is not None else ""}),
              cells as (select ST_SnapToGrid(geom, {CELL}) as g, sum(pings)::int as pings from recent group by 1),
              mine as (select geom from locations where location_id::text = any(%(ids)s))
@@ -189,8 +191,26 @@ def unserved(sellers: pd.DataFrame, region=None, limit: int = 40) -> pd.DataFram
         from cells c left join wards w on ST_Contains(w.geom, ST_Centroid(ST_Expand(c.g, {CELL / 2})))
           {"and w.region = any(%(regions)s)" if regions is not None else ""}
         where not exists (select 1 from mine m where ST_DWithin(m.geom, c.g, {NEAR}))
-        order by c.pings desc limit %(n)s""", ids=list(sellers.location_id), n=limit,
+        order by c.pings desc limit %(n)s""", ids=list(sellers.location_id), n=limit, days=int(days),
                  **({"regions": regions} if regions is not None else {}))
+
+
+CHOSEN = {"the ward chosen": "#e11d48"}
+
+
+def ward_focus(ward_id=None) -> tuple:
+    """A ward chosen in the sidebar: (its bounds to zoom to, a one-row frame with its outline), or (None, empty)."""
+    none = pd.DataFrame(columns=["geometry", "status", "name"])
+    if not ward_id:
+        return None, none
+    w = query("demo", """select name, ST_AsGeoJSON(geom) as gj, ST_XMin(geom) as w, ST_YMin(geom) as s,
+                                ST_XMax(geom) as e, ST_YMax(geom) as n from wards where ward_id = %(w)s""", w=ward_id)
+    if w.empty:
+        return None, none
+    import json
+    r = w.iloc[0]
+    return ((float(r.w), float(r.s), float(r.e), float(r.n)),
+            pd.DataFrame([{"geometry": json.loads(r.gj), "status": "the ward chosen", "name": r["name"]}]))
 
 
 def cell_shape(lat: float, lon: float) -> dict:
@@ -206,36 +226,41 @@ def money(v) -> str:
     return f"R {v:.0f}"
 
 
-def movement_tiles(region=None) -> list[Tiles]:
-    return [Tiles(TILES, "demo_movement", kind="heatmap", weight="pings", filters={**f, "days": 7}, opacity=0.55)
+def movement_tiles(region=None, days: int = 7) -> list[Tiles]:
+    return [Tiles(TILES, "demo_movement", kind="heatmap", weight="pings", filters={**f, "days": days}, opacity=0.55,
+                  name=f"Movement, {PERIODS.get(days, f'last {days} days').lower()}")
             for f in layers(region=region)]
 
 
 def ward_tiles(region=None) -> list[Tiles]:
-    return [Tiles(TILES, "demo_wards", kind="fill", filters=f, color="region", colors=REGION_COLOURS, opacity=0.08,
+    return [Tiles(TILES, "demo_wards", kind="fill", filters=f, color="region", colors=REGION_COLOURS, opacity=0.08, name="Wards",
                   label="name", popup=["region"], emit={"ward_id": "ward_id"}) for f in layers(region=region)]
 
 
 # --- the widgets -----------------------------------------------------------------------------------
 
 @widget(title="Demo market map", category=CATEGORY, kind="picker", tags=["demo", "map", "movement", "products"],
-        tenant=True, emits=["location_id", "ward_id", "area"], columns=1, params=dict(FILTERS))
-def demo_market_map(location_type=None, region=None, category=None, subcategory=None):
+        tenant=True, emits=["location_id", "ward_id", "area"], columns=1,
+        params={**FILTERS, "ward_id": SELECTION["ward_id"]})
+def demo_market_map(location_type=None, region=None, category=None, subcategory=None, ward_id=None):
     """Where people are (last week's movement, as heat) and your locations over it, sized by what they take a
     month. Choose a category or a line: the locations that sell it, the ones that don't, and the busy places with
-    none of yours selling it within ~600 m (orange squares). Click a location or a ward; draw an area."""
+    none of yours selling it within ~600 m (orange squares). Click a location or a ward; draw an area. A ward
+    chosen elsewhere (`ward_id`: the sidebar's lists) is outlined and zoomed to."""
     locs = locations(location_type, region, category, subcategory)
     if locs.empty:
         return Empty("No locations to show.")
     overlays = [*movement_tiles(region), *ward_tiles(region)]
+    focus, chosen_ward = ward_focus(ward_id)
     rows = locs.assign(geometry=[{"type": "Point", "coordinates": [lo, la]} for lo, la in zip(locs.lon, locs.lat)],
                        a_month=locs.revenue.round(0), visits_7_days=locs.visits.astype(int))
     if not (category or subcategory):
         rows["status"] = rows.location_type
-        return Map(rows, geometry="geometry", color="status", colors=TYPE_COLOURS, size="revenue", label="name",
+        return Map(pd.concat([chosen_ward, rows], ignore_index=True), geometry="geometry", color="status",
+                   colors={**TYPE_COLOURS, **CHOSEN}, size="revenue", label="name", name="Your locations",
                    popup=["location_type", "region", "a_month", "visits_7_days"], format=MONEY,
                    emit={"location_id": "location_id"}, overlays=overlays, center=CENTURION, zoom=11.5, height=520,
-                   draw="area", span="full")
+                   draw="area", focus=focus, span="full")
     rows["status"] = rows.sells.map({True: "sells it", False: "doesn't sell it"})
     rows["size"] = rows.revenue.where(rows.sells)
     gaps = unserved(rows[rows.sells], region, limit=30)
@@ -243,11 +268,11 @@ def demo_market_map(location_type=None, region=None, category=None, subcategory=
         gaps = gaps.assign(geometry=[cell_shape(a, o) for a, o in zip(gaps.lat, gaps.lon)],
                            status="busy, none of yours nearby", name=gaps.ward.fillna("Centurion"),
                            pings_7_days=gaps.pings, location_id=None, size=None)
-    shown = pd.concat([gaps, rows], ignore_index=True) if len(gaps) else rows
-    return Map(shown, geometry="geometry", color="status", colors=STATUS_COLOURS, size="size", label="name",
-               popup=[c for c in ("location_type", "a_month", "visits_7_days", "pings_7_days") if c in shown],
+    shown = pd.concat([chosen_ward, *([gaps] if len(gaps) else []), rows], ignore_index=True)
+    return Map(shown, geometry="geometry", color="status", colors={**STATUS_COLOURS, **CHOSEN}, size="size", label="name",
+               name="Your locations", popup=[c for c in ("location_type", "a_month", "visits_7_days", "pings_7_days") if c in shown],
                format=MONEY, emit={"location_id": "location_id"}, overlays=overlays, center=CENTURION, zoom=11.5,
-               height=520, draw="area", span="full")
+               height=520, draw="area", focus=focus, span="full")
 
 
 @widget(title="Demo market overview", category=CATEGORY, kind="summary", tags=["demo", "movement", "products"],
@@ -382,4 +407,87 @@ def demo_market_area(ward_id=None, area=None, location_type=None, region=None, c
                          page_size=10, title=f"Your locations here{' · ' + what if what else ''}"))
     else:
         out.append(Empty("None of your locations is in it."))
+    return out
+
+
+# --- movement -------------------------------------------------------------------------------------
+
+def ward_movement(days: int = 7, region=None) -> pd.DataFrame:
+    """Pings per ward over the last `days` and the `days` before (in the regions you may see): ward_id, ward,
+    region, now, before (None where the data doesn't reach that far back)."""
+    regions = movement_regions(region)
+    if regions == []:
+        return pd.DataFrame(columns=["ward_id", "ward", "region", "now", "before"])
+    rcond = "and region = any(%(regions)s)" if regions is not None else ""
+    wcond = "where w.region = any(%(regions)s)" if regions is not None else ""
+    df = query("demo", f"""
+        with span as (select max(day) as last, min(day) as first from movement_density),
+             cells as (select geom,
+                              sum(pings) filter (where day > (select last from span) - %(days)s)::float8 as now,
+                              sum(pings) filter (where day <= (select last from span) - %(days)s)::float8 as before
+                       from movement_density where day > (select last from span) - 2 * %(days)s {rcond} group by geom)
+        select w.ward_id, w.name as ward, w.region, sum(c.now)::float8 as now, sum(c.before)::float8 as before,
+               (select last - 2 * %(days)s >= first - 1 from span) as complete
+        from cells c join wards w on ST_Contains(w.geom, c.geom) {wcond}
+        group by 1, 2, 3 order by now desc nulls last""", days=int(days),
+               **({"regions": regions} if regions is not None else {}))
+    if len(df):
+        df.loc[~df.complete.astype(bool), "before"] = None
+    return df.drop(columns=["complete"], errors="ignore")
+
+
+@widget(title="Demo movement map", category=CATEGORY, kind="picker", tags=["demo", "map", "movement", "products"],
+        tenant=True, emits=["location_id", "ward_id", "area"], columns=1,
+        params={"days": PERIOD, **FILTERS, "ward_id": SELECTION["ward_id"]})
+def demo_movement_map(days=7, location_type=None, region=None, category=None, subcategory=None, ward_id=None):
+    """Where people are over the period chosen (the movement, as heat) and your locations in it. Choose a
+    category or a line to see which of them sell it. A ward chosen in the sidebar is outlined and zoomed to."""
+    locs = locations(location_type, region, category, subcategory)
+    if locs.empty:
+        return Empty("No locations to show.")
+    focus, chosen_ward = ward_focus(ward_id)
+    rows = locs.assign(geometry=[{"type": "Point", "coordinates": [lo, la]} for lo, la in zip(locs.lon, locs.lat)],
+                       visits_7_days=locs.visits.astype(int))
+    if category or subcategory:
+        rows["status"] = rows.sells.map({True: "sells it", False: "doesn't sell it"})
+        colours = {k: v for k, v in STATUS_COLOURS.items() if k != "busy, none of yours nearby"}
+    else:
+        rows["status"], colours = rows.location_type, TYPE_COLOURS
+    return Map(pd.concat([chosen_ward, rows], ignore_index=True), geometry="geometry", color="status",
+               colors={**colours, **CHOSEN}, label="name", name="Your locations",
+               popup=["location_type", "region", "visits_7_days"], emit={"location_id": "location_id"},
+               overlays=[*movement_tiles(region, days), *ward_tiles(region)], center=CENTURION, zoom=11.5, height=520,
+               draw="area", focus=focus, span="full")
+
+
+@widget(title="Demo movement summary", category=CATEGORY, kind="summary", tags=["demo", "movement", "products"],
+        tenant=True, emits=["ward_id"], columns=1, params={"days": PERIOD, **FILTERS})
+def demo_movement_summary(days=7, location_type=None, region=None, category=None, subcategory=None):
+    """How busy it is over the period chosen against the period before, the busiest wards (click one for its
+    market), and with a category or line chosen, the busy wards with nowhere of yours to buy it."""
+    wards = ward_movement(days, region)
+    if wards.empty:
+        return Empty("No movement to show.")
+    now, before = wards.now.sum(), wards.before.sum() if wards.before.notna().any() else None
+    period = PERIODS.get(int(days), f"Last {days} days").lower()
+    out = [Kpi({"pings": now, "change": (now - before) / before if before else None, "busiest": wards.ward.iat[0]},
+               value=["pings", "busiest"], delta=["change", None], label=[f"Pings, {period}", "Busiest ward"],
+               caption=[f"on the {days} day{'s' if days > 1 else ''} before" if before else "no period before to compare",
+                        None], format=["compact", None])]
+    top = wards.head(8).copy()
+    top["note"] = [("—" if pd.isna(b) or not b else f"{(n - b) / b:+.0%} on the period before")
+                   for n, b in zip(top.now, top.before)]
+    out.append(List(top, title="Busiest wards", label="ward", subtitle="note", value="now", format="compact", bar=True,
+                    emit={"ward_id": "ward_id"}))
+    what = chosen(category, subcategory)
+    if what:
+        locs = locations(location_type, region, category, subcategory)
+        gaps = unserved(locs[locs.sells], region, limit=200, days=days)
+        by_ward = (gaps.dropna(subset=["ward_id"]).groupby(["ward_id", "ward"], as_index=False)
+                   .agg(pings=("pings", "sum"), places=("pings", "size")).sort_values("pings", ascending=False).head(5))
+        if len(by_ward):
+            by_ward["note"] = by_ward.places.map(lambda n: f"{n} busy place{'s' if n > 1 else ''} with nowhere to buy it")
+            by_ward["colour"] = STATUS_COLOURS["busy, none of yours nearby"]
+            out.append(List(by_ward, title=f"Busy, but nowhere to buy {what}", label="ward", subtitle="note",
+                            value="pings", format="compact", bar=True, color="colour", emit={"ward_id": "ward_id"}))
     return out

@@ -1,15 +1,44 @@
 {
   "title": "Movement",
-  "description": "Where people are around Centurion: device pings as a heatmap over the last days, with your locations. Made-up demo data.",
+  "description": "Where people are around Centurion over the period chosen, with your locations: the busiest wards against the period before, and for a category or line, the busy wards with nowhere of yours to buy it. Pick a ward or draw an area for its market. Made-up demo data.",
   "audience": "tenant",
-  "filters": [],
+  "filters": [
+    {"id": "period", "label": "Period"},
+    {"id": "type", "label": "Type", "dimension": "location_type"},
+    {"id": "region", "label": "Region", "dimension": "region"},
+    {"id": "category", "label": "Category"},
+    {"id": "subcategory", "label": "Subcategory"}
+  ],
   "layouts": {
     "desktop": {
       "canvas": [
-        {"id": "heat", "widget": "demo-movement-heatmap", "x": 0, "y": 0, "w": 48, "h": "fill", "z": 0,
+        {"id": "heat", "widget": "demo-movement-map", "x": 0, "y": 0, "w": 48, "h": "fill", "z": 0,
          "attrs": {"fill": true, "frameless": true, "header": "none", "map-controls": "bottom-left"},
-         "params": {"days": {"value": "7"}}}
-      ]
+         "params": {"days": {"filter": "period"}, "location_type": {"filter": "type"}, "region": {"filter": "region"},
+                    "category": {"filter": "category"}, "subcategory": {"filter": "subcategory"},
+                    "ward_id": {"from": "summary"}}}
+      ],
+      "top": {"items": [{"id": "filters", "kind": "filters"}]},
+      "right": {
+        "width": 400, "mode": "overlay", "open": true,
+        "states": [
+          {"id": "overview", "title": "Movement", "when": null,
+           "items": [{"id": "summary", "widget": "demo-movement-summary", "attrs": {"frameless": true, "header": "none"},
+                      "params": {"days": {"filter": "period"}, "location_type": {"filter": "type"},
+                                 "region": {"filter": "region"}, "category": {"filter": "category"},
+                                 "subcategory": {"filter": "subcategory"}}}]},
+          {"id": "location", "title": "Location", "when": {"from": ["heat", "area"], "param": "location_id"},
+           "items": [{"id": "card", "widget": "demo-location-card", "attrs": {"frameless": true, "header": "none"},
+                      "params": {"location_id": {"from": ["heat", "area"]}}},
+                     {"id": "visits", "widget": "demo-visits-trend", "attrs": {"frameless": true},
+                      "params": {"location_id": {"from": ["heat", "area"]}}}]},
+          {"id": "area", "title": "Area", "when": {"from": ["heat", "summary"], "param": ["ward_id", "area"]},
+           "items": [{"id": "area", "widget": "demo-market-area", "attrs": {"frameless": true, "header": "none"},
+                      "params": {"ward_id": {"from": ["heat", "summary"]}, "area": {"from": "heat"},
+                                 "location_type": {"filter": "type"}, "region": {"filter": "region"},
+                                 "category": {"filter": "category"}, "subcategory": {"filter": "subcategory"}}}]}
+        ]
+      }
     },
     "phone": {"derived_from": "desktop"}
   }

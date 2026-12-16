@@ -47,13 +47,14 @@ REGION_COLOURS = {"north": "#1EAFFB", "south": "#03DAC5", "east": "#FF8007", "we
 
 def ward_layers(region=None) -> list[Tiles]:
     """The made-up wards, one layer per granted region: outlines tinted by region; click one to select it."""
-    return [Tiles(TILES, "demo_wards", kind="fill", filters=f, color="region", colors=REGION_COLOURS, opacity=0.16,
+    return [Tiles(TILES, "demo_wards", kind="fill", filters=f, color="region", colors=REGION_COLOURS, opacity=0.16, name="Wards",
                   label="name", popup=["region"], emit={"ward_id": "ward_id"})
             for f in layers(region=region)]
 
 
 def location_layers(location_type=None, region=None, **style) -> list[Tiles]:
     return [Tiles(TILES, "demo_locations", filters=f, color="location_type", colors=TYPE_COLOURS, label="name",
+                  name="Your locations",
                   popup=["location_type", "region"], emit={"location_id": "location_id"}, **style)
             for f in layers(region=region, location_type=location_type)]
 
@@ -204,13 +205,15 @@ def demo_area_summary(ward_id=None, area=None, location_type=None, region=None):
 
 @widget(title="Demo movement heatmap", category=CATEGORY, kind="summary", tags=["demo", "movement", "map"],
         tenant=True, emits=["location_id"], columns=1, params={
-            "days": Param(int, label="Days", required=False, default=7, choices=[1, 7, 30, 90]),
+            "days": Param(int, label="Period", required=False, default=7,
+                          choices={1: "Last day", 7: "Last 7 days", 30: "Last 30 days", 90: "Last 90 days"}),
             "location_type": type_param(), "region": region_param()})
 def demo_movement_heatmap(days=7, location_type=None, region=None):
     """Where people are: device pings per ~100 m cell over the last days (Martin's demo_movement), with the demo
     locations over it. A tenant sees the movement in its regions and its own locations; Region narrows both,
     Type the locations."""
-    heat = [Tiles(TILES, "demo_movement", kind="heatmap", weight="pings", filters={**f, "days": days}, opacity=0.8)
+    heat = [Tiles(TILES, "demo_movement", kind="heatmap", weight="pings", filters={**f, "days": days}, opacity=0.8,
+                  name="Movement")
             for f in layers(region=region)]
     if not heat:
         return Empty("No movement to show.")
@@ -259,7 +262,7 @@ def demo_location_card(location_id):
 @widget(title="Demo visits over time", category=CATEGORY, kind="detail", tags=["demo", "movement"], tenant=True,
         columns=1, params={"location_id": LOCATION,
                            "metric": Param(str, label="Measure", required=False, default="visits",
-                                           choices=list(METRICS))})
+                                           choices=METRICS)})
 def demo_visits_trend(location_id, metric="visits"):
     """A demo location's daily measure from movement (the pipeline's output), with its 7-day average."""
     df = query("curated", """

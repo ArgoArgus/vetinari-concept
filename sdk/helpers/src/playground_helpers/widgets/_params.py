@@ -36,6 +36,9 @@ class Param:
     - `scope`: the scope kind of a value that picks data a tenant may or may
       not see (a kind declared with scope_kind() in the projects repository,
       or a dimension name); tenant renders check it (see _scope.py).
+    - `choices`: the values it takes, a list, or {value: label} to show each
+      by its label ({7: "Last 7 days", 30: "Last 30 days"}) in pickers and a
+      dashboard's dropdowns.
     - `tenant_lookup=True`: for an unscoped param whose lookup keeps to scope()
       itself (it reads only what the tenant's grants allow), so tenants get its
       values; without it, tenants get none from an unscoped lookup.
@@ -53,6 +56,7 @@ class Param:
     max_length: int = 200
     scope: str | None = None      # a scope kind (scope_kind()) or dimension: checked against the tenant (_scope.py)
     tenant_lookup: bool = False   # the lookup keeps to scope() itself
+    choice_labels: dict | None = field(default=None, repr=False)   # from choices={value: label}
 
     def __post_init__(self):
         if self.type not in TYPES:
@@ -68,7 +72,10 @@ class Param:
             self.example = self.default
         elif self.example is not None:
             self.example = self.coerce(self.example, "example")
-        if self.choices is not None:
+        if isinstance(self.choices, dict):
+            labels = {self.coerce(k, "choice"): str(v) for k, v in self.choices.items()}
+            self.choices, self.choice_labels = list(labels), labels
+        elif self.choices is not None:
             self.choices = [self.coerce(c, "choice") for c in self.choices]
 
     def coerce(self, raw: Any, name: str = "value") -> Any:
@@ -111,6 +118,7 @@ class Param:
             "name": name, "type": TYPES[self.type], "label": self.label or name.replace("_", " ").capitalize(),
             "help": self.help, "required": self.required, "default": _plain(self.default),
             "example": _plain(self.example), "choices": [_plain(c) for c in self.choices] if self.choices else None,
+            **({"choice_labels": {str(_plain(k)): v for k, v in self.choice_labels.items()}} if self.choice_labels else {}),
             "has_lookup": self.lookup is not None, "attribute": name.replace("_", "-"), "scope": self.scope,
             **({"lookup_params": lookup_params(self.lookup)} if self.lookup is not None and lookup_params(self.lookup)
                else {}),

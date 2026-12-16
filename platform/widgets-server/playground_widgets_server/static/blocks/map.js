@@ -315,29 +315,79 @@ function radius(b) {
   return ["interpolate", ["linear"], ["zoom"], 9, ["+", 2, ["*", 9, r]], 12, ["+", 3, ["*", 20, r]], 16, ["+", 5, ["*", 34, r]]];
 }
 
-/** What the colours, shading and bubble sizes mean, in a corner the controls don't use. */
-function legend(box, b, ctx, dark, corner) {
-  const old = box.querySelectorAll(".pg-map-legend");
+/** The map's layers: the widget's own points and shapes, and each overlay (by name: a tenant's map draws one
+ *  overlay per granted region and type, all of one source, as one layer). [{key, name, ids, swatches (html)}] */
+function layerGroups(b, ctx, dark) {
   const p = paints(b, ctx, dark);
   const fmt = ctx.fmt;
-  const parts = [];
-  if (p.cats.length > 1) parts.push(...p.cats.slice(0, 10).map(([c, col]) =>
-    `<span class="i"><i style="background:${col}"></i>${esc(String(c))}</span>`));
-  if (p.shaded && b.shade_range) parts.push(`<span class="i g"><b>${esc(String(b.shade_by || "").replace(/_/g, " "))}</b>` +
-    `${esc(fmt(b.shade_range[0], b.format))}<i class="ramp" style="background:linear-gradient(90deg,${p.range[0]},${p.range[1]})"></i>` +
-    `${esc(fmt(b.shade_range[1], b.format))}</span>`);
-  if (b.size_by && b.size_range) parts.push(`<span class="i"><i class="o s"></i><i class="o l"></i>` +
-    `up to ${esc(fmt(b.size_range[1], b.format))}</span>`);
-  old.forEach((n) => n.remove());
-  if (!parts.length || b.legend === false) return null;
+  const groups = [];
+  const own = b.points.features.length + b.shapes.features.length;
+  if (own) {
+    const parts = [];
+    if (p.cats.length > 1) parts.push(...p.cats.slice(0, 10).map(([c, col]) =>
+      `<span class="i"><i style="background:${col}"></i>${esc(String(c))}</span>`));
+    if (p.shaded && b.shade_range) parts.push(`<span class="i g"><b>${esc(String(b.shade_by || "").replace(/_/g, " "))}</b>` +
+      `${esc(fmt(b.shade_range[0], b.format))}<i class="ramp" style="background:linear-gradient(90deg,${p.range[0]},${p.range[1]})"></i>` +
+      `${esc(fmt(b.shade_range[1], b.format))}</span>`);
+    if (b.size_by && b.size_range) parts.push(`<span class="i"><i class="o s"></i><i class="o l"></i>` +
+      `up to ${esc(fmt(b.size_range[1], b.format))}</span>`);
+    groups.push({key: "own", name: b.name || "", ids: ["points", "shapes-fill", "shapes-line", "shapes-points"], parts});
+  }
+  const primary = cssVar(ctx.host, "--_primary", "#007BC2");
+  const byName = new Map();
+  (b.overlays || []).forEach((o, i) => {
+    const name = o.name || labelOf(String(o.source || `layer ${i + 1}`));
+    if (!byName.has(name)) {
+      const parts = [];
+      if (o.kind === "heatmap" || o.kind === "hexagons") {
+        const ramp = (o.kind === "heatmap" ? HEAT : HEX)[dark ? "dark" : "light"];
+        parts.push(`<span class="i">fewer<i class="ramp" style="background:linear-gradient(90deg,${ramp.slice(1).join(",")})"></i>more</span>`);
+      } else if (o.colors && o.color) {
+        parts.push(...Object.entries(o.colors).slice(0, 8).map(([v, col]) =>
+          `<span class="i"><i class="${o.kind === "fill" ? "f" : "d"}" style="background:${esc(col)}"></i>${esc(labelOf(v))}</span>`));
+      } else {
+        const col = o.color && /^(#|rgb)/.test(o.color) ? o.color : primary;
+        parts.push(`<span class="i"><i class="${o.kind === "fill" ? "f" : "d"}" style="background:${esc(col)}"></i></span>`);
+      }
+      byName.set(name, {key: `o:${name}`, name, ids: [], parts});
+    }
+    byName.get(name).ids.push(`overlay-${i}`, `overlay-${i}-hex`);
+  });
+  return [...groups, ...byName.values()];
+}
+
+/** The legend, which is also the layer switch: what each layer's colours, shading and sizes mean, and (with more
+ *  than one layer) a box to turn each off and on. In a corner the controls don't use. */
+function legend(box, b, ctx, dark, corner, hidden, onToggle) {
+  box.querySelectorAll(".pg-map-legend").forEach((n) => n.remove());
+  if (b.legend === false) return null;
+  const groups = layerGroups(b, ctx, dark).filter((g) => g.parts.length || g.name);
+  if (!groups.length || (groups.length === 1 && !groups[0].parts.length)) return null;
+  const switchable = groups.length > 1;
   const n = document.createElement("div");
-  n.className = "pg-map-legend";
-  n.innerHTML = parts.join("");
+  n.className = `pg-map-legend${switchable ? " layers" : ""}`;
+  for (const g of groups) {
+    const row = document.createElement(switchable ? "label" : "div");
+    row.className = `row${hidden.has(g.key) ? " off" : ""}`;
+    if (switchable) {
+      const cb = document.createElement("input");
+      cb.type = "checkbox"; cb.checked = !hidden.has(g.key);
+      cb.setAttribute("aria-label", `Show ${g.name || "this layer"}`);
+      cb.onchange = () => { row.classList.toggle("off", !cb.checked); onToggle(g, cb.checked); };
+      row.append(cb);
+    }
+    const body = document.createElement("span");
+    body.className = "body";
+    body.innerHTML = (g.name ? `<b>${esc(g.name)}</b>` : "") + g.parts.join("");
+    row.append(body);
+    n.append(row);
+  }
   const [v, h] = (corner === "top-left" ? "bottom-left" : "top-left").split("-");
-  Object.assign(n.style, {position: "absolute", [v]: "8px", [h]: "8px", zIndex: 2, display: "flex", flexWrap: "wrap",
-    gap: "4px 10px", maxWidth: "70%", padding: "6px 9px", borderRadius: "8px", font: "11px/1.3 var(--_font, system-ui, sans-serif)",
-    background: dark ? "rgba(17,17,17,.78)" : "rgba(255,255,255,.88)", color: dark ? "#e5e5e5" : "#262626",
-    boxShadow: "0 1px 4px rgba(0,0,0,.18)", backdropFilter: "blur(4px)", pointerEvents: "none"});
+  n.dataset.corner = `${v}-${h}`;
+  Object.assign(n.style, {position: "absolute", [v]: "8px", zIndex: 2, display: "flex", flexDirection: "column",
+    gap: "4px", maxWidth: "min(70%, 420px)", padding: "6px 9px", borderRadius: "8px", font: "11px/1.3 var(--_font, system-ui, sans-serif)",
+    background: dark ? "rgba(17,17,17,.82)" : "rgba(255,255,255,.9)", color: dark ? "#e5e5e5" : "#262626",
+    boxShadow: "0 1px 4px rgba(0,0,0,.18)", backdropFilter: "blur(4px)", pointerEvents: switchable ? "auto" : "none"});
   return n;
 }
 
@@ -346,7 +396,17 @@ function esc(s) {
 }
 
 const LEGEND_CSS = `.pg-map-legend .i { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pg-map-legend .row { display: flex; align-items: flex-start; gap: 6px; }
+.pg-map-legend .row .body { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; }
+.pg-map-legend.layers .row { cursor: pointer; }
+.pg-map-legend .row.off .body { opacity: .45; }
+.pg-map-legend input { margin: 1px 0 0; accent-color: var(--_accent, #007BC2); cursor: pointer; }
 .pg-map-legend .i > i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.pg-map-legend .i > i.d { border-radius: 50%; }
+.pg-map-legend .i > i.f { opacity: .55; }
+/* the legend's corner, clear of a drawer over the map (--pg-inset-*: set by a dashboard) */
+.pg-map-legend[data-corner$="left"] { left: calc(8px + var(--pg-inset-left, 0px)); }
+.pg-map-legend[data-corner$="right"] { right: calc(8px + var(--pg-inset-right, 0px)); }
 .pg-map-legend .i > i.ramp { width: 64px; height: 8px; border-radius: 4px; }
 .pg-map-legend .i > i.o { border-radius: 50%; border: 1.5px solid currentColor; background: transparent; opacity: .7; }
 .pg-map-legend .i > i.o.s { width: 6px; height: 6px; } .pg-map-legend .i > i.o.l { width: 14px; height: 14px; }
@@ -387,8 +447,19 @@ export async function mount(box, b, ctx) {
     full.on("fullscreenend", () => map.cooperativeGestures.enable());
   }
   box.pgMap = map;   // for scripted tests and host pages that want the map instance
+  // Layers turned off (legend keys): kept across a restyle (a theme change) and the legend's redraws.
+  const hidden = new Set();
+  const applyHidden = () => {
+    for (const g of layerGroups(b, ctx, dark)) for (const id of g.ids)
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", hidden.has(g.key) ? "none" : "visible");
+  };
+  const toggle = (g, on) => {
+    if (on) hidden.delete(g.key); else hidden.add(g.key);
+    applyHidden();
+    if (!on) popup?.remove();
+  };
   const showLegend = () => {
-    const n = legend(box, b, ctx, dark, corner);
+    const n = legend(box, b, ctx, dark, corner, hidden, toggle);
     if (!n) return;
     if (!root.querySelector("style[data-pg-map-legend]")) {
       const st = document.createElement("style"); st.dataset.pgMapLegend = ""; st.textContent = LEGEND_CSS; root.append(st);
@@ -446,6 +517,7 @@ export async function mount(box, b, ctx) {
     }
   }
   const fit = () => {
+    if (b.focus) { map.fitBounds(b.focus, {padding: 40, maxZoom: 15, duration: 0}); return; }   // a selection first
     const bb = bounds(b);
     if (!bb) {
       if (b.bounds) map.fitBounds(b.bounds, {padding: 16, duration: 0});
@@ -475,11 +547,18 @@ export async function mount(box, b, ctx) {
     ...(b.overlays || []).map((o, i) => [o, `overlay-${i}`]).filter(([o]) => o.kind !== "heatmap" && o.kind !== "hexagons")
       .map(([, id]) => id)];
   const overlayOf = (layerId) => (b.overlays || [])[Number(String(layerId).replace("overlay-", ""))];
-  for (const layer of clickable) {
-    map.on("click", layer, async (e) => {
-      const f = e.features[0];
+  // One click, one feature: the topmost one under the pointer, over every clickable layer that is shown. (A
+  // handler per layer fired for each layer under the click, so a location inside a ward selected the ward too,
+  // whichever handler ran last.)
+  const shown = () => clickable.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none");
+  const topmost = (point) => { const ids = shown(); return ids.length ? map.queryRenderedFeatures(point, {layers: ids})[0] : null; };
+  map.on("mousemove", (e) => { if (!drawing) map.getCanvas().style.cursor = topmost(e.point) ? "pointer" : ""; });
+  map.on("click", async (e) => {
       // A drawn shape usually ends where it started, which MapLibre reports as a click too.
       if (drawing || Date.now() - drewAt < 400) return;
+      const f = topmost(e.point);
+      if (!f) return;
+      const layer = f.layer.id;
       const o = layer.startsWith("overlay-") ? overlayOf(layer) : null;
       let params = null;
       if (o && o.server === "curated") {   // low zoom: the tile has the colour only; ask for this one point
@@ -505,10 +584,7 @@ export async function mount(box, b, ctx) {
       const row = {...f.properties};
       delete row.popup; delete row.params;
       ctx.select(b, row, null, withCleared(params));
-    });
-    map.on("mouseenter", layer, () => { map.getCanvas().style.cursor = "pointer"; });
-    map.on("mouseleave", layer, () => { map.getCanvas().style.cursor = ""; });
-  }
+  });
   const drillable = (b.overlays || []).map((o, i) => [o, `overlay-${i}`]).filter(([o]) => o.drill);
   const crumbs = document.createElement("div");
   crumbs.className = "maplibregl-ctrl pg-crumbs";
@@ -606,10 +682,12 @@ export async function mount(box, b, ctx) {
   const hint = document.createElement("div");
   hint.className = "pg-toolbar-hint";
   hint.hidden = true;
-  const tool = (icon, title, onclick) => {
+  // Each with its words beside the icon: a pencil and a bin alone don't say what they do to the map.
+  const tool = (icon, title, onclick, words = "") => {
     const btn = document.createElement("button");
     btn.type = "button"; btn.title = title; btn.setAttribute("aria-label", title);
-    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${icon}"/></svg>`;
+    btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${icon}"/></svg>`
+      + (words ? `<span>${esc(words)}</span>` : "");
     btn.onclick = onclick;
     return btn;
   };
@@ -621,7 +699,7 @@ export async function mount(box, b, ctx) {
   };
   const groups = [];
   if (drillable.length) {
-    groups.push(group(tool(ICONS.home, "Back to all areas", () => goTo(0))));
+    groups.push(group(tool(ICONS.home, "Back to all areas", () => goTo(0), "All areas")));
   }
   let start = null;
   const setDrawing = (on) => {
@@ -633,14 +711,14 @@ export async function mount(box, b, ctx) {
     if (on) map.dragPan.disable(); else map.dragPan.enable();
   };
   if (b.draw) {
-    start = tool(ICONS.draw, "Draw an area", () => setDrawing(!drawing));
+    start = tool(ICONS.draw, "Draw an area to select what's in it", () => setDrawing(!drawing), "Draw an area");
     hint.textContent = "Drag on the map to draw an area";
-    const clear = tool(ICONS.clear, "Clear the selection", () => {
+    const clear = tool(ICONS.clear, "Clear the selection (a drawn area or a clicked shape)", () => {
       setDrawing(false);
       map.getSource("selection").setData({type: "FeatureCollection", features: []});
       highlight(null);
       ctx.select(b, {kind: "cleared"}, null, withCleared({}));
-    });
+    }, "Clear");
     groups.push(group(start, clear));
   }
   if (groups.length) {
@@ -692,6 +770,7 @@ export async function mount(box, b, ctx) {
       requestAnimationFrame(() => {
         map.setStyle(style(b, ctx, dark, tilesFor));
         showLegend();
+        map.once("styledata", applyHidden);
         if (keep) map.once("styledata", () => map.getSource("selection")?.setData(keep));
       });
     },
