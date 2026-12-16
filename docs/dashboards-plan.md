@@ -205,3 +205,37 @@ Embed keys gain a list of dashboards they may show, as they have for widgets.
 
 Each step is checked live as the demo has been (the demo page, tenant scoping, screenshots in both themes)
 and ends with `task test`, `task validate`, `task check`.
+
+## Builder review (16 December 2026, in Chrome)
+
+Reviewed in a browser on a copy of Market Explorer, at 1568×705. The base holds up (drafts, publishing,
+history, preview as a tenant, drawers and their states). What made it hard to use:
+
+| # | Finding | Fix |
+| - | ------- | --- |
+| 1 | One click on a palette item adds it; no undo; Delete does nothing. A draft gathered five maps. | Adding is a drag or an explicit +; undo/redo (Ctrl+Z, Ctrl+Shift+Z); Delete removes the selection; Escape deselects; arrow keys nudge (Shift: 4). |
+| 2 | Items stacked exactly on top of each other: nothing on the canvas says so; Layers' "front first" order is wrong for items on the same layer. | Layers in true drawing order, with remove; a warning when two canvas items cover each other exactly. |
+| 3 | Dragging from the palette relies on HTML5 drag-and-drop: fiddly, no clear drop target, untestable. | Pointer-based drag with a ghost and a highlighted target (canvas or a drawer state), as boxes are moved. |
+| 4 | Canvas and preview fit the window's width only: the stage scrolls both ways. | Fit both width and height. |
+| 5 | Preview keeps the editing columns and starts as staff (every row). | Preview takes the full width; it starts as the first tenant the dashboard's rules match. |
+| 6 | An empty drawer (a "push" left drawer with nothing in it) takes 300px in the dashboard itself. | `<pg-dashboard>` leaves out a drawer whose state is empty. |
+| 7 | "A copy of" took the latest draft, not what is published. | Copies take the published version (the latest draft if never published). |
+| 8 | Layers: cramped (own scrollbars, clipped ids). | Restyled (see Styling below). |
+
+## Styling: Tailwind v4 with the frontend's theme (proposed)
+
+The gallery, builder, home page and demo page carry hand-written CSS (`brand/vetinari.css`, `gallery.css`,
+`builder.css`, `m360.css`) that copies ../frontend's tokens. ../frontend is Tailwind v4 (`@theme` in
+`resources/css/app.css`, `@custom-variant dark` on `.dark`) with Alpine.js. Proposal:
+
+- One shared theme file with the frontend's `@theme` tokens (cprimary/csecondary scales, surface/on-surface/
+  outline and their dark variants, Manrope) and the same `dark` variant, so Vetinari and M360 can't drift.
+- Tailwind's standalone CLI (one binary, no Node) builds the CSS in the widget server's image, pinned like the
+  other vendored assets; Tilt's live update reruns it when templates or scripts change.
+- Pages use utility classes in their markup (and in the builder's `h()` calls); component classes only where a
+  pattern repeats (a chip, a panel), with `@apply` in the theme file.
+- Not the widgets themselves: `embed.js` renders inside a shadow root in other people's pages and is themed by
+  `--pg-*` custom properties; Tailwind there would ship a stylesheet into every host. It stays as it is.
+- Order: the builder and the dashboards list first (where the styling work is now), then the rest of the
+  gallery, then the home and demo pages (served elsewhere: they'd use the built CSS from the widget server, as
+  they use the brand kit now).

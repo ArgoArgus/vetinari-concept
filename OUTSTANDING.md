@@ -49,6 +49,12 @@ and the wildcard Ingress.
 
   The old demo material isn't at the tag `demo-set-source` in this clone
   (it was local only); `9362c60^` has most of it.
+- [ ] The dashboard builder's usability (`docs/dashboards-plan.md`, "Builder review"): undo/redo and keyboard
+      (Delete, Escape, arrows), adding by drag or an explicit + (not a click), pointer-based dragging from the
+      palette, Layers in true order with remove and a warning for items covering each other, fit to the
+      window, preview at full width as a tenant, empty drawers left out, copies from the published version.
+- [ ] Styling on Tailwind v4 with ../frontend's `@theme` (`docs/dashboards-plan.md`, "Styling"): the
+      gallery and builder first, then the home and demo pages; not `embed.js` (shadow DOM, `--pg-*`).
 - [ ] Dashboards, planned in `docs/dashboards-plan.md`: built by staff in the gallery (drag and
       drop, a freeform canvas per device type, left/right drawers), stored with versions, assigned
       by rules (named tenants, whole providers, tenants granted a value such as an outlet type),
