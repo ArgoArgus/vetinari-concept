@@ -6,50 +6,16 @@
 // Dashboard editors (Keycloak dashboard-editors or playground-admins) change things; other staff look.
 //
 // Styling: Tailwind (styles/app.css, M360's theme), as utility classes on the elements made here. The controls
-// that repeat share the class strings in C below. Elements the code looks up carry js-* classes.
+// that repeat share the class strings in C (static/ui.js, with the gallery). Elements the code looks up carry js-*
+// classes.
+
+import {C, pill, h, clone, fill, asList, input, select, option, field} from "/static/ui.js";
 
 const API = "/gallery-api/v1";
 const GRID = 48, ROW = 8;
 const FRAME = {desktop: [1280, 720], tablet: [820, 1000], phone: [390, 760]};
 const DEVICES = ["desktop", "tablet", "phone"];
 const body = document.body;
-
-// --- the look: class strings for the controls that repeat ---------------------------------------------
-const INK = "text-on-surface-strong dark:text-on-surface-dark-strong";
-const MUTED = "text-on-surface dark:text-on-surface-dark";
-const LINE = "border-outline dark:border-outline-dark";
-const BTN = `inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-radius border px-3 py-1.5 text-sm font-medium
-  transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cprimary
-  disabled:cursor-not-allowed disabled:opacity-50`;
-const C = {
-  ink: INK, muted: MUTED, line: LINE,
-  btn: `${BTN} ${LINE} bg-surface ${INK} hover:border-cprimary dark:bg-surface-dark`,
-  primary: `${BTN} border-cprimary bg-cprimary text-on-cprimary hover:brightness-110`,
-  ghost: `${BTN} border-transparent bg-transparent ${MUTED} hover:bg-surface-alt hover:text-on-surface-strong dark:hover:bg-surface-dark dark:hover:text-on-surface-dark-strong`,
-  danger: `${BTN} ${LINE} bg-transparent text-danger hover:border-danger`,
-  small: "px-2 py-1 text-xs",
-  icon: `inline-grid size-6 shrink-0 place-items-center rounded-radius border border-transparent text-xs leading-none ${MUTED} hover:bg-surface-alt hover:text-danger dark:hover:bg-surface-dark`,
-  input: `w-full min-w-0 rounded-radius border ${LINE} bg-surface px-2.5 py-1.5 text-sm ${INK} dark:bg-surface-dark
-    focus:outline-2 focus:-outline-offset-1 focus:outline-cprimary disabled:opacity-60`,
-  // the same without a width, for a field that sizes to its content or a flex row (two width utilities on one
-  // element don't combine: the generated CSS's order decides, not the class order)
-  field: `min-w-0 rounded-radius border ${LINE} bg-surface px-2.5 py-1.5 text-sm ${INK} dark:bg-surface-dark
-    focus:outline-2 focus:-outline-offset-1 focus:outline-cprimary disabled:opacity-60`,
-  label: `grid min-w-0 gap-1 text-xs ${MUTED}`,
-  check: `inline-flex items-center gap-1.5 text-xs ${INK}`,
-  h2: `text-base font-bold ${INK}`,
-  section: `mb-2 mt-6 text-[11px] font-semibold uppercase tracking-wider ${MUTED}`,
-  note: `text-xs leading-relaxed ${MUTED}`,
-  card: `relative rounded-radius border ${LINE} p-3`,
-  err: "text-sm text-danger",
-  code: `rounded bg-surface-alt px-1.5 py-0.5 font-mono text-[11px] ${MUTED} dark:bg-surface-dark`,
-  seg: `inline-flex shrink-0 overflow-hidden rounded-radius border ${LINE}`,
-  segBtn: `px-3 py-1.5 text-sm ${MUTED} hover:bg-surface-alt dark:hover:bg-surface-dark aria-pressed:bg-cprimary aria-pressed:text-on-cprimary`,
-};
-const pill = (kind) => `inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-  kind === "ok" ? "bg-success/15 text-success" : kind === "warn" ? "bg-cdeepOrange/15 text-cdeepOrange"
-  : kind === "bad" ? "bg-danger/15 text-danger"
-  : `bg-surface-alt ring-1 ring-inset ring-outline ${MUTED} dark:bg-surface-dark dark:ring-outline-dark`}`;
 
 async function call(method, path, data, params = {}) {
   const u = new URL(API + path, location.href);
@@ -62,26 +28,6 @@ async function call(method, path, data, params = {}) {
   return out;
 }
 
-function h(tag, attrs = {}, ...kids) {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "text") n.textContent = v; else if (k === "class") n.className = v.replace(/\s+/g, " ").trim();
-    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
-    else if (k === "value") n.value = v; else if (k === "checked") n.checked = !!v;
-    else n.setAttribute(k, v === true ? "" : v);
-  }
-  for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : String(c));
-  return n;
-}
-const clone = (x) => JSON.parse(JSON.stringify(x));
-// replaceChildren writes null as the text "null": leave out the parts a page doesn't have.
-const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
-const asList = (v) => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]);
-const input = (attrs = {}) => h("input", {class: C.input, ...attrs});
-const select = (attrs = {}, ...options) => h("select", {class: C.input, ...attrs}, ...options);
-const option = (value, text, selected = false, disabled = false) => h("option", {value, text, selected, disabled});
-const field = (label, control) => h("label", {class: C.label}, h("span", {text: label}), control);
 function describe(rule) {
   const parts = [];
   if (rule.tenants?.length) parts.push(`tenant ${rule.tenants.join(" or ")}`);

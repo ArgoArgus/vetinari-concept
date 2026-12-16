@@ -283,7 +283,7 @@ with a search field when there are more. Inference covers most cases with nothin
   card's lookup (its own locations; search asks the server), the map following Region, a card bound to
   Location; a Filters item in the left drawer; the phone's top bar in two columns; light and dark.
 
-## Styling: Tailwind v4 with the frontend's theme (proposed)
+## Styling: Tailwind v4 with the frontend's theme
 
 The gallery, builder, home page and demo page carry hand-written CSS (`brand/vetinari.css`, `gallery.css`,
 `builder.css`, `m360.css`) that copies ../frontend's tokens. ../frontend is Tailwind v4 (`@theme` in
@@ -314,5 +314,15 @@ Started 16 December: the builder and the dashboards list are on Tailwind.
 - `builder.js` uses utilities directly; the controls that repeat share class strings (`C`, `pill()`), and
   elements the code looks up carry `js-*` classes; only the canvas grid, the resize corner and the drop target
   are component classes.
-- Next: the gallery's other pages (index, widget, tenants, docs), then `gallery.css` goes; then the home and
-  demo pages.
+- The rest of the gallery followed the same day: the widget list (filters, categories, cards), a widget's page
+  (parameters, look, preview, snippets), tenants and the authoring docs. `gallery.css` is gone; every gallery
+  page loads only `static/build/app.css`, and `<main>` carries `tw`. The class strings and the DOM helper live
+  in `static/ui.js`, shared by `gallery.js` and `builder.js` (an import map in `base.html` points
+  `/static/ui.js` at its versioned URL, as static files aren't). Component classes only for what utilities
+  don't say well: the docs' prose (`.doc`: lists, tables, code blocks), the preview's checkerboard, the
+  preview's host styles (`--pg-*` sets), the cards' fade. Checked in Chrome, light and dark.
+- Still on the brand kit's CSS (the `legacy` layer): the top bar, base type and code blocks, which the home and
+  integration pages share. Next: the home and demo pages, then the legacy layer goes.
+- To do in the Tiltfile (left for a quiet moment: editing it makes Tilt reload): the CSS live update's triggers
+  should list `static/gallery.js` and `static/ui.js`, and drop `gallery.css`. Until then a change to those two
+  rebuilds the CSS only with a touch of `styles/app.css` (the image build always has it).

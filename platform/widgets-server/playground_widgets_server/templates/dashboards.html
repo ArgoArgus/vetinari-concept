@@ -1,7 +1,5 @@
 {% extends "base.html" %}
 {% block title %}Dashboards{% endblock %}
-{# On Tailwind (styles/app.css, built to static/build/app.css): it brings the older CSS in a layer of its own. #}
-{% block styles %}<link rel="stylesheet" href="/static/build/app.css?v={{ v }}">{% endblock %}
 {% block head %}<script type="module" src="/static/builder.js?v={{ v }}"></script>{% endblock %}
 {% block main %}
 <section class="tw mx-auto max-w-6xl">

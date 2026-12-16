@@ -1,5 +1,8 @@
-// The gallery (signed in): cards for every widget at a ref, and a page per
-// widget with a parameter form, a live preview and copy-paste snippets.
+// The gallery (signed in): cards for every widget at a ref, a page per widget with a parameter form, a live
+// preview and copy-paste snippets, and the tenants. Styling: Tailwind utilities (styles/app.css), the controls
+// that repeat from static/ui.js (shared with the builder).
+
+import {C, pill, h, fill, INK, MUTED, LINE} from "/static/ui.js";
 
 const API = "/gallery-api/v1";
 const body = document.body;
@@ -19,16 +22,16 @@ async function get(path, params = {}) {
   return data;
 }
 
-function h(tag, attrs = {}, ...kids) {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === null || v === undefined || v === false) continue;
-    if (k === "text") n.textContent = v; else if (k === "class") n.className = v;
-    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
-  }
-  for (const c of kids.flat()) if (c !== null && c !== undefined) n.append(c instanceof Node ? c : String(c));
-  return n;
-}
+// Repeated looks on these pages.
+const PANEL = `rounded-lg border ${LINE} bg-surface dark:bg-surface-dark-alt`;
+const CHIP = "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium";
+const CHIPS = "flex flex-wrap gap-1.5";
+const chip = (kind, text, attrs = {}) => h(attrs.href ? "a" : "span", {...attrs, text, class: `${CHIP} ${{
+  ok: "bg-success/15 text-success", warn: "bg-cdeepOrange/15 text-cdeepOrange", tenant: "bg-success/15 font-semibold text-success ring-1 ring-inset ring-success/40",
+  tag: `border border-dashed ${LINE} ${MUTED}`, link: "bg-cprimary/10 text-cprimary-500 hover:bg-cprimary/20 hover:no-underline dark:text-cprimary",
+}[kind] || `bg-surface-alt ${MUTED} dark:bg-surface-dark`}`});
+const LABEL = `text-[11px] font-semibold uppercase tracking-wider ${MUTED}`;
+const code = (text, emit = false) => h("code", {text, class: emit ? "!bg-success/15 !text-success" : null});
 
 function withRef(url) {
   const u = new URL(url, location.href);
@@ -59,8 +62,7 @@ function withRef(url) {
 
 function requiresChips(w, available) {
   const have = new Set([...(available.sources || []), ...(available.stores || []), ...(available.tiles || [])]);
-  return (w.requires || []).map((s) => h("span", {class: `chip ${have.has(s) ? "ok" : "missing"}`,
-    text: have.has(s) ? `${s} ✓` : `${s}: not connected`}));
+  return (w.requires || []).map((s) => chip(have.has(s) ? "ok" : "warn", have.has(s) ? `${s} ✓` : `${s}: not connected`));
 }
 
 // --- index ------------------------------------------------------------------------------
@@ -69,43 +71,48 @@ function requiresChips(w, available) {
 const isIdParam = (p) => p.type === "uuid" || /(_id|^area)$/.test(p.name);
 const KIND_LABEL = {picker: "Picker", detail: "Detail", summary: "Summary"};
 
+// Kinds in the brand's colours: pickers primary blue, details teal, summaries orange.
+const KIND_CLASS = {picker: "bg-cprimary/15 text-cprimary-600 dark:text-cprimary", detail: "bg-csecondary/20 text-csecondary-800 dark:text-csecondary",
+  summary: "bg-cdeepOrange/15 text-cdeepOrange"};
 function kindBadge(kind) {
-  return kind ? h("span", {class: `kind kind-${kind}`, text: KIND_LABEL[kind] || kind}) : null;
+  return kind ? h("span", {class: `shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${KIND_CLASS[kind] || pill()}`,
+    text: KIND_LABEL[kind] || kind}) : null;
 }
 
 function card(w, data) {
   const link = withRef(`/w/${w.name}`);
   const takes = w.params.filter(isIdParam).map((p) => p.name);
-  return h("article", {class: "card", "data-name": w.name},
-    h("div", {class: "preview"},
-      h("pg-widget", {name: w.name, api: API, ref: ref !== "main" ? ref : null, loading: "lazy",
+  return h("article", {class: `group flex flex-col overflow-hidden ${PANEL} transition hover:-translate-y-px hover:border-cprimary`, "data-name": w.name},
+    h("div", {class: "fade-bottom relative h-[300px] overflow-hidden p-3"},
+      h("pg-widget", {name: w.name, api: API, ref: ref !== "main" ? ref : null, loading: "lazy", class: "pointer-events-none [--pg-font:var(--font-sans)]",
         params: JSON.stringify(data.examples[w.name] || {}), header: "none"}),
-      h("a", {href: link, class: "cover", "aria-label": `Open ${w.title}`})),
-    h("div", {class: "body"},
-      h("div", {class: "card-head"}, kindBadge(w.kind), h("h3", {}, h("a", {href: link, text: w.title}))),
-      h("p", {text: w.description || ""}),
-      h("div", {class: "io"},
-        takes.length ? h("span", {}, h("span", {class: "io-label", text: "takes"}), ...takes.map((t) => h("code", {text: t}))) : null,
-        (w.emits || []).length ? h("span", {}, h("span", {class: "io-label", text: "emits"}), ...w.emits.map((t) => h("code", {class: "emit", text: t}))) : null),
-      h("div", {class: "chips"}, ...(w.tenant ? [h("span", {class: "chip tenant", title: "Customers' (tenants') pages may show it, scoped to each tenant", text: "tenant-safe"})] : []),
+      h("a", {href: link, class: "absolute inset-0", "aria-label": `Open ${w.title}`})),
+    h("div", {class: `grid gap-2.5 border-t ${LINE} px-4 pb-4 pt-3.5`},
+      h("div", {class: "flex items-center gap-2"}, kindBadge(w.kind),
+        h("h3", {class: "m-0 text-base font-bold"}, h("a", {href: link, class: `${INK} hover:text-cprimary-500 hover:no-underline dark:hover:text-cprimary`, text: w.title}))),
+      w.description ? h("p", {class: `m-0 text-[13px] ${MUTED}`, text: w.description}) : null,
+      takes.length || (w.emits || []).length ? h("div", {class: "flex flex-wrap gap-x-3.5 gap-y-1 text-xs"},
+        takes.length ? h("span", {class: "flex flex-wrap items-center gap-1"}, h("span", {class: LABEL, text: "takes"}), ...takes.map((t) => code(t))) : null,
+        (w.emits || []).length ? h("span", {class: "flex flex-wrap items-center gap-1"}, h("span", {class: LABEL, text: "emits"}), ...w.emits.map((t) => code(t, true))) : null) : null,
+      h("div", {class: CHIPS}, w.tenant ? chip("tenant", "tenant-safe", {title: "Customers' (tenants') pages may show it, scoped to each tenant"}) : null,
         ...requiresChips(w, data.available),
-        ...(w.tags || []).filter((t) => !(w.requires || []).includes(t)).map((t) => h("span", {class: "chip tag", text: `#${t}`})))));
+        ...(w.tags || []).filter((t) => !(w.requires || []).includes(t)).map((t) => chip("tag", `#${t}`)))));
 }
 
 async function index() {
   const cards = document.getElementById("cards");
   let data;
-  try { data = await get("/widgets"); } catch (e) { cards.replaceChildren(h("p", {class: "muted", text: e.message})); return; }
+  try { data = await get("/widgets"); } catch (e) { cards.replaceChildren(h("p", {class: C.err, text: e.message})); return; }
   const probs = document.getElementById("problems");
   const errors = data.problems.filter((p) => !p.warning), warns = data.problems.filter((p) => p.warning);
   if (data.problems.length) {
     probs.hidden = false;
-    probs.classList.toggle("only-warnings", !errors.length);
-    probs.replaceChildren(h("h2", {text: errors.length ? `Problems at ${data.ref} (${data.revision})` : `To tidy at ${data.ref}`}),
+    probs.className = `mb-6 grid gap-1.5 rounded-lg border px-4 py-3 text-sm ${INK} ${errors.length ? "border-danger/40 bg-danger/10" : "border-cdeepOrange/40 bg-cdeepOrange/10"}`;
+    fill(probs, h("h2", {class: "!m-0 text-[15px] font-bold", text: errors.length ? `Problems at ${data.ref} (${data.revision})` : `To tidy at ${data.ref}`}),
       ...data.problems.map((p) => h("div", {}, h("b", {text: p.file}), " ", p.error)));
   }
   if (!data.widgets.length) {
-    cards.replaceChildren(h("p", {class: "muted", text: "No widgets yet at this ref. Add one in widgets/ of the projects repository."}));
+    cards.replaceChildren(h("p", {class: MUTED, text: "No widgets yet at this ref. Add one in widgets/ of the projects repository."}));
     return;
   }
   // Sections: the curated categories in order, then any others, then uncategorised.
@@ -115,39 +122,37 @@ async function index() {
     ...(present.includes("") ? [""] : [])];
   const tags = [...new Set(data.widgets.flatMap((w) => w.tags || []))].sort();
   const state = {q: "", kind: "", tag: ""};
-  const chip = (label, key, value, title) => {
-    const b = h("button", {type: "button", class: "filter", "data-key": key, "data-value": value, title, text: label});
-    b.onclick = () => { state[key] = state[key] === value ? "" : value; apply(); };
-    return b;
-  };
-  const search = h("input", {type: "search", placeholder: "Search widgets, sources, parameters…", "aria-label": "Search"});
-  search.oninput = () => { state.q = search.value.trim().toLowerCase(); apply(); };
-  const bar = h("div", {class: "filters"}, search,
-    h("div", {class: "filter-group"}, h("span", {class: "io-label", text: "kind"}),
-      ...Object.entries(data.kinds || KIND_LABEL).map(([k, d]) => chip(KIND_LABEL[k] || k, "kind", k, d))),
-    tags.length ? h("div", {class: "filter-group"}, h("span", {class: "io-label", text: "tags"}),
-      ...tags.map((t) => chip(`#${t}`, "tag", t))) : null);
+  const toggle = (label, key, value, title) => h("button", {type: "button", "data-key": key, "data-value": value, title, text: label,
+    class: `js-filter rounded-full border border-transparent bg-surface-alt px-2.5 py-1 text-[13px] ${INK} hover:border-cprimary dark:bg-surface-dark
+      aria-pressed:border-cprimary aria-pressed:bg-cprimary/10 aria-pressed:font-semibold aria-pressed:text-cprimary-500 dark:aria-pressed:text-cprimary`,
+    onclick: () => { state[key] = state[key] === value ? "" : value; apply(); }});
+  const search = h("input", {type: "search", placeholder: "Search widgets, sources, parameters…", "aria-label": "Search",
+    class: `${C.field} flex-[1_1_260px]`, oninput: () => { state.q = search.value.trim().toLowerCase(); apply(); }});
+  const group = (label, ...kids) => h("div", {class: "flex flex-wrap items-center gap-1.5"}, h("span", {class: `mr-1 ${LABEL}`, text: label}), ...kids);
+  const bar = h("div", {class: `sticky top-[calc(var(--vt-bar)+8px)] z-10 flex flex-wrap items-center gap-x-5 gap-y-2.5 px-3.5 py-2.5 ${PANEL}
+      !bg-surface/95 backdrop-blur-sm dark:!bg-surface-dark-alt/95`}, search,
+    group("kind", ...Object.entries(data.kinds || KIND_LABEL).map(([k, d]) => toggle(KIND_LABEL[k] || k, "kind", k, d))),
+    tags.length ? group("tags", ...tags.map((t) => toggle(`#${t}`, "tag", t))) : null);
   const sections = order.map((c) => {
     const ws = data.widgets.filter((w) => (w.category || "") === c);
-    return h("section", {class: "category", "data-category": c},
-      h("div", {class: "category-head"},
-        h("h2", {text: c || "Uncategorised"}),
-        ...((c ? (data.categories || {})[c] : "Widgets that don't say what they are about yet (@widget(category=...)).")
-          ? [h("p", {class: "muted", text: c ? data.categories[c] : "Widgets that don't say what they are about yet (@widget(category=...))."})]
-          : []),
-        h("span", {class: "count", text: `${ws.length}`})),
-      h("div", {class: "cards"}, ...ws.map((w) => card(w, data))));
+    const about = c ? (data.categories || {})[c] : "Widgets that don't say what they are about yet (@widget(category=...)).";
+    return h("section", {"data-category": c},
+      h("div", {class: "mb-3"},
+        h("div", {class: "flex items-baseline gap-3"}, h("h2", {class: `!m-0 text-xl font-bold ${INK}`, text: c || "Uncategorised"}),
+          h("span", {class: `js-count ${pill()}`, text: `${ws.length}`})),
+        about ? h("p", {class: `!m-0 mt-1 text-sm ${MUTED}`, text: about}) : null),
+      h("div", {class: "grid grid-cols-[repeat(auto-fill,minmax(min(100%,380px),1fr))] gap-4"}, ...ws.map((w) => card(w, data))));
   });
-  const empty = h("p", {class: "muted", hidden: "", text: "No widget matches."});
-  cards.className = "catalog";
+  const empty = h("p", {class: MUTED, hidden: "", text: "No widget matches."});
+  cards.className = "grid gap-7";
   cards.replaceChildren(bar, ...sections, empty);
 
   function apply() {
-    bar.querySelectorAll(".filter").forEach((b) => b.setAttribute("aria-pressed", String(state[b.dataset.key] === b.dataset.value)));
+    bar.querySelectorAll(".js-filter").forEach((b) => b.setAttribute("aria-pressed", String(state[b.dataset.key] === b.dataset.value)));
     let shown = 0;
     for (const sec of sections) {
       let inSec = 0;
-      for (const el of sec.querySelectorAll(".card")) {
+      for (const el of sec.querySelectorAll("article[data-name]")) {
         const w = data.widgets.find((x) => x.name === el.dataset.name);
         const text = [w.name, w.title, w.description, w.category, ...(w.tags || []), ...(w.requires || []),
           ...w.params.map((p) => p.name), ...(w.emits || [])].join(" ").toLowerCase();
@@ -157,7 +162,7 @@ async function index() {
         inSec += ok;
       }
       sec.hidden = !inSec;
-      sec.querySelector(".count").textContent = String(inSec);
+      sec.querySelector(".js-count").textContent = String(inSec);
       shown += inSec;
     }
     empty.hidden = shown > 0;
@@ -171,16 +176,17 @@ function input(p, value, name) {
   const id = `p-${p.name}`;
   let field;
   if (p.choices) {
-    field = h("select", {id, name: p.name}, ...(p.required ? [] : [h("option", {value: "", text: "(default)"})]),
+    field = h("select", {id, name: p.name, class: C.input}, ...(p.required ? [] : [h("option", {value: "", text: "(default)"})]),
       ...p.choices.map((c) => h("option", {value: c, text: c})));
   } else if (p.type === "boolean") {
-    field = h("select", {id, name: p.name}, h("option", {value: "true", text: "true"}), h("option", {value: "false", text: "false"}));
+    field = h("select", {id, name: p.name, class: C.input}, h("option", {value: "true", text: "true"}), h("option", {value: "false", text: "false"}));
   } else {
-    field = h("input", {id, name: p.name, type: p.type === "date" ? "date" : p.type === "integer" || p.type === "number" ? "number" : "text",
+    field = h("input", {id, name: p.name, class: C.input, type: p.type === "date" ? "date" : p.type === "integer" || p.type === "number" ? "number" : "text",
       step: p.type === "number" ? "any" : null, required: p.required ? "" : null, placeholder: p.example ?? "",
       list: p.has_lookup ? `${id}-list` : null});
   }
   if (value !== undefined && value !== null) field.value = value;
+  const help = (text) => h("span", {class: `text-xs font-normal ${MUTED}`, text});
   const list = p.has_lookup ? h("datalist", {id: `${id}-list`}) : null;
   if (list) {
     let timer;
@@ -193,9 +199,8 @@ function input(p, value, name) {
     field.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(fill, 200); });
     field.addEventListener("focus", fill, {once: true});
   }
-  return h("label", {for: id}, `${p.label}${p.required ? "" : " (optional)"}`,
-    p.help ? h("span", {class: "help", text: p.help}) : null, field, list,
-    p.has_lookup ? h("span", {class: "help", text: "Type to search, or paste an id."}) : null);
+  return h("label", {for: id, class: `grid gap-1 text-[13px] font-semibold ${INK}`}, `${p.label}${p.required ? "" : " (optional)"}`,
+    p.help ? help(p.help) : null, field, list, p.has_lookup ? help("Type to search, or paste an id.") : null);
 }
 
 // Python literals for the form's values, for the notebook and marimo snippets.
@@ -256,7 +261,7 @@ async function widgetPage() {
   const name = body.dataset.widget;
   let w;
   try { w = await get(`/widgets/${name}`); } catch (e) {
-    document.querySelector(".layout").replaceChildren(h("p", {class: "muted", text: e.message}));
+    document.querySelector(".js-layout").replaceChildren(h("p", {class: C.err, text: e.message}));
     return;
   }
   document.getElementById("w-title").textContent = w.title;
@@ -266,10 +271,11 @@ async function widgetPage() {
     `${w.name} · ${w.module} · cache ${w.cache}s · timeout ${w.timeout}s · ${w.ref} ${w.revision}`;
   let available = {};
   try { available = (await get("/widgets")).available; } catch (e) { /* ignore */ }
-  document.getElementById("w-requires").replaceChildren(h("div", {class: "chips"}, ...requiresChips(w, available)));
+  const req = requiresChips(w, available);
+  fill(document.getElementById("w-requires"), req.length ? h("div", {class: CHIPS}, ...req) : null);
   // View as a tenant (tenant-safe widgets): the preview and the pickers then answer as that tenant's pages would.
   if (w.tenant) {
-    const sel = h("select", {id: "w-tenant"}, h("option", {value: "", text: "internal (no tenant)"}));
+    const sel = h("select", {id: "w-tenant", class: C.input}, h("option", {value: "", text: "internal (no tenant)"}));
     get("/tenants").then((d) => {
       for (const t of d.tenants.filter((x) => x.current))
         sel.append(h("option", {value: t.tenant, text: `${t.name} (${t.tenant})`}));
@@ -282,8 +288,8 @@ async function widgetPage() {
       history.replaceState(null, "", u);
       document.getElementById("params").dispatchEvent(new Event("change"));
     });
-    document.getElementById("w-requires").append(h("label", {class: "as-tenant"}, "View as tenant", sel,
-      h("a", {href: "/tenants", class: "small", text: "tenants →"})));
+    document.getElementById("w-requires").append(h("label", {class: `grid gap-1 text-xs ${MUTED}`},
+      h("span", {class: "flex justify-between"}, "View as tenant", h("a", {href: "/tenants", text: "tenants →"})), sel));
   }
   // Where it sits, and what it can be composed with (from every widget's params and emits).
   try {
@@ -291,26 +297,25 @@ async function widgetPage() {
     const takes = w.params.filter(isIdParam).map((p) => p.name);
     const drives = all.filter((x) => (w.emits || []).some((e) => x.params.some((p) => p.name === e)));
     const drivenBy = all.filter((x) => (x.emits || []).some((e) => takes.includes(e)));
-    const links = (list) => list.length ? list.map((x) => h("a", {href: withRef(`/w/${x.name}`), class: "chip", text: x.title}))
-      : [h("span", {class: "muted small", text: "none yet"})];
-    document.getElementById("w-class").replaceChildren(
-      h("div", {class: "class-line"}, kindBadge(w.kind), h("span", {text: w.category || "Uncategorised"}),
-        ...(w.tags || []).filter((t) => !(w.requires || []).includes(t)).map((t) => h("span", {class: "chip tag", text: `#${t}`}))),
-      h("dl", {class: "compose"},
-        h("dt", {text: "Takes"}), h("dd", {}, ...(takes.length ? takes.map((t) => h("code", {text: t})) : [h("span", {class: "muted small", text: "no id"})])),
-        h("dt", {text: "Emits"}), h("dd", {}, ...((w.emits || []).length ? w.emits.map((t) => h("code", {class: "emit", text: t})) : [h("span", {class: "muted small", text: "nothing"})])),
-        h("dt", {text: "Tenants"}), h("dd", {}, w.tenant
-          ? h("span", {}, h("span", {class: "chip tenant", text: "tenant-safe"}), " scoped: ",
-              ...Object.entries(w.scoped || {}).map(([n, k]) => h("code", {text: `${n} (${k})`})))
-          : h("span", {class: "muted small", text: "internal only (not tenant=True)"})),
-        ...((w.emits || []).length ? [h("dt", {text: "Drives"}), h("dd", {}, ...links(drives))] : []),
-        ...(takes.length ? [h("dt", {text: "Follows"}), h("dd", {}, ...links(drivenBy))] : [])));
+    const none = (text) => h("span", {class: `text-xs ${MUTED}`, text});
+    const links = (list) => list.length ? list.map((x) => chip("link", x.title, {href: withRef(`/w/${x.name}`)})) : [none("none yet")];
+    const row = (term, ...kids) => [h("dt", {class: `pt-0.5 ${LABEL}`, text: term}), h("dd", {class: "m-0 flex flex-wrap items-center gap-1"}, ...kids)];
+    fill(document.getElementById("w-class"),
+      h("div", {class: `mb-3 flex flex-wrap items-center gap-1.5 text-sm font-semibold ${INK}`}, kindBadge(w.kind), h("span", {text: w.category || "Uncategorised"}),
+        ...(w.tags || []).filter((t) => !(w.requires || []).includes(t)).map((t) => chip("tag", `#${t}`))),
+      h("dl", {class: "m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]"},
+        ...row("Takes", ...(takes.length ? takes.map((t) => code(t)) : [none("no id")])),
+        ...row("Emits", ...((w.emits || []).length ? w.emits.map((t) => code(t, true)) : [none("nothing")])),
+        ...row("Tenants", ...(w.tenant ? [chip("tenant", "tenant-safe"), none("scoped:"), ...Object.entries(w.scoped || {}).flatMap(([n, k]) => [code(n), none(`(${k})`)])]
+          : [none("internal only (not tenant=True)")])),
+        ...((w.emits || []).length ? row("Drives", ...links(drives)) : []),
+        ...(takes.length ? row("Follows", ...links(drivenBy)) : [])));
   } catch (e) { /* the page works without it */ }
 
   const query = new URLSearchParams(location.search);
   const form = document.getElementById("params");
   form.replaceChildren(...w.params.map((p) => input(p, query.get(p.name) ?? w.example[p.name], name)),
-    h("button", {type: "submit", text: "Render"}));
+    h("div", {}, h("button", {type: "submit", class: C.btn, text: "Render"})));
   const host = document.getElementById("host");
   const el = h("pg-widget", {name, api: API, ref: ref !== "main" ? ref : null});
   host.append(el);
@@ -325,7 +330,8 @@ async function widgetPage() {
     el.setAttribute("params", JSON.stringify({...Object.fromEntries(Object.entries(v).filter(([, x]) => x !== "")),
       ...(TENANT ? {_tenant: TENANT} : {})}));
     el.setAttribute("theme", theme.value);
-    host.className = `host ${palette.value}`;
+    host.classList.remove("m360", "brand", "warm");
+    host.classList.add(palette.value);
     host.style.maxWidth = width.value;
     const u = new URL(location.href);
     for (const [k, x] of Object.entries(v)) if (x !== "") u.searchParams.set(k, x); else u.searchParams.delete(k);
@@ -347,8 +353,8 @@ async function widgetPage() {
   form.addEventListener("submit", (e) => { e.preventDefault(); apply(); });
   form.addEventListener("change", apply);
   for (const s of [theme, palette, width, embed]) s.addEventListener("change", apply);
-  document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
-    document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  document.querySelectorAll(".js-tabs button").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll(".js-tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
     tab = b.dataset.tab;
     apply();
   }));
@@ -374,62 +380,63 @@ async function widgetPage() {
 
 async function tenantsPage() {
   const tbody = document.querySelector("#tenants tbody"), detail = document.getElementById("tenant-detail");
+  const cell = (extra = "") => `border-b ${LINE} px-2 py-2 align-top ${extra}`;
   let data;
-  try { data = await get("/tenants"); } catch (e) { tbody.replaceChildren(h("tr", {}, h("td", {colspan: "4", text: e.message}))); return; }
+  try { data = await get("/tenants"); } catch (e) { fill(tbody, h("tr", {}, h("td", {colspan: "4", class: cell(C.err), text: e.message}))); return; }
   const state = (t) => !t.active ? "inactive" : t.current ? "current" : (t.ends && t.ends < new Date().toISOString().slice(0, 10)) ? "ended" : "not started";
+  const statePill = (t) => h("span", {class: pill({current: "ok", "not started": "warn"}[state(t)] || "bad"), text: state(t)});
   const dims = (t) => Object.entries(t.grants || {}).map(([d, n]) => `${d} ${n}`).join(", ") || "none";
   if (!data.tenants.length)
-    tbody.replaceChildren(h("tr", {}, h("td", {colspan: "4", class: "muted",
+    fill(tbody, h("tr", {}, h("td", {colspan: "4", class: cell(MUTED),
       text: "No tenants yet: entitlements.tenants is empty (see the widget docs, \"Tenants\")."})));
-  const rows = data.tenants.map((t) => {
-    const tr = h("tr", {"data-tenant": t.tenant, tabindex: "0"},
-      h("td", {}, h("b", {text: t.name}), " ", h("code", {class: "small", text: t.tenant})),
-      h("td", {text: t.provider || "—"}),
-      h("td", {text: dims(t)}),
-      h("td", {}, h("span", {class: `state ${state(t)}`, text: state(t)})));
-    tr.onclick = () => show(t);
-    tr.onkeydown = (e) => { if (e.key === "Enter") show(t); };
-    return tr;
-  });
-  if (rows.length) tbody.replaceChildren(...rows);
+  const rows = data.tenants.map((t) => h("tr", {"data-tenant": t.tenant, tabindex: "0",
+    class: `cursor-pointer ${INK} hover:bg-surface-alt focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cprimary dark:hover:bg-surface-dark
+      data-[on]:bg-cprimary/10`,
+    onclick: () => show(t), onkeydown: (e) => { if (e.key === "Enter") show(t); }},
+  h("td", {class: cell()}, h("b", {text: t.name}), " ", h("code", {class: "text-xs", text: t.tenant})),
+  h("td", {class: cell(), text: t.provider || "—"}),
+  h("td", {class: cell(), text: dims(t)}),
+  h("td", {class: cell()}, statePill(t))));
+  if (rows.length) fill(tbody, ...rows);
   document.getElementById("tenant-q").oninput = (e) => {
     const q = e.target.value.trim().toLowerCase();
     rows.forEach((tr, i) => { const t = data.tenants[i]; tr.hidden = !!q && ![t.name, t.tenant, t.provider].join(" ").toLowerCase().includes(q); });
   };
 
   async function show(t) {
-    rows.forEach((tr) => tr.classList.toggle("on", tr.dataset.tenant === t.tenant));
+    rows.forEach((tr) => tr.toggleAttribute("data-on", tr.dataset.tenant === t.tenant));
     history.replaceState(null, "", `?tenant=${encodeURIComponent(t.tenant)}`);
-    detail.replaceChildren(h("p", {class: "muted", text: "Loading…"}));
+    fill(detail, h("p", {class: MUTED, text: "Loading…"}));
     let e;
-    try { e = await get(`/tenants/${encodeURIComponent(t.tenant)}`); } catch (err) { detail.replaceChildren(h("p", {text: err.message})); return; }
-    const row = (k, v) => [h("dt", {text: k}), h("dd", {}, v)];
+    try { e = await get(`/tenants/${encodeURIComponent(t.tenant)}`); } catch (err) { fill(detail, h("p", {class: C.err, text: err.message})); return; }
+    const row = (k, v) => [h("dt", {class: `pt-0.5 ${LABEL}`, text: k}), h("dd", {class: `m-0 min-w-0 break-words ${INK}`}, v)];
     const long = (v) => (v === "all" ? "all" : !v.length ? "none" : v.length <= 8 ? v.join(", ")
-      : h("details", {}, h("summary", {text: `${v.length}`}), h("span", {text: v.join(", ")})));
-    detail.replaceChildren(
-      h("div", {class: "detail-head"}, h("h2", {text: e.name}), h("code", {text: e.tenant})),
-      h("p", {class: "muted", text: `From ${t.provider || "?"}${t.external_id ? ` (${t.external_id})` : ""}: change it where it comes from; this page only shows it.`}),
-      h("dl", {class: "grants"},
+      : h("details", {}, h("summary", {class: "cursor-pointer text-cprimary-500 dark:text-cprimary", text: `${v.length}`}), h("span", {text: v.join(", ")})));
+    const note = (text) => h("p", {class: `text-xs ${MUTED}`, text});
+    fill(detail,
+      h("div", {class: "flex flex-wrap items-baseline gap-2.5"}, h("h2", {class: `!m-0 text-lg font-bold ${INK}`, text: e.name}), h("code", {text: e.tenant}), statePill(t)),
+      h("p", {class: `mt-1 text-sm ${MUTED}`, text: `From ${t.provider || "?"}${t.external_id ? ` (${t.external_id})` : ""}: change it where it comes from; this page only shows it.`}),
+      h("dl", {class: "my-3 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3.5 gap-y-1.5 text-[13px]"},
         ...row("State", `${state(t)}${t.synced_at ? ` · synced ${t.synced_at.slice(0, 16)}` : ""}`),
         ...row("Valid", `${e.starts || "…"} to ${e.ends || "open-ended"}`),
         ...Object.entries(e.grants).flatMap(([d, v]) => row(d, long(v))),
         ...(Object.keys(e.grants).length ? [] : row("Data grants", "none (it sees nothing that is scoped)")),
-        ...row("Columns", e.columns === "all" ? "all" : `${long(e.columns)}${e.hidden_columns ? ` (${e.hidden_columns} governed come back empty)` : ""}`),
+        ...row("Columns", e.columns === "all" ? "all" : h("span", {}, long(e.columns), e.hidden_columns ? ` (${e.hidden_columns} governed come back empty)` : "")),
         ...row("Own datasets", e.datasets.length ? `${e.datasets.join(", ")} (schema ${e.data_schema})` : "none"),
         ...row("Widgets", Array.isArray(e.widgets) ? e.widgets.join(", ") : e.widgets),
         ...row("Dashboards", (e.dashboards || []).length
-          ? h("ul", {class: "plain"}, ...e.dashboards.map((d) => h("li", {},
+          ? h("ul", {class: "m-0 grid list-none gap-1 p-0"}, ...e.dashboards.map((d) => h("li", {},
               h("b", {text: d.title}), " ", h("code", {text: d.name}),
-              h("span", {class: "muted small", text: ` · ${d.version ? `v${d.version}` : "not published"} · by rule: ${d.rules.join("; ")}`}))))
+              h("span", {class: `text-xs ${MUTED}`, text: ` · ${d.version ? `v${d.version}` : "not published"} · by rule: ${d.rules.join("; ")}`}))))
           : "none (no dashboard's rules match it)")),
-      h("h3", {text: "Preview its widgets as this tenant"}),
-      state(t) !== "current" ? h("p", {class: "muted", text: "Only a current tenant can be previewed (pages can't get tokens for it either)."}) :
-        h("div", {class: "chips"}, ...(e.widgets_usable.length ? e.widgets_usable.map((n) => {
+      h("h3", {class: `!mb-2 !mt-4 text-[13px] font-semibold ${INK}`, text: "Preview its widgets as this tenant"}),
+      state(t) !== "current" ? note("Only a current tenant can be previewed (pages can't get tokens for it either).") :
+        h("div", {class: CHIPS}, ...(e.widgets_usable.length ? e.widgets_usable.map((n) => {
           const u = new URL(withRef(`/w/${n}`), location.href);
           u.searchParams.set("_tenant", e.tenant);
-          return h("a", {class: "chip", href: u.pathname + u.search, text: n});
-        }) : [h("span", {class: "muted small", text: "no tenant-safe widgets yet"})])),
-      h("p", {class: "muted small", text: `Not for tenants (internal only): ${e.widgets_internal.join(", ") || "none"}.`}));
+          return chip("link", n, {href: u.pathname + u.search});
+        }) : [note("no tenant-safe widgets yet")])),
+      h("p", {class: `mt-3 text-xs ${MUTED}`, text: `Not for tenants (internal only): ${e.widgets_internal.join(", ") || "none"}.`}));
   }
   const want = new URLSearchParams(location.search).get("tenant");
   const first = data.tenants.find((t) => t.tenant === want) || data.tenants[0];

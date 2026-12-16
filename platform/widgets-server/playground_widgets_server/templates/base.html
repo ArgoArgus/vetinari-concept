@@ -5,8 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Widgets{% endblock %} · Vetinari</title>
 <link rel="icon" type="image/png" href="/static/brand/favicon.png?v={{ v }}">
-{% block styles %}<link rel="stylesheet" href="/static/brand/vetinari.css?v={{ v }}">
-<link rel="stylesheet" href="/static/gallery.css?v={{ v }}">{% endblock %}
+{# Tailwind (styles/app.css, built to static/build/app.css); it brings the brand kit's CSS (the top bar) in a
+   layer of its own. Pages are utility classes in their markup and in gallery.js / builder.js (static/ui.js). #}
+<link rel="stylesheet" href="/static/build/app.css?v={{ v }}">
+{# The shared module, at this build's version (an import names /static/ui.js; static files aren't versioned). #}
+<script type="importmap">{"imports": {"/static/ui.js": "/static/ui.js?v={{ v }}"}}</script>
 <script src="/static/brand/vetinari.js?v={{ v }}"></script>
 <script type="module" src="/embed.js?v={{ v }}"></script>
 <script type="module" src="/static/gallery.js?v={{ v }}"></script>
@@ -33,7 +36,7 @@
     <span class="vt-user">{{ user }}</span>
   </div>
 </header>
-<main class="vt-main{% block mainclass %}{% endblock %}">
+<main class="vt-main tw{% block mainclass %}{% endblock %}">
 {% block main %}{% endblock %}
 </main>
 </body>

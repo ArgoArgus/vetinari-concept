@@ -64,8 +64,10 @@ and the wildcard Ingress.
       area fits the window (its grid row grew with the stage, so every column ran past the bottom edge).
 - [ ] Styling on Tailwind v4 with ../frontend's `@theme` (`docs/dashboards-plan.md`, "Styling"): the
       gallery and builder first, then the home and demo pages; not `embed.js` (shadow DOM, `--pg-*`).
-      Done: the builder and the dashboards list (16 Dec). Next: the gallery's other pages, then the home
-      and demo pages; then `gallery.css` and the legacy layer go.
+      Done (16 Dec): the builder, the dashboards list, and the rest of the gallery (widgets, a widget,
+      tenants, docs; `gallery.css` gone, shared `static/ui.js`). Next: the home and demo pages, then the
+      legacy layer (brand kit CSS) goes. Tiltfile: the CSS live update's triggers want `gallery.js` and
+      `ui.js` (and not `gallery.css`).
 - [ ] Dashboards, planned in `docs/dashboards-plan.md`: built by staff in the gallery (drag and
       drop, a freeform canvas per device type, left/right drawers), stored with versions, assigned
       by rules (named tenants, whole providers, tenants granted a value such as an outlet type),

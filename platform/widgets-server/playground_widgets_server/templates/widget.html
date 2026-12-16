@@ -1,45 +1,55 @@
 {% extends "base.html" %}
 {% block title %}{{ name }}{% endblock %}
 {% block bodyattrs %} data-widget="{{ name }}"{% endblock %}
+{# The panel (parameters, look) and the stage (preview, events, snippets); gallery.js fills them. #}
+{% set ink = "text-on-surface-strong dark:text-on-surface-dark-strong" %}
+{% set muted = "text-on-surface dark:text-on-surface-dark" %}
+{% set line = "border-outline dark:border-outline-dark" %}
+{% set panel = "rounded-lg border border-outline bg-surface dark:border-outline-dark dark:bg-surface-dark-alt" %}
+{% set field = "w-full min-w-0 rounded-radius border border-outline bg-surface px-2.5 py-1.5 text-sm text-on-surface-strong dark:border-outline-dark dark:bg-surface-dark dark:text-on-surface-dark-strong focus:outline-2 focus:-outline-offset-1 focus:outline-cprimary" %}
+{% set label = "grid min-w-0 gap-1 text-xs font-semibold " ~ ink %}
 {% block main %}
-<p class="crumbs"><a href="/">Gallery</a> / <span id="w-name">{{ name }}</span></p>
-<div class="layout">
-  <aside class="panel">
-    <h1 id="w-title">{{ name }}</h1>
-    <p id="w-desc" class="muted"></p>
-    <div id="w-class"></div>
-    <div id="w-requires"></div>
-    <form id="params" autocomplete="off"></form>
-    <fieldset class="look">
-      <legend>Look</legend>
-      <label>Theme <select id="w-theme"><option>auto</option><option>light</option><option>dark</option><option value="class">class (Tailwind)</option></select></label>
-      <label>Host style <select id="w-palette">
+<p class="mb-3 text-sm {{ muted }}"><a href="/">Gallery</a> / <span id="w-name">{{ name }}</span></p>
+<div class="js-layout grid items-start gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+  <aside class="{{ panel }} grid gap-4 p-5 lg:sticky lg:top-[calc(var(--vt-bar)+16px)]">
+    <div>
+      <h1 id="w-title" class="mb-1 text-xl font-bold {{ ink }}">{{ name }}</h1>
+      <p id="w-desc" class="text-sm {{ muted }}"></p>
+    </div>
+    <div id="w-class" class="empty:hidden"></div>
+    <div id="w-requires" class="grid gap-3 empty:hidden"></div>
+    <form id="params" class="grid gap-3" autocomplete="off"></form>
+    <fieldset class="grid gap-2.5 rounded-radius border {{ line }} px-3 pb-3 pt-1">
+      <legend class="px-1 text-[11px] font-semibold uppercase tracking-wider {{ muted }}">Look</legend>
+      <label class="{{ label }}">Theme <select id="w-theme" class="{{ field }}"><option>auto</option><option>light</option><option>dark</option><option value="class">class (Tailwind)</option></select></label>
+      <label class="{{ label }}">Host style <select id="w-palette" class="{{ field }}">
         <option value="m360">M360 (the default look)</option>
         <option value="brand">Another app: serif font, its own blue</option>
         <option value="warm">Another app: warm neutrals</option>
       </select></label>
-      <label>Width <select id="w-width"><option value="100%">Full</option><option value="640px">640 px</option><option value="380px">380 px (sidebar)</option></select></label>
+      <label class="{{ label }}">Width <select id="w-width" class="{{ field }}"><option value="100%">Full</option><option value="640px">640 px</option><option value="380px">380 px (sidebar)</option></select></label>
     </fieldset>
-    <p class="muted small" id="w-meta"></p>
+    <p class="break-words text-xs {{ muted }}" id="w-meta"></p>
   </aside>
-  <section class="stage">
-    <div class="preview-wrap" id="preview-wrap"><div class="host" id="host"></div></div>
-    <div class="events" id="events" aria-live="polite"></div>
-    <section class="snippets">
-      <div class="snip-head">
-        <h2>Use it: embed, notebook or marimo</h2>
-        <label>Embed key <select id="embed"></select></label>
+  <section class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    <div class="checkerboard rounded-lg border border-dashed {{ line }} p-5" id="preview-wrap"><div class="host mx-auto transition-[max-width] duration-200" id="host"></div></div>
+    <div class="min-h-[18px] font-mono text-xs {{ muted }}" id="events" aria-live="polite"></div>
+    <section class="{{ panel }} grid gap-3 px-5 py-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <h2 class="m-0 text-lg font-bold {{ ink }}">Use it: embed, notebook or marimo</h2>
+        <label class="flex items-center gap-2 text-sm {{ muted }}">Embed key <select id="embed" class="min-w-0 rounded-radius border border-outline bg-surface px-2.5 py-1.5 text-sm text-on-surface-strong dark:border-outline-dark dark:bg-surface-dark dark:text-on-surface-dark-strong"></select></label>
       </div>
-      <div class="tabs" role="tablist">
-        <button role="tab" data-tab="html" aria-selected="true">HTML</button>
-        <button role="tab" data-tab="react">React</button>
-        <button role="tab" data-tab="razor">Razor + htmx</button>
-        <button role="tab" data-tab="notebook">Notebook (Jupyter)</button>
-        <button role="tab" data-tab="marimo">marimo</button>
+      <div class="js-tabs flex flex-wrap gap-1.5" role="tablist">
+        {% for tab, text in [("html", "HTML"), ("react", "React"), ("razor", "Razor + htmx"), ("notebook", "Notebook (Jupyter)"), ("marimo", "marimo")] %}
+        <button type="button" role="tab" data-tab="{{ tab }}" aria-selected="{{ 'true' if loop.first else 'false' }}"
+          class="rounded-radius border {{ line }} px-3 py-1.5 text-sm font-medium {{ muted }} hover:border-cprimary aria-selected:border-cprimary aria-selected:font-semibold aria-selected:text-cprimary-500 dark:aria-selected:text-cprimary">{{ text }}</button>
+        {% endfor %}
       </div>
-      <pre id="snippet"><code></code></pre>
-      <button type="button" id="copy">Copy</button>
-      <p class="muted small" id="snip-note"></p>
+      <pre id="snippet" class="!m-0 max-h-[360px]"><code></code></pre>
+      <div class="flex flex-wrap items-center gap-3">
+        <button type="button" id="copy" class="inline-flex items-center rounded-radius border border-cprimary bg-cprimary px-3 py-1.5 text-sm font-medium text-on-cprimary hover:brightness-110">Copy</button>
+        <p class="text-xs {{ muted }}" id="snip-note"></p>
+      </div>
     </section>
   </section>
 </div>
