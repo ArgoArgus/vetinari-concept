@@ -333,9 +333,9 @@ def test_host_attributes_match_the_embed_script():
     from pathlib import Path
     from playground_helpers.widgets._widget import HOST_ATTRIBUTES
 
-    js = Path(__file__).resolve().parents[3] / "platform/widgets-server/web/src/embed.ts"
+    js = Path(__file__).resolve().parents[3] / "platform/widgets-server/web/src/embed/widget/attributes.ts"
     if not js.exists():
-        pytest.skip("embed.ts isn't next to the helpers (not in the platform repository)")
+        pytest.skip("attributes.ts isn't next to the helpers (not in the platform repository)")
     listed = re.search(r"const RESERVED = new Set\(\[(.*?)\]\);", js.read_text(), re.S).group(1)
     assert set(re.findall(r'"([a-z-]+)"', listed)) == HOST_ATTRIBUTES
 
