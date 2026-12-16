@@ -1357,7 +1357,9 @@ class PgDashboard extends HTMLElement {
     const sel = el("select", {"data-filter": f.id, "aria-label": f.label || f.id, onchange: () => this.pick(f, sel.value || null)});
     // Left empty, the widgets take their own default: the empty option then says what that is ("Last 12 months"),
     // and the default isn't listed twice; with no shared default, empty means "All".
-    const named = (v) => (f.labels && f.labels[String(v)]) ?? String(v);
+    // A value without a label: a plain lowercase word reads as one ("north" -> "North", "location_type" -> ...).
+    const named = (v) => (f.labels && f.labels[String(v)])
+      ?? (/^[a-z][a-z_ -]*$/.test(String(v)) ? String(v).charAt(0).toUpperCase() + String(v).slice(1).replace(/_/g, " ") : String(v));
     const dflt = f.default !== undefined && f.default !== null ? String(f.default) : null;
     const all = () => el("option", {value: "", text: dflt !== null ? named(dflt) : "All"});
     const pick = el("span", {class: "pick"}, el("span", {class: "drop"}, sel));
