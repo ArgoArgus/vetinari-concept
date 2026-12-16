@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "bash build.sh",
-    "check": "tsc --noEmit -p ."
+    "check": "tsc --noEmit -p .",
+    "test": "bash test.sh"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

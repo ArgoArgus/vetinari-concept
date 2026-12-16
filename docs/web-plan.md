@@ -15,13 +15,15 @@ platform/widgets-server/
       embed/             its modules: widget/, dashboard/, types, theme, format, markdown, api
       builder.ts         the dashboard builder (gallery: /dashboards, /d/<name>): the entry
       builder/           its modules: state, edit, page, palette, stage, snap, preview, inspector,
-                         problems, history, publish, dialogs, panels, list, api, types
+                         problems, history, publish, changes, dialogs, panels, list, layout, api, types
       gallery.ts         the gallery pages
       ui.ts              shared class strings and DOM helpers (bundled into builder and gallery)
       blocks/chart.ts    ECharts blocks (loaded when a widget has a chart)
       blocks/map.ts      MapLibre blocks (loaded when a widget has a map)
       vendor.d.ts        the vendored browser libraries, typed `any` for now
+    test/                unit tests of the pure parts (Node's test runner)
     build.sh             esbuild: src -> playground_widgets_server/static/js (one bundle per entry)
+    test.sh              bundles test/ for Node and runs it
     package.json         dev tooling only (esbuild, typescript); node_modules is ignored
     tsconfig.json        strict
   playground_widgets_server/static/js/   built bundles (not committed)
@@ -47,5 +49,9 @@ platform/widgets-server/
 3. **builder.ts into modules**, typed (done 16 Dec): state and undo, the API client, the stage (canvas, drag,
    snap), the palette, the inspector, history and versions, dialogs, publishing. `builder.ts` is the entry;
    the modules are in `src/builder/` (`state.ts` holds `S`, `edit.ts` every change, `page.ts` the page).
-4. **Strict everywhere and unit tests:** no `@ts-nocheck` left; tests for the pure parts (layout, flow,
-   formatting, markdown, changes between versions) run in `task test`.
+4. **Strict everywhere and unit tests** (done 16 Dec): no `@ts-nocheck` left; `any` only for what the vendored
+   libraries hand back (ECharts, MapLibre, H3). Tests for the pure parts in `web/test/` (auto height `tops`,
+   `fmt`, markdown `parse`, what a draft `changes`): `test.sh` bundles them with esbuild and runs Node's own
+   test runner (no test dependencies), in `task web` and `task test`. Left to tidy: the chart and map block
+   fields (`ChartSpec`, `MapSpec`, GeoJSON) are local to their modules while `embed/types.ts` keeps those
+   blocks open; the gallery's API shapes overlap the builder's (`Tenant`, `Embed`).

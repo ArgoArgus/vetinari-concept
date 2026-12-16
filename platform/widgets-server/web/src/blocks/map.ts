@@ -1,14 +1,87 @@
-// @ts-nocheck -- moved from static/*.js as it was (step 1 of docs/web-plan.md); typed module by module next
 // Map blocks: MapLibre GL (vendored, loaded only when a widget has a map).
 // A raster basemap (Mapbox with the playground's public token, or CARTO),
 // points and shapes from the widget, and any raw layers it adds.
 import * as maplibregl from "/static/vendor/maplibre-gl-6.16.0/maplibre-gl.mjs";
+import type {BlockCtx, MapBlock, Params} from "../embed/types";
+
+// --- what a map block carries (the rest of MapBlock, which types.ts leaves open) -------------------
+
+/** GeoJSON coordinates: a position, or nested arrays of them. */
+type Position = number[];
+type Coords = Position | Coords[];
+interface Geometry { type: string; coordinates: Coords }
+interface Feature { type: "Feature"; id?: string | number; properties: Record<string, unknown>; geometry: Geometry | null }
+interface FeatureCollection { type: "FeatureCollection"; features: Feature[] }
+/** [[west, south], [east, north]] */
+type Bounds = [[number, number], [number, number]];
+/** A MapLibre expression, layer or paint (plain JSON). */
+type Expr = unknown[];
+type Json = Record<string, unknown>;
+
+interface BasemapTiles { tiles?: string[]; attribution?: string }
+
+/** A vector tile overlay (Tiles(...) on the Python side). */
+interface Overlay {
+  tiles: string[];
+  server?: string | null;
+  source?: string | null;
+  name?: string | null;
+  layer?: string;
+  kind?: string | null;
+  color?: string | null;
+  colors?: Record<string, string> | null;
+  weight?: string | null;
+  fields?: string[] | null;
+  opacity?: number | null;
+  paint?: Json | null;
+  filter?: unknown;
+  minzoom?: number | null;
+  maxzoom?: number | null;
+  drill?: string | null;
+  emit?: Record<string, string> | null;
+  id_field?: string | null;
+  label?: string | null;
+  popup?: string[] | null;
+}
+
+interface MapSpec extends MapBlock {
+  points: FeatureCollection;
+  shapes: FeatureCollection;
+  overlays?: Overlay[] | null;
+  layers?: Json[] | null;
+  basemap?: { light?: BasemapTiles; dark?: BasemapTiles } | null;
+  name?: string | null;
+  format?: string | null;
+  legend?: boolean;
+  colored?: boolean;
+  colors?: Record<string, string> | null;
+  shade_by?: string | null;
+  shade_colors?: [string, string] | null;
+  shade_range?: [unknown, unknown] | null;
+  size_by?: string | null;
+  size_range?: [unknown, unknown] | null;
+  bounds?: Bounds | null;
+  focus?: Bounds | null;
+  center?: [number, number] | null;
+  zoom?: number | null;
+  fullscreen?: boolean;
+  draw?: string | null;
+}
+
+/** One layer of the legend (and of the layer switch). */
+interface LayerGroup { key: string; name: string; ids: string[]; parts: string[] }
+
+/** A feature, event or control as MapLibre hands it over: untyped, like the library itself (src/vendor.d.ts). */
+type MapValue = any;
+
+/** A drill level: the boundary clicked into. */
+interface Crumb { id?: unknown; name: string; skip?: boolean }
 
 const CSS_URL = new URL("/static/vendor/maplibre-gl-6.16.0/maplibre-gl.css", import.meta.url).href;
 const TILE_HOSTS = [/^https:\/\/api\.mapbox\.com\//, /^https:\/\/[a-d]\.basemaps\.cartocdn\.com\//];
-let SHEET = null;
+let SHEET: CSSStyleSheet | null = null;
 
-async function sheet() {
+async function sheet(): Promise<CSSStyleSheet> {
   if (!SHEET) {
     SHEET = new CSSStyleSheet();
     SHEET.replaceSync(await (await fetch(CSS_URL, {mode: "cors", credentials: "omit"})).text());
@@ -16,12 +89,12 @@ async function sheet() {
   return SHEET;
 }
 
-function cssVar(host, name, fallback) {
-  const v = getComputedStyle(host.shadowRoot.querySelector(".pg") || host).getPropertyValue(name).trim();
+function cssVar(host: HTMLElement, name: string, fallback: string): string {
+  const v = getComputedStyle(host.shadowRoot!.querySelector(".pg") || host).getPropertyValue(name).trim();
   return v || fallback;
 }
 
-function basemap(b, dark) {
+function basemap(b: MapSpec, dark: boolean): { tiles: string[]; attribution: string } {
   const bm = (b.basemap || {})[dark ? "dark" : "light"] || {};
   const tiles = (bm.tiles || []).filter((t) => TILE_HOSTS.some((re) => re.test(t)));
   return {tiles, attribution: bm.attribution || ""};
@@ -55,14 +128,14 @@ const H3RAMP = {
   dark: [[0, "rgba(28,92,171,0)"], [0.15, "rgba(28,92,171,0.45)"], [0.4, "#1c5cab"], [0.65, "#3987e5"],
          [0.85, "#86b6ef"], [1, "#cde2fb"]],
 };
-function h3Paint(o, dark) {
+function h3Paint(o: Overlay, dark: boolean): Json {
   const share = 1;               // the peaks hold for unfiltered sources; a filtered one draws paler
-  const byRes = (table, fallback) => ["match", ["get", "h3_resolution"],
+  const byRes = (table: Record<string, number>, fallback: number): Expr => ["match", ["get", "h3_resolution"],
     ...Object.entries(table).flatMap(([r, v]) => [Number(r), v]), fallback];
   const cell = ["==", ["get", "kind"], "cell"];
   const meters = ["case", cell, byRes(Object.fromEntries(Object.entries(H3HEAT.edge)
     .map(([r, e]) => [r, H3HEAT.kernel * Math.sqrt(3) * e])), H3HEAT.pointMeters), H3HEAT.pointMeters];
-  const at = (z) => ["min", 220, ["max", 4, ["*", 2 ** z / MPP0, meters]]];
+  const at = (z: number): Expr => ["min", 220, ["max", 4, ["*", 2 ** z / MPP0, meters]]];
   const lnPeak = Object.fromEntries(Object.entries(H3HEAT.peak).map(([r, p]) => [r, Math.log1p(Math.max(4, p * share))]));
   return {
     "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], ...Array.from({length: 19}, (_, z) => [z, at(z)]).flat()],
@@ -91,10 +164,10 @@ const HEX_OPACITY = [0.35, 0.85];
 // Vector tile overlays (registered tile servers). Only hosts the
 // widget server listed for this render (layout.tile_hosts) may serve them.
 // A tile URL with one query parameter set (or removed); keeps {z}/{x}/{y} intact.
-function withParam(url, key, value) {
+function withParam(url: string, key: string, value: unknown): string {
   const [path, query = ""] = url.split("?");
   const q = new URLSearchParams(query);
-  if (value === null || value === undefined) q.delete(key); else q.set(key, value);
+  if (value === null || value === undefined) q.delete(key); else q.set(key, String(value));
   const qs = q.toString().replace(/\+/g, "%20");
   return qs ? `${path}?${qs}` : path;
 }
@@ -103,10 +176,10 @@ function withParam(url, key, value) {
 // h3_index and count) drawn as their outlines, coloured by count. Where the source sends one point per location
 // instead (some sources do when zoomed in) they are grouped into finer cells here. Tiles overlap by a buffer, so a
 // cell or a location can arrive twice: each is counted once.
-const HEX_RES_FROM_POINTS = (zoom) => Math.min(12, Math.max(9, Math.floor(zoom) - 3));
+const HEX_RES_FROM_POINTS = (zoom: number): number => Math.min(12, Math.max(9, Math.floor(zoom) - 3));
 
-function hexagons(map, o, id, h3) {
-  const cells = new Map(), seen = new Set();
+function hexagons(map: MapValue, o: Overlay, id: string, h3: MapValue): FeatureCollection {
+  const cells = new Map<string, number>(), seen = new Set<unknown>();
   const res = HEX_RES_FROM_POINTS(map.getZoom());
   for (const f of map.querySourceFeatures(id, {sourceLayer: o.layer})) {
     const p = f.properties || {};
@@ -122,7 +195,7 @@ function hexagons(map, o, id, h3) {
   }
   let max = 1;
   for (const n of cells.values()) if (n > max) max = n;
-  const features = [];
+  const features: Feature[] = [];
   for (const [c, n] of cells) {
     features.push({type: "Feature", properties: {count: n, t: Math.log1p(n) / Math.log1p(max)},
       geometry: {type: "Polygon", coordinates: [h3.cellToBoundary(c, true)]}});
@@ -130,11 +203,11 @@ function hexagons(map, o, id, h3) {
   return {type: "FeatureCollection", features};
 }
 
-function overlays(b, ctx, dark, tilesFor = (o) => o.tiles) {
+function overlays(b: MapSpec, ctx: BlockCtx, dark: boolean, tilesFor = (o: Overlay): string[] => o.tiles): { sources: Json; layers: Json[] } {
   const allowed = (ctx.layout && ctx.layout.tile_hosts) || [];
   const primary = cssVar(ctx.host, "--_primary", "#007BC2");
   const surface = cssVar(ctx.host, "--_surface", "#ffffff");
-  const sources = {}, layers = [];
+  const sources: Json = {}, layers: Json[] = [];
   (b.overlays || []).forEach((o, i) => {
     if (!o.tiles.every((t) => allowed.some((h) => t.startsWith(h + "/")))) {
       console.warn("pg-widget: tile host not allowed for this widget", o.tiles);
@@ -149,7 +222,7 @@ function overlays(b, ctx, dark, tilesFor = (o) => o.tiles) {
       : (o.color && o.color.startsWith("#")) || (o.color && o.color.startsWith("rgb")) ? o.color : primary;
     const base = {id, source: id, "source-layer": o.layer, ...(o.minzoom != null ? {minzoom: o.minzoom} : {}),
       ...(o.maxzoom != null ? {maxzoom: o.maxzoom} : {}), ...(o.filter ? {filter: o.filter} : {})};
-    let paint;
+    let paint: Json;
     if (o.kind === "hexagons") {
       // The tiles load for an invisible layer; the hexagons are drawn from them (hexagons() above).
       layers.push({...base, type: "circle", paint: {"circle-radius": 1, "circle-opacity": 0, "circle-stroke-opacity": 0}});
@@ -196,7 +269,7 @@ function overlays(b, ctx, dark, tilesFor = (o) => o.tiles) {
   return {sources, layers};
 }
 
-function style(b, ctx, dark, tilesFor) {
+function style(b: MapSpec, ctx: BlockCtx, dark: boolean, tilesFor: (o: Overlay) => string[]): Json {
   const bm = basemap(b, dark);
   const ov = overlays(b, ctx, dark, tilesFor);
   const colors = ctx.palette();
@@ -235,9 +308,9 @@ function style(b, ctx, dark, tilesFor) {
   };
 }
 
-function bounds(b) {
-  const pts = [];
-  const walk = (c) => (typeof c[0] === "number" ? pts.push(c) : c.forEach(walk));
+function bounds(b: MapSpec): Bounds | null {
+  const pts: Position[] = [];
+  const walk: (c: Coords) => void = (c) => (typeof c[0] === "number" ? pts.push(c as Position) : (c as Coords[]).forEach(walk));
   for (const f of b.points.features.concat(b.shapes.features)) if (f.geometry) walk(f.geometry.coordinates);
   if (!pts.length) return null;
   const lon = pts.map((p) => p[0]), lat = pts.map((p) => p[1]);
@@ -247,10 +320,10 @@ function bounds(b) {
 const POINTS = ["Point", "MultiPoint"], LINES = ["LineString", "MultiLineString"], POLYGONS = ["Polygon", "MultiPolygon"];
 
 // One point of a dataset (Tiles("curated", ...)), by its feature id: what a low-zoom tile leaves out.
-async function pointOf(o, id, ctx) {
+async function pointOf(o: Overlay, id: unknown, ctx: BlockCtx): Promise<Json | null> {
   const [path, query] = o.tiles[0].split("?");
-  const url = path.replace("/{z}/{x}/{y}", `/feature/${encodeURIComponent(id)}`) + (query ? `?${query}` : "");
-  const opts = url.includes("/gallery-api/") ? {credentials: "include"} : {headers: (ctx.auth && ctx.auth(url.replace("/feature/", "/0/0/"))) || {}};
+  const url = path.replace("/{z}/{x}/{y}", `/feature/${encodeURIComponent(id as string | number)}`) + (query ? `?${query}` : "");
+  const opts: RequestInit = url.includes("/gallery-api/") ? {credentials: "include"} : {headers: (ctx.auth && ctx.auth(url.replace("/feature/", "/0/0/"))) || {}};
   try {
     const r = await fetch(url, opts);
     return r.ok ? await r.json() : null;
@@ -260,9 +333,9 @@ async function pointOf(o, id, ctx) {
 }
 
 // "location_type" -> "Location type": popup fields read as labels, not column names.
-const labelOf = (k) => { const s = String(k).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
+const labelOf = (k: unknown): string => { const s = String(k).replace(/_/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
 
-function popupContent(f) {
+function popupContent(f: { properties: Record<string, unknown> }): HTMLDivElement {
   const div = document.createElement("div");
   if (f.properties.label !== null && f.properties.label !== undefined) {
     const t = document.createElement("div");
@@ -272,13 +345,14 @@ function popupContent(f) {
   }
   let popup = f.properties.popup;
   if (typeof popup === "string") { try { popup = JSON.parse(popup); } catch (e) { popup = []; } }
-  if (popup && popup.length) {
+  const items = popup as [unknown, unknown][] | null | undefined;   // [[field, value], ...]
+  if (items && items.length) {
     const dl = document.createElement("dl");
-    for (const [k, v] of popup) {
+    for (const [k, v] of items) {
       const dt = document.createElement("dt");
       dt.textContent = labelOf(k);
       const dd = document.createElement("dd");
-      dd.textContent = v ?? "—";
+      dd.textContent = (v ?? "—") as string;
       dl.append(dt, dd);
     }
     div.append(dl);
@@ -286,9 +360,11 @@ function popupContent(f) {
   return div;
 }
 
+interface Paints { shaded: boolean; radius: Expr; cats: [unknown, string][]; range?: [string, string]; colorExpr: unknown }
+
 /** How the widget's own points and shapes are coloured and sized: by category (`color`, with fixed `colors`), by a
  *  number from light to dark (`shade`: properties.s, 0..1) and as bubbles (`size`: properties.r, 0..1 by area). */
-function paints(b, ctx, dark) {
+function paints(b: MapSpec, ctx: BlockCtx, dark: boolean): Paints {
   const colors = ctx.palette();
   const primary = cssVar(ctx.host, "--_primary", "#007BC2");
   const fixed = b.colors || {};
@@ -299,18 +375,18 @@ function paints(b, ctx, dark) {
       colorExpr: ["case", ["<", ["to-number", ["get", "s"], -1], 0], dark ? "#4b5563" : "#9ca3af",
         ["interpolate", ["linear"], ["to-number", ["get", "s"], 0], 0, lo, 1, hi]]};
   }
-  const colourOf = (c, i) => fixed[String(c)] || colors[i % colors.length];
-  return {shaded: false, radius: radius(b), cats: cats.map((c, i) => [c, colourOf(c, i)]),
+  const colourOf = (c: unknown, i: number): string => fixed[String(c)] || colors[i % colors.length];
+  return {shaded: false, radius: radius(b), cats: cats.map((c, i): [unknown, string] => [c, colourOf(c, i)]),
     colorExpr: b.colored && cats.length
       ? ["match", ["to-string", ["get", "color"]], ...cats.flatMap((c, i) => [String(c), colourOf(c, i)]), primary] : primary};
 }
 
-function categories(b) {
+function categories(b: MapSpec): unknown[] {
   return [...new Set(b.points.features.concat(b.shapes.features).map((f) => f.properties.color)
     .filter((c) => c !== null && c !== undefined))];
 }
 
-function radius(b) {
+function radius(b: MapSpec): Expr {
   if (!b.size_by) return ["interpolate", ["linear"], ["zoom"], 4, 4, 12, 7];
   const r = ["to-number", ["get", "r"], 0];
   return ["interpolate", ["linear"], ["zoom"], 9, ["+", 2, ["*", 9, r]], 12, ["+", 3, ["*", 20, r]], 16, ["+", 5, ["*", 34, r]]];
@@ -318,28 +394,28 @@ function radius(b) {
 
 /** The map's layers: the widget's own points and shapes, and each overlay (by name: a tenant's map draws one
  *  overlay per granted region and type, all of one source, as one layer). [{key, name, ids, swatches (html)}] */
-function layerGroups(b, ctx, dark) {
+function layerGroups(b: MapSpec, ctx: BlockCtx, dark: boolean): LayerGroup[] {
   const p = paints(b, ctx, dark);
   const fmt = ctx.fmt;
-  const groups = [];
+  const groups: LayerGroup[] = [];
   const own = b.points.features.length + b.shapes.features.length;
   if (own) {
-    const parts = [];
+    const parts: string[] = [];
     if (p.cats.length > 1) parts.push(...p.cats.slice(0, 10).map(([c, col]) =>
       `<span class="i"><i style="background:${col}"></i>${esc(String(c))}</span>`));
     if (p.shaded && b.shade_range) parts.push(`<span class="i g"><b>${esc(String(b.shade_by || "").replace(/_/g, " "))}</b>` +
-      `${esc(fmt(b.shade_range[0], b.format))}<i class="ramp" style="background:linear-gradient(90deg,${p.range[0]},${p.range[1]})"></i>` +
+      `${esc(fmt(b.shade_range[0], b.format))}<i class="ramp" style="background:linear-gradient(90deg,${p.range![0]},${p.range![1]})"></i>` +
       `${esc(fmt(b.shade_range[1], b.format))}</span>`);
     if (b.size_by && b.size_range) parts.push(`<span class="i"><i class="o s"></i><i class="o l"></i>` +
       `up to ${esc(fmt(b.size_range[1], b.format))}</span>`);
     groups.push({key: "own", name: b.name || "", ids: ["points", "shapes-fill", "shapes-line", "shapes-points"], parts});
   }
   const primary = cssVar(ctx.host, "--_primary", "#007BC2");
-  const byName = new Map();
+  const byName = new Map<string, LayerGroup>();
   (b.overlays || []).forEach((o, i) => {
     const name = o.name || labelOf(String(o.source || `layer ${i + 1}`));
     if (!byName.has(name)) {
-      const parts = [];
+      const parts: string[] = [];
       if (o.kind === "heatmap" || o.kind === "hexagons") {
         const ramp = (o.kind === "heatmap" ? HEAT : HEX)[dark ? "dark" : "light"];
         parts.push(`<span class="i">fewer<i class="ramp" style="background:linear-gradient(90deg,${ramp.slice(1).join(",")})"></i>more</span>`);
@@ -352,14 +428,15 @@ function layerGroups(b, ctx, dark) {
       }
       byName.set(name, {key: `o:${name}`, name, ids: [], parts});
     }
-    byName.get(name).ids.push(`overlay-${i}`, `overlay-${i}-hex`);
+    byName.get(name)!.ids.push(`overlay-${i}`, `overlay-${i}-hex`);
   });
   return [...groups, ...byName.values()];
 }
 
 /** The legend, which is also the layer switch: what each layer's colours, shading and sizes mean, and (with more
  *  than one layer) a box to turn each off and on. In a corner the controls don't use. */
-function legend(box, b, ctx, dark, corner, hidden, onToggle) {
+function legend(box: HTMLElement, b: MapSpec, ctx: BlockCtx, dark: boolean, corner: string, hidden: Set<string>,
+                onToggle: (g: LayerGroup, on: boolean) => void): HTMLDivElement | null {
   box.querySelectorAll(".pg-map-legend").forEach((n) => n.remove());
   if (b.legend === false) return null;
   const groups = layerGroups(b, ctx, dark).filter((g) => g.parts.length || g.name);
@@ -400,8 +477,8 @@ function legend(box, b, ctx, dark, corner, hidden, onToggle) {
   return n;
 }
 
-function esc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+function esc(s: unknown): string {
+  return String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"} as Record<string, string>)[c]);
 }
 
 const LEGEND_CSS = `.pg-map-legend .i { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
@@ -433,20 +510,21 @@ const LEGEND_CSS = `.pg-map-legend .i { display: inline-flex; align-items: cente
 .pg-map-legend .i > i.o.s { width: 6px; height: 6px; } .pg-map-legend .i > i.o.l { width: 14px; height: 14px; }
 .pg-map-legend b { font-weight: 600; margin-right: 2px; }`;
 
-export async function mount(box, b, ctx) {
-  const root = ctx.host.shadowRoot;
+export async function mount(box: HTMLElement, block: MapBlock, ctx: BlockCtx): Promise<void> {
+  const b = block as MapSpec;
+  const root = ctx.host.shadowRoot!;
   const css = await sheet();
   if (!root.adoptedStyleSheets.includes(css)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, css];
   let dark = ctx.dark();
   // Drilling (Tiles(drill="parent_id")): the trail of boundaries clicked into.
-  const trail = [];
-  const tilesFor = (o) => (o.drill && trail.length ? o.tiles.map((t) => withParam(t, o.drill, trail[trail.length - 1].id)) : o.tiles);
-  const hexOverlays = (b.overlays || []).map((o, i) => [o, `overlay-${i}`]).filter(([o]) => o.kind === "hexagons");
+  const trail: Crumb[] = [];
+  const tilesFor = (o: Overlay): string[] => (o.drill && trail.length ? o.tiles.map((t) => withParam(t, o.drill!, trail[trail.length - 1].id)) : o.tiles);
+  const hexOverlays = (b.overlays || []).map((o, i): [Overlay, string] => [o, `overlay-${i}`]).filter(([o]) => o.kind === "hexagons");
   const h3 = hexOverlays.length ? await import(new URL("/static/vendor/h3-js-4.5.0/h3-js.es.js", import.meta.url).href) : null;
   const map = new maplibregl.Map({container: box, style: style(b, ctx, dark, tilesFor), attributionControl: {compact: true},
     // Tenant maps get their tiles from the widget server's tile gateway, with the page's tenant token.
     // Dataset tiles in a gallery or notebook preview come from the gallery's route, with the viewer's sign-in.
-    transformRequest: (url) => {
+    transformRequest: (url: string) => {
       if (url.includes("/gallery-api/v1/tiles/")) return {url, credentials: "include"};
       const headers = ctx.auth && ctx.auth(url); return headers ? {url, headers} : undefined;
     },
@@ -457,7 +535,8 @@ export async function mount(box, b, ctx) {
   // Where the zoom and full-screen buttons go: map-controls="top-left|top-right|bottom-left|bottom-right" on the
   // element (a host page with its own panels moves them out of the way); top right by default.
   const CORNERS = ["top-left", "top-right", "bottom-left", "bottom-right"];
-  const corner = CORNERS.includes(ctx.host.getAttribute("map-controls")) ? ctx.host.getAttribute("map-controls") : "top-right";
+  const asked = ctx.host.getAttribute("map-controls");
+  const corner = asked !== null && CORNERS.includes(asked) ? asked : "top-right";
   map.addControl(new maplibregl.NavigationControl({showCompass: false}), corner);
   if (b.fullscreen !== false) {
     // The map alone on the whole screen; Esc (or the button) returns. Full screen, the wheel zooms without Ctrl:
@@ -467,16 +546,16 @@ export async function mount(box, b, ctx) {
     full.on("fullscreenstart", () => map.cooperativeGestures.disable());
     full.on("fullscreenend", () => map.cooperativeGestures.enable());
   }
-  box.pgMap = map;   // for scripted tests and host pages that want the map instance
+  (box as HTMLElement & { pgMap?: unknown }).pgMap = map;   // for scripted tests and host pages that want the map instance
   box.style.containerType = "inline-size";    // the legend folds on a narrow map (LEGEND_CSS)
   box.style.containerName = "pgmap";
   // Layers turned off (legend keys): kept across a restyle (a theme change) and the legend's redraws.
-  const hidden = new Set();
+  const hidden = new Set<string>();
   const applyHidden = () => {
     for (const g of layerGroups(b, ctx, dark)) for (const id of g.ids)
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", hidden.has(g.key) ? "none" : "visible");
   };
-  const toggle = (g, on) => {
+  const toggle = (g: LayerGroup, on: boolean) => {
     if (on) hidden.delete(g.key); else hidden.add(g.key);
     applyHidden();
     if (!on) popup?.remove();
@@ -493,7 +572,7 @@ export async function mount(box, b, ctx) {
   // Overlay tiles that keep failing (tile server unreachable, blocked by the page's CSP): tell the page with a
   // non-fatal pg-widget:error (tiles_unavailable), and unless it takes that over, say so on the map.
   let tileErrors = 0, tileNoted = false;
-  map.on("error", (e) => {
+  map.on("error", (e: MapValue) => {
     const id = String(e.sourceId || (e.source && e.source.id) || "");
     // Anything else (the widget's own points and shapes, the style) goes to the console, so a blank map has a
     // reason someone can see (and .png() reports).
@@ -503,7 +582,7 @@ export async function mount(box, b, ctx) {
     }
     if (tileNoted || ++tileErrors < 3) return;
     tileNoted = true;
-    const o = (b.overlays || [])[Number(id.replace(/^overlay-(\d+).*$/, "$1"))] || {};
+    const o: Partial<Overlay> = (b.overlays || [])[Number(id.replace(/^overlay-(\d+).*$/, "$1"))] || {};
     const detail = {code: "tiles_unavailable", fatal: false, source: o.server,
       message: `Map layer ${o.source || id} couldn't load from ${o.server || "its tile server"}`};
     const show = ctx.host.dispatchEvent(new CustomEvent("pg-widget:error", {detail, bubbles: true, composed: true,
@@ -526,11 +605,11 @@ export async function mount(box, b, ctx) {
         for (const [o, id] of hexOverlays) map.getSource(`${id}-hex`)?.setData(hexagons(map, o, id, h3));
       });
     };
-    map.on("sourcedata", (e) => { if (e.isSourceLoaded && hexOverlays.some(([, id]) => id === e.sourceId)) redraw(); });
+    map.on("sourcedata", (e: MapValue) => { if (e.isSourceLoaded && hexOverlays.some(([, id]) => id === e.sourceId)) redraw(); });
     map.on("moveend", redraw);
     map.on("styledata", redraw);
     for (const [, id] of hexOverlays) {
-      map.on("click", `${id}-hex`, (e) => {
+      map.on("click", `${id}-hex`, (e: MapValue) => {
         const n = e.features[0]?.properties?.count;
         if (n !== undefined) new maplibregl.Popup({closeButton: false}).setLngLat(e.lngLat)
           .setText(`${Number(n).toLocaleString()}`).addTo(map);
@@ -554,38 +633,38 @@ export async function mount(box, b, ctx) {
   const sized = new ResizeObserver(() => map.resize());
   sized.observe(box);
   // Every param this map can emit: a selection sets its own and clears the others.
-  const firstParams = (b.points.features.concat(b.shapes.features).find((f) => f.properties.params) || {}).properties;
-  const emitted = new Set([...Object.keys((firstParams && firstParams.params) || {}),
+  const firstParams = (b.points.features.concat(b.shapes.features).find((f) => f.properties.params) || ({} as Partial<Feature>)).properties;
+  const emitted = new Set([...Object.keys(((firstParams && firstParams.params) || {}) as object),
     ...(b.overlays || []).flatMap((o) => Object.keys(o.emit || {})), ...(b.draw ? [b.draw] : [])]);
-  const withCleared = (own) => own ? {...Object.fromEntries([...emitted].map((k) => [k, null])), ...own} : null;
-  let selected = null;   // {source, sourceLayer, id} of a highlighted tile feature
-  let popup = null;
+  const withCleared = (own: Params | null): Params | null => own ? {...Object.fromEntries([...emitted].map((k) => [k, null])), ...own} : null;
+  let selected: { source: unknown; sourceLayer: unknown; id: unknown } | null = null;   // {source, sourceLayer, id} of a highlighted tile feature
+  let popup: { remove(): unknown } | null = null;
   let drewAt = 0;
-  const highlight = (f) => {
+  const highlight = (f: MapValue) => {
     if (selected) map.setFeatureState(selected, {selected: false});
     selected = f && f.id !== undefined ? {source: f.source, sourceLayer: f.sourceLayer, id: f.id} : null;
     if (selected) map.setFeatureState(selected, {selected: true});
   };
   const clickable = ["points", "shapes-fill", "shapes-points",
-    ...(b.overlays || []).map((o, i) => [o, `overlay-${i}`]).filter(([o]) => o.kind !== "heatmap" && o.kind !== "hexagons")
+    ...(b.overlays || []).map((o, i): [Overlay, string] => [o, `overlay-${i}`]).filter(([o]) => o.kind !== "heatmap" && o.kind !== "hexagons")
       .map(([, id]) => id)];
-  const overlayOf = (layerId) => (b.overlays || [])[Number(String(layerId).replace("overlay-", ""))];
+  const overlayOf = (layerId: unknown): Overlay | undefined => (b.overlays || [])[Number(String(layerId).replace("overlay-", ""))];
   // One click, one feature: the topmost one under the pointer, over every clickable layer that is shown. (A
   // handler per layer fired for each layer under the click, so a location inside a ward selected the ward too,
   // whichever handler ran last.)
   const shown = () => clickable.filter((id) => map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none");
-  const topmost = (point) => { const ids = shown(); return ids.length ? map.queryRenderedFeatures(point, {layers: ids})[0] : null; };
-  map.on("mousemove", (e) => { if (!drawing) map.getCanvas().style.cursor = topmost(e.point) ? "pointer" : ""; });
-  map.on("click", async (e) => {
+  const topmost = (point: MapValue): MapValue => { const ids = shown(); return ids.length ? map.queryRenderedFeatures(point, {layers: ids})[0] : null; };
+  map.on("mousemove", (e: MapValue) => { if (!drawing) map.getCanvas().style.cursor = topmost(e.point) ? "pointer" : ""; });
+  map.on("click", async (e: MapValue) => {
       // A drawn shape usually ends where it started, which MapLibre reports as a click too.
       if (drawing || Date.now() - drewAt < 400) return;
       const f = topmost(e.point);
       if (!f) return;
       const layer = f.layer.id;
       const o = layer.startsWith("overlay-") ? overlayOf(layer) : null;
-      let params = null;
+      let params: Params | null = null;
       if (o && o.server === "curated") {   // low zoom: the tile has the colour only; ask for this one point
-        const need = [o.id_field, o.label, ...(o.popup || []), ...Object.values(o.emit || {})].filter(Boolean);
+        const need = [o.id_field, o.label, ...(o.popup || []), ...Object.values(o.emit || {})].filter((k): k is string => Boolean(k));
         if (need.some((k) => !(k in f.properties)) && f.id !== undefined) {
           const row = await pointOf(o, f.id, ctx);
           if (row) f.properties = {...f.properties, ...row};
@@ -608,23 +687,23 @@ export async function mount(box, b, ctx) {
       delete row.popup; delete row.params;
       ctx.select(b, row, null, withCleared(params));
   });
-  const drillable = (b.overlays || []).map((o, i) => [o, `overlay-${i}`]).filter(([o]) => o.drill);
+  const drillable = (b.overlays || []).map((o, i): [Overlay, string] => [o, `overlay-${i}`]).filter(([o]) => o.drill);
   const crumbs = document.createElement("div");
   crumbs.className = "maplibregl-ctrl pg-crumbs";
   const reload = () => {
     for (const [o, id] of drillable) map.getSource(id)?.setTiles(tilesFor(o));
     renderCrumbs();
   };
-  const boundsOf = (features) => {
-    const pts = [];
-    const walk = (c) => (typeof c[0] === "number" ? pts.push(c) : c.forEach(walk));
+  const boundsOf = (features: MapValue[]): Bounds | null => {
+    const pts: Position[] = [];
+    const walk: (c: Coords) => void = (c) => (typeof c[0] === "number" ? pts.push(c as Position) : (c as Coords[]).forEach(walk));
     for (const f of features) walk(f.geometry.coordinates);
     if (!pts.length) return null;
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     return [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]];
   };
-  const children = () => {
-    const seen = new Map();
+  const children = (): MapValue[] => {
+    const seen = new Map<unknown, MapValue>();
     for (const [o, id] of drillable) {
       if (o.kind !== "fill") continue;
       for (const f of map.querySourceFeatures(id, {sourceLayer: o.layer})) {
@@ -637,7 +716,7 @@ export async function mount(box, b, ctx) {
   // (one child with the same name) is skipped.
   // Drilled tiles can take a few seconds: check whenever a source finishes
   // loading, until the new level's features (parent_id = the clicked one) are there.
-  let settling = null;
+  let settling: (() => void) | null = null;
   const settle = () => {
     if (settling) map.off("sourcedata", settling);
     const last = trail[trail.length - 1];
@@ -659,7 +738,7 @@ export async function mount(box, b, ctx) {
     };
     map.on("sourcedata", settling);
   };
-  const drillInto = (f) => {
+  const drillInto = (f: MapValue) => {
     if (trail.length && trail[trail.length - 1].id === f.properties.id) return;
     trail.push({id: f.properties.id, name: f.properties.name});
     setTimeout(() => { popup?.remove(); popup = null; }, 0);   // the drilled-into area's popup is now in the way
@@ -668,7 +747,7 @@ export async function mount(box, b, ctx) {
     highlight(null);
     reload(); settle();
   };
-  const goTo = (n) => {     // keep the first n trail entries
+  const goTo = (n: number) => {     // keep the first n trail entries
     trail.length = n;
     while (trail.length && trail[trail.length - 1].skip) trail.pop();
     reload();
@@ -677,14 +756,14 @@ export async function mount(box, b, ctx) {
     else map.easeTo({center: b.center || [24, -29], zoom: b.center ? (b.zoom ?? 6) : 4, duration: 400});
   };
   const renderCrumbs = () => {
-    const shown = trail.map((t, i) => [t, i]).filter(([t]) => !t.skip);
-    const items = [[{name: "All areas"}, -1], ...shown];
+    const shown = trail.map((t, i): [Crumb, number] => [t, i]).filter(([t]) => !t.skip);
+    const items: [Crumb, number][] = [[{name: "All areas"}, -1], ...shown];
     crumbs.replaceChildren(...items.flatMap(([t, i], k) => {
       const last = k === items.length - 1;
       const node = document.createElement(last ? "span" : "button");
       node.textContent = t.name;
       node.className = last ? "here" : "crumb";
-      if (!last) { node.type = "button"; node.onclick = () => goTo(i + 1); }
+      if (!last) { (node as HTMLButtonElement).type = "button"; node.onclick = () => goTo(i + 1); }
       const sep = document.createElement("span");
       sep.className = "sep"; sep.textContent = "›";
       return k ? [sep, node] : [node];
@@ -706,25 +785,25 @@ export async function mount(box, b, ctx) {
   hint.className = "pg-toolbar-hint";
   hint.hidden = true;
   // Icon buttons, as in M360's own map toolbar; what each does is in its tooltip and accessible name.
-  const tool = (icon, title, onclick) => {
+  const tool = (icon: string, title: string, onclick: () => void) => {
     const btn = document.createElement("button");
     btn.type = "button"; btn.title = title; btn.setAttribute("aria-label", title);
     btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="${icon}"/></svg>`;
     btn.onclick = onclick;
     return btn;
   };
-  const group = (...buttons) => {
+  const group = (...buttons: HTMLElement[]) => {
     const g = document.createElement("div");
     g.className = "pg-tool-group";
     g.append(...buttons);
     return g;
   };
-  const groups = [];
+  const groups: HTMLElement[] = [];
   if (drillable.length) {
     groups.push(group(tool(ICONS.home, "Back to all areas", () => goTo(0))));
   }
-  let start = null;
-  const setDrawing = (on) => {
+  let start: HTMLButtonElement | null = null;
+  const setDrawing = (on: boolean) => {
     drawing = on;
     if (on) { popup?.remove(); popup = null; }
     start?.classList.toggle("active", on);
@@ -749,19 +828,19 @@ export async function mount(box, b, ctx) {
   }
   if (b.draw) {   // freehand drawing on the canvas
     const canvas = map.getCanvasContainer();
-    let pts = null;
-    const lngLat = (e) => {
+    let pts: Position[] | null = null;
+    const lngLat = (e: PointerEvent): MapValue => {
       const r = canvas.getBoundingClientRect();
       return map.unproject([e.clientX - r.left, e.clientY - r.top]);
     };
-    const show = (ring) => map.getSource("selection").setData({type: "Feature", properties: {},
+    const show = (ring: Position[]) => map.getSource("selection").setData({type: "Feature", properties: {},
       geometry: {type: "Polygon", coordinates: [[...ring, ring[0]]]}});
-    canvas.addEventListener("pointerdown", (e) => {
+    canvas.addEventListener("pointerdown", (e: PointerEvent) => {
       if (!drawing) return;
       e.preventDefault(); canvas.setPointerCapture(e.pointerId);
       const p = lngLat(e); pts = [[p.lng, p.lat]];
     });
-    canvas.addEventListener("pointermove", (e) => {
+    canvas.addEventListener("pointermove", (e: PointerEvent) => {
       if (!drawing || !pts) return;
       const p = lngLat(e), last = map.project(pts[pts.length - 1]), now = map.project([p.lng, p.lat]);
       if (Math.hypot(now.x - last.x, now.y - last.y) < 4) return;
@@ -779,13 +858,13 @@ export async function mount(box, b, ctx) {
       show(kept);
       highlight(null);
       const area = kept.map(([x, y]) => `${x.toFixed(5)} ${y.toFixed(5)}`).join(",");
-      ctx.select(b, {kind: "area", vertices: kept.length}, null, withCleared({[b.draw]: area}));
+      ctx.select(b, {kind: "area", vertices: kept.length}, null, withCleared({[b.draw!]: area}));
     });
   }
 
   ctx.add({
     resize: () => map.resize(),
-    theme: (d) => {
+    theme: (d: boolean) => {
       if (d === dark) return;
       dark = d;
       const keep = map.getSource("selection")?.serialize?.().data;

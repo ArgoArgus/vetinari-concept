@@ -1,9 +1,79 @@
-// @ts-nocheck -- moved from static/*.js as it was (step 1 of docs/web-plan.md); typed module by module next
 // The gallery (signed in): cards for every widget at a ref, a page per widget with a parameter form, a live
 // preview and copy-paste snippets, and the tenants. Styling: Tailwind utilities (styles/app.css), the controls
 // that repeat from static/ui.js (shared with the builder).
 
 import {C, pill, h, fill, INK, MUTED, LINE} from "./ui";
+import type {Attrs, Kid} from "./ui";
+import type {ParamMeta, Tenant, WidgetMeta} from "./builder/types";
+
+// --- the gallery API's answers (only the fields these pages read) ---------------------------
+
+/** A widget parameter as the gallery API describes it (the builder's ParamMeta, plus the form's extras). */
+interface GalleryParam extends ParamMeta {
+  help?: string;
+  /** Its HTML attribute on <pg-widget> (snake_case as kebab-case). */
+  attribute: string;
+}
+/** A widget in the gallery's list: the builder's WidgetMeta with its parameters and requirements. */
+interface GalleryWidget extends WidgetMeta {
+  params: GalleryParam[];
+  requires?: string[];
+}
+/** One widget (/widgets/<name>): its list entry plus where it lives and how it runs. */
+interface WidgetDetail extends GalleryWidget {
+  module: string;
+  cache: number;
+  timeout: number;
+  ref: string;
+  revision: string;
+  example: Record<string, unknown>;
+  scoped?: Record<string, string>;
+}
+/** What the server has connected, for the "requires" chips. */
+interface Available { sources?: string[]; stores?: string[]; tiles?: string[] }
+interface WidgetList {
+  ref: string;
+  revision: string;
+  widgets: GalleryWidget[];
+  problems: { file: string; error: string; warning?: boolean }[];
+  categories?: Record<string, string>;
+  kinds?: Record<string, string>;
+  examples: Record<string, Record<string, unknown>>;
+  available: Available;
+}
+interface Refs {
+  pulls: { ref: string; number: number; title: string; author: string }[];
+  branches: { name: string }[];
+}
+interface LookupRow { value: string; label: unknown }
+interface EmbedKey { name: string; key: string; origins: string[]; widgets: string[] }
+/** The detail of a pg-widget:loaded / :error / :select event. */
+interface WidgetEventDetail { ms?: number; cached?: boolean; revision?: string; code?: string; message?: string; row?: unknown }
+/** A tenant in /tenants (the builder's Tenant, plus what this page shows). */
+interface TenantRow extends Tenant {
+  active?: boolean;
+  ends?: string;
+  provider?: string;
+  external_id?: string;
+  synced_at?: string;
+  grants?: Record<string, number>;
+}
+/** One tenant (/tenants/<id>): what it may see. */
+interface TenantDetail {
+  tenant: string;
+  name: string;
+  starts?: string;
+  ends?: string;
+  grants: Record<string, string[] | "all">;
+  columns: string[] | "all";
+  hidden_columns?: number;
+  datasets: string[];
+  data_schema?: string;
+  widgets: string[] | string;
+  dashboards?: { name: string; title: string; version?: number | null; rules: string[] }[];
+  widgets_usable: string[];
+  widgets_internal: string[];
+}
 
 const API = "/gallery-api/v1";
 const body = document.body;
@@ -12,29 +82,29 @@ const ref = new URLSearchParams(location.search).get("_ref") || "main";
 // Staff previewing as a tenant (?_tenant=<id>): renders and lookups are scoped to it.
 let TENANT = new URLSearchParams(location.search).get("_tenant") || "";
 
-async function get(path, params = {}) {
+async function get<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
   const u = new URL(API + path, location.href);
   if (ref !== "main") u.searchParams.set("_ref", ref);
   if (TENANT && /\/widgets\/[^/]+\/(render|lookup)/.test(path)) u.searchParams.set("_tenant", TENANT);
-  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, String(v));
   const r = await fetch(u, {credentials: "same-origin"});
-  const data = await r.json().catch(() => ({}));
+  const data: { message?: string } = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.message || `HTTP ${r.status}`), data);
-  return data;
+  return data as T;
 }
 
 // Repeated looks on these pages.
 const PANEL = `rounded-lg border ${LINE} bg-surface dark:bg-surface-dark-alt`;
 const CHIP = "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium";
 const CHIPS = "flex flex-wrap gap-1.5";
-const chip = (kind, text, attrs = {}) => h(attrs.href ? "a" : "span", {...attrs, text, class: `${CHIP} ${{
+const chip = (kind: string, text: string, attrs: Attrs = {}) => h(attrs.href ? "a" : "span", {...attrs, text, class: `${CHIP} ${({
   ok: "bg-success/15 text-success", warn: "bg-cdeepOrange/15 text-cdeepOrange", tenant: "bg-success/15 font-semibold text-success ring-1 ring-inset ring-success/40",
   tag: `border border-dashed ${LINE} ${MUTED}`, link: "bg-cprimary/10 text-cprimary-500 hover:bg-cprimary/20 hover:no-underline dark:text-cprimary",
-}[kind] || `bg-surface-alt ${MUTED} dark:bg-surface-dark`}`});
+} as Record<string, string>)[kind] || `bg-surface-alt ${MUTED} dark:bg-surface-dark`}`});
 const LABEL = `text-[11px] font-semibold uppercase tracking-wider ${MUTED}`;
-const code = (text, emit = false) => h("code", {text, class: emit ? "!bg-success/15 !text-success" : null});
+const code = (text: string, emit = false) => h("code", {text, class: emit ? "!bg-success/15 !text-success" : null});
 
-function withRef(url) {
+function withRef(url: string): string {
   const u = new URL(url, location.href);
   if (ref !== "main") u.searchParams.set("_ref", ref);
   return u.pathname + u.search;
@@ -45,10 +115,10 @@ function withRef(url) {
 // The theme switch is the brand kit's (/static/brand/vetinari.js), the same on every Vetinari page.
 
 (async () => {
-  const sel = document.getElementById("ref");
+  const sel = document.getElementById("ref") as HTMLSelectElement | null;
   if (!sel) return;
   try {
-    const refs = await get("/refs");
+    const refs = await get<Refs>("/refs");
     for (const p of refs.pulls) sel.append(h("option", {value: p.ref, text: `#${p.number} ${p.title} (${p.author})`}));
     for (const b of refs.branches) sel.append(h("option", {value: b.name, text: b.name}));
   } catch (e) { /* Gitea unreachable: main only */ }
@@ -61,7 +131,7 @@ function withRef(url) {
   });
 })();
 
-function requiresChips(w, available) {
+function requiresChips(w: GalleryWidget, available: Available): HTMLElement[] {
   const have = new Set([...(available.sources || []), ...(available.stores || []), ...(available.tiles || [])]);
   return (w.requires || []).map((s) => chip(have.has(s) ? "ok" : "warn", have.has(s) ? `${s} ✓` : `${s}: not connected`));
 }
@@ -69,18 +139,18 @@ function requiresChips(w, available) {
 // --- index ------------------------------------------------------------------------------
 
 // Parameters that identify one thing (ids), as opposed to options.
-const isIdParam = (p) => p.type === "uuid" || /(_id|^area)$/.test(p.name);
-const KIND_LABEL = {picker: "Picker", detail: "Detail", summary: "Summary"};
+const isIdParam = (p: ParamMeta): boolean => p.type === "uuid" || /(_id|^area)$/.test(p.name);
+const KIND_LABEL: Record<string, string> = {picker: "Picker", detail: "Detail", summary: "Summary"};
 
 // Kinds in the brand's colours: pickers primary blue, details teal, summaries orange.
-const KIND_CLASS = {picker: "bg-cprimary/15 text-cprimary-600 dark:text-cprimary", detail: "bg-csecondary/20 text-csecondary-800 dark:text-csecondary",
+const KIND_CLASS: Record<string, string> = {picker: "bg-cprimary/15 text-cprimary-600 dark:text-cprimary", detail: "bg-csecondary/20 text-csecondary-800 dark:text-csecondary",
   summary: "bg-cdeepOrange/15 text-cdeepOrange"};
-function kindBadge(kind) {
+function kindBadge(kind: string | undefined): HTMLSpanElement | null {
   return kind ? h("span", {class: `shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wide ${KIND_CLASS[kind] || pill()}`,
     text: KIND_LABEL[kind] || kind}) : null;
 }
 
-function card(w, data) {
+function card(w: GalleryWidget, data: WidgetList): HTMLElement {
   const link = withRef(`/w/${w.name}`);
   const takes = w.params.filter(isIdParam).map((p) => p.name);
   return h("article", {class: `group flex flex-col overflow-hidden ${PANEL} transition hover:-translate-y-px hover:border-cprimary`, "data-name": w.name},
@@ -94,17 +164,17 @@ function card(w, data) {
       w.description ? h("p", {class: `m-0 text-[13px] ${MUTED}`, text: w.description}) : null,
       takes.length || (w.emits || []).length ? h("div", {class: "flex flex-wrap gap-x-3.5 gap-y-1 text-xs"},
         takes.length ? h("span", {class: "flex flex-wrap items-center gap-1"}, h("span", {class: LABEL, text: "takes"}), ...takes.map((t) => code(t))) : null,
-        (w.emits || []).length ? h("span", {class: "flex flex-wrap items-center gap-1"}, h("span", {class: LABEL, text: "emits"}), ...w.emits.map((t) => code(t, true))) : null) : null,
+        (w.emits || []).length ? h("span", {class: "flex flex-wrap items-center gap-1"}, h("span", {class: LABEL, text: "emits"}), ...w.emits!.map((t) => code(t, true))) : null) : null,
       h("div", {class: CHIPS}, w.tenant ? chip("tenant", "tenant-safe", {title: "Customers' (tenants') pages may show it, scoped to each tenant"}) : null,
         ...requiresChips(w, data.available),
         ...(w.tags || []).filter((t) => !(w.requires || []).includes(t)).map((t) => chip("tag", `#${t}`)))));
 }
 
-async function index() {
-  const cards = document.getElementById("cards");
-  let data;
-  try { data = await get("/widgets"); } catch (e) { cards.replaceChildren(h("p", {class: C.err, text: e.message})); return; }
-  const probs = document.getElementById("problems");
+async function index(): Promise<void> {
+  const cards = document.getElementById("cards")!;
+  let data: WidgetList;
+  try { data = await get<WidgetList>("/widgets"); } catch (e) { cards.replaceChildren(h("p", {class: C.err, text: (e as Error).message})); return; }
+  const probs = document.getElementById("problems")!;
   const errors = data.problems.filter((p) => !p.warning), warns = data.problems.filter((p) => p.warning);
   if (data.problems.length) {
     probs.hidden = false;
@@ -122,14 +192,14 @@ async function index() {
   const order = [...known.filter((c) => present.includes(c)), ...present.filter((c) => c && !known.includes(c)).sort(),
     ...(present.includes("") ? [""] : [])];
   const tags = [...new Set(data.widgets.flatMap((w) => w.tags || []))].sort();
-  const state = {q: "", kind: "", tag: ""};
-  const toggle = (label, key, value, title) => h("button", {type: "button", "data-key": key, "data-value": value, title, text: label,
+  const state: Record<"q" | "kind" | "tag", string> = {q: "", kind: "", tag: ""};
+  const toggle = (label: string, key: "kind" | "tag", value: string, title?: string) => h("button", {type: "button", "data-key": key, "data-value": value, title, text: label,
     class: `js-filter rounded-full border border-transparent bg-surface-alt px-2.5 py-1 text-[13px] ${INK} hover:border-cprimary dark:bg-surface-dark
       aria-pressed:border-cprimary aria-pressed:bg-cprimary/10 aria-pressed:font-semibold aria-pressed:text-cprimary-500 dark:aria-pressed:text-cprimary`,
     onclick: () => { state[key] = state[key] === value ? "" : value; apply(); }});
   const search = h("input", {type: "search", placeholder: "Search widgets, sources, parameters…", "aria-label": "Search",
     class: `${C.field} flex-[1_1_260px]`, oninput: () => { state.q = search.value.trim().toLowerCase(); apply(); }});
-  const group = (label, ...kids) => h("div", {class: "flex flex-wrap items-center gap-1.5"}, h("span", {class: `mr-1 ${LABEL}`, text: label}), ...kids);
+  const group = (label: string, ...kids: Kid[]) => h("div", {class: "flex flex-wrap items-center gap-1.5"}, h("span", {class: `mr-1 ${LABEL}`, text: label}), ...kids);
   const bar = h("div", {class: `sticky top-[calc(var(--vt-bar)+8px)] z-10 flex flex-wrap items-center gap-x-5 gap-y-2.5 px-3.5 py-2.5 ${PANEL}
       !bg-surface/95 backdrop-blur-sm dark:!bg-surface-dark-alt/95`}, search,
     group("kind", ...Object.entries(data.kinds || KIND_LABEL).map(([k, d]) => toggle(KIND_LABEL[k] || k, "kind", k, d))),
@@ -148,22 +218,22 @@ async function index() {
   cards.className = "grid gap-7";
   cards.replaceChildren(bar, ...sections, empty);
 
-  function apply() {
-    bar.querySelectorAll(".js-filter").forEach((b) => b.setAttribute("aria-pressed", String(state[b.dataset.key] === b.dataset.value)));
+  function apply(): void {
+    bar.querySelectorAll<HTMLElement>(".js-filter").forEach((b) => b.setAttribute("aria-pressed", String(state[b.dataset.key as "kind" | "tag"] === b.dataset.value)));
     let shown = 0;
     for (const sec of sections) {
       let inSec = 0;
-      for (const el of sec.querySelectorAll("article[data-name]")) {
-        const w = data.widgets.find((x) => x.name === el.dataset.name);
+      for (const el of sec.querySelectorAll<HTMLElement>("article[data-name]")) {
+        const w = data.widgets.find((x) => x.name === el.dataset.name)!;
         const text = [w.name, w.title, w.description, w.category, ...(w.tags || []), ...(w.requires || []),
           ...w.params.map((p) => p.name), ...(w.emits || [])].join(" ").toLowerCase();
         const ok = (!state.q || text.includes(state.q)) && (!state.kind || w.kind === state.kind) &&
           (!state.tag || (w.tags || []).includes(state.tag));
         el.hidden = !ok;
-        inSec += ok;
+        inSec += Number(ok);
       }
       sec.hidden = !inSec;
-      sec.querySelector(".js-count").textContent = String(inSec);
+      sec.querySelector(".js-count")!.textContent = String(inSec);
       shown += inSec;
     }
     empty.hidden = shown > 0;
@@ -173,9 +243,9 @@ async function index() {
 
 // --- one widget ----------------------------------------------------------------------------
 
-function input(p, value, name) {
+function input(p: GalleryParam, value: unknown, name: string): HTMLLabelElement {
   const id = `p-${p.name}`;
-  let field;
+  let field: HTMLSelectElement | HTMLInputElement;
   if (p.choices) {
     field = h("select", {id, name: p.name, class: C.input}, ...(p.required ? [] : [h("option", {value: "", text: "(default)"})]),
       ...p.choices.map((c) => h("option", {value: c, text: c})));
@@ -186,14 +256,14 @@ function input(p, value, name) {
       step: p.type === "number" ? "any" : null, required: p.required ? "" : null, placeholder: p.example ?? "",
       list: p.has_lookup ? `${id}-list` : null});
   }
-  if (value !== undefined && value !== null) field.value = value;
-  const help = (text) => h("span", {class: `text-xs font-normal ${MUTED}`, text});
+  if (value !== undefined && value !== null) field.value = String(value);
+  const help = (text: string) => h("span", {class: `text-xs font-normal ${MUTED}`, text});
   const list = p.has_lookup ? h("datalist", {id: `${id}-list`}) : null;
   if (list) {
-    let timer;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const fill = async () => {
       try {
-        const rows = await get(`/widgets/${name}/lookup/${p.name}`, {q: field.value || "", limit: 20});
+        const rows = await get<LookupRow[]>(`/widgets/${name}/lookup/${p.name}`, {q: field.value || "", limit: 20});
         list.replaceChildren(...rows.map((r) => h("option", {value: r.value, label: `${r.label}`, text: r.label})));
       } catch (e) { /* lookup failed: free text still works */ }
     };
@@ -205,7 +275,7 @@ function input(p, value, name) {
 }
 
 // Python literals for the form's values, for the notebook and marimo snippets.
-function pyArgs(w, params) {
+function pyArgs(w: GalleryWidget, params: Record<string, unknown>): string[] {
   return w.params.filter((p) => params[p.name] !== "" && params[p.name] !== null && params[p.name] !== undefined)
     .map((p) => {
       const v = params[p.name];
@@ -215,7 +285,7 @@ function pyArgs(w, params) {
     });
 }
 
-function snippets(w, params, key, theme) {
+function snippets(w: WidgetDetail, params: Record<string, unknown>, key: string | undefined, theme: string): Record<string, string> {
   const attrs = Object.entries(params).filter(([, v]) => v !== "" && v !== null && v !== undefined)
     .map(([k, v]) => `${k.replace(/_/g, "-")}="${String(v).replace(/"/g, "&quot;")}"`);
   const script = `<script type="module" src="${PUBLIC}/embed.js?key=${key || "<embed key>"}"></script>`;
@@ -223,7 +293,7 @@ function snippets(w, params, key, theme) {
   // Tailwind apps switch with <html class="dark">: "class" follows that; light or dark chosen here fixes the
   // widget to it.
   const tw = theme === "auto" ? "class" : theme;
-  const twNote = {class: "follows the app's dark class", light: "always light", dark: "always dark"}[tw] || "";
+  const twNote = ({class: "follows the app's dark class", light: "always light", dark: "always dark"} as Record<string, string>)[tw] || "";
   return {
     html: `${script}\n\n<pg-widget name="${w.name}"${attrs.length ? " " + attrs.join(" ") : ""} theme="${theme}"></pg-widget>`,
     react: `// Once, e.g. in index.html:\n${script}\n\n// React 19 passes props on custom elements as attributes or properties.\n` +
@@ -258,26 +328,26 @@ function snippets(w, params, key, theme) {
   };
 }
 
-async function widgetPage() {
-  const name = body.dataset.widget;
-  let w;
-  try { w = await get(`/widgets/${name}`); } catch (e) {
-    document.querySelector(".js-layout").replaceChildren(h("p", {class: C.err, text: e.message}));
+async function widgetPage(): Promise<void> {
+  const name = body.dataset.widget!;
+  let w: WidgetDetail;
+  try { w = await get<WidgetDetail>(`/widgets/${name}`); } catch (e) {
+    document.querySelector(".js-layout")!.replaceChildren(h("p", {class: C.err, text: (e as Error).message}));
     return;
   }
-  document.getElementById("w-title").textContent = w.title;
-  document.getElementById("w-desc").textContent = w.description || "";
+  document.getElementById("w-title")!.textContent = w.title;
+  document.getElementById("w-desc")!.textContent = w.description || "";
   document.title = `${w.title} · Widgets`;
-  document.getElementById("w-meta").textContent =
+  document.getElementById("w-meta")!.textContent =
     `${w.name} · ${w.module} · cache ${w.cache}s · timeout ${w.timeout}s · ${w.ref} ${w.revision}`;
-  let available = {};
-  try { available = (await get("/widgets")).available; } catch (e) { /* ignore */ }
+  let available: Available = {};
+  try { available = (await get<WidgetList>("/widgets")).available; } catch (e) { /* ignore */ }
   const req = requiresChips(w, available);
-  fill(document.getElementById("w-requires"), req.length ? h("div", {class: CHIPS}, ...req) : null);
+  fill(document.getElementById("w-requires")!, req.length ? h("div", {class: CHIPS}, ...req) : null);
   // View as a tenant (tenant-safe widgets): the preview and the pickers then answer as that tenant's pages would.
   if (w.tenant) {
     const sel = h("select", {id: "w-tenant", class: C.input}, h("option", {value: "", text: "internal (no tenant)"}));
-    get("/tenants").then((d) => {
+    get<{ tenants: TenantRow[] }>("/tenants").then((d) => {
       for (const t of d.tenants.filter((x) => x.current))
         sel.append(h("option", {value: t.tenant, text: `${t.name} (${t.tenant})`}));
       sel.value = TENANT;
@@ -287,26 +357,26 @@ async function widgetPage() {
       const u = new URL(location.href);
       if (TENANT) u.searchParams.set("_tenant", TENANT); else u.searchParams.delete("_tenant");
       history.replaceState(null, "", u);
-      document.getElementById("params").dispatchEvent(new Event("change"));
+      document.getElementById("params")!.dispatchEvent(new Event("change"));
     });
-    document.getElementById("w-requires").append(h("label", {class: `grid gap-1 text-xs ${MUTED}`},
+    document.getElementById("w-requires")!.append(h("label", {class: `grid gap-1 text-xs ${MUTED}`},
       h("span", {class: "flex justify-between"}, "View as tenant", h("a", {href: "/tenants", text: "tenants →"})), sel));
   }
   // Where it sits, and what it can be composed with (from every widget's params and emits).
   try {
-    const all = (await get("/widgets")).widgets.filter((x) => x.name !== w.name);
+    const all = (await get<WidgetList>("/widgets")).widgets.filter((x) => x.name !== w.name);
     const takes = w.params.filter(isIdParam).map((p) => p.name);
     const drives = all.filter((x) => (w.emits || []).some((e) => x.params.some((p) => p.name === e)));
     const drivenBy = all.filter((x) => (x.emits || []).some((e) => takes.includes(e)));
-    const none = (text) => h("span", {class: `text-xs ${MUTED}`, text});
-    const links = (list) => list.length ? list.map((x) => chip("link", x.title, {href: withRef(`/w/${x.name}`)})) : [none("none yet")];
-    const row = (term, ...kids) => [h("dt", {class: `pt-0.5 ${LABEL}`, text: term}), h("dd", {class: "m-0 flex flex-wrap items-center gap-1"}, ...kids)];
-    fill(document.getElementById("w-class"),
+    const none = (text: string) => h("span", {class: `text-xs ${MUTED}`, text});
+    const links = (list: GalleryWidget[]) => list.length ? list.map((x) => chip("link", x.title, {href: withRef(`/w/${x.name}`)})) : [none("none yet")];
+    const row = (term: string, ...kids: Kid[]) => [h("dt", {class: `pt-0.5 ${LABEL}`, text: term}), h("dd", {class: "m-0 flex flex-wrap items-center gap-1"}, ...kids)];
+    fill(document.getElementById("w-class")!,
       h("div", {class: `mb-3 flex flex-wrap items-center gap-1.5 text-sm font-semibold ${INK}`}, kindBadge(w.kind), h("span", {text: w.category || "Uncategorised"}),
         ...(w.tags || []).filter((t) => !(w.requires || []).includes(t)).map((t) => chip("tag", `#${t}`))),
       h("dl", {class: "m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]"},
         ...row("Takes", ...(takes.length ? takes.map((t) => code(t)) : [none("no id")])),
-        ...row("Emits", ...((w.emits || []).length ? w.emits.map((t) => code(t, true)) : [none("nothing")])),
+        ...row("Emits", ...((w.emits || []).length ? w.emits!.map((t) => code(t, true)) : [none("nothing")])),
         ...row("Tenants", ...(w.tenant ? [chip("tenant", "tenant-safe"), none("scoped:"), ...Object.entries(w.scoped || {}).flatMap(([n, k]) => [code(n), none(`(${k})`)])]
           : [none("internal only (not tenant=True)")])),
         ...((w.emits || []).length ? row("Drives", ...links(drives)) : []),
@@ -314,17 +384,17 @@ async function widgetPage() {
   } catch (e) { /* the page works without it */ }
 
   const query = new URLSearchParams(location.search);
-  const form = document.getElementById("params");
+  const form = document.getElementById("params") as HTMLFormElement;
   form.replaceChildren(...w.params.map((p) => input(p, query.get(p.name) ?? w.example[p.name], name)),
     h("div", {}, h("button", {type: "submit", class: C.btn, text: "Render"})));
-  const host = document.getElementById("host");
+  const host = document.getElementById("host")!;
   const el = h("pg-widget", {name, api: API, ref: ref !== "main" ? ref : null});
   host.append(el);
 
-  const values = () => Object.fromEntries(w.params.map((p) => [p.name, form.elements[p.name]?.value ?? ""]));
-  const theme = document.getElementById("w-theme"), palette = document.getElementById("w-palette");
-  const width = document.getElementById("w-width"), embed = document.getElementById("embed");
-  let tab = "html", keys = [];
+  const values = () => Object.fromEntries(w.params.map((p) => [p.name, (form.elements.namedItem(p.name) as HTMLInputElement | RadioNodeList | null)?.value ?? ""]));
+  const theme = document.getElementById("w-theme") as HTMLSelectElement, palette = document.getElementById("w-palette") as HTMLSelectElement;
+  const width = document.getElementById("w-width") as HTMLSelectElement, embed = document.getElementById("embed") as HTMLSelectElement;
+  let tab = "html", keys: EmbedKey[] = [];
 
   const apply = () => {
     const v = values();
@@ -338,13 +408,13 @@ async function widgetPage() {
     for (const [k, x] of Object.entries(v)) if (x !== "") u.searchParams.set(k, x); else u.searchParams.delete(k);
     history.replaceState(null, "", u);
     const key = keys.find((k) => k.name === embed.value)?.key;
-    document.querySelector("#snippet code").textContent = snippets(w, v, key, theme.value)[tab];
+    document.querySelector("#snippet code")!.textContent = snippets(w, v, key, theme.value)[tab];
     const k = keys.find((k) => k.name === embed.value);
     if (tab === "notebook" || tab === "marimo") {
-      document.getElementById("snip-note").textContent = "No embed key needed: run() renders in your kernel, from the file in your clone (~/projects).";
+      document.getElementById("snip-note")!.textContent = "No embed key needed: run() renders in your kernel, from the file in your clone (~/projects).";
       return;
     }
-    document.getElementById("snip-note").textContent = k
+    document.getElementById("snip-note")!.textContent = k
       ? `Key "${k.name}" works on ${k.origins.join(", ")}${k.widgets.includes("*") ? "" : ` for ${k.widgets.join(", ")}`}.` +
         (k.widgets.includes("*") || k.widgets.includes(name) ? "" : ` It doesn't include ${name}: add it with task ctl -- add-embed ${k.name} --widget ${name}` +
             " (its other widgets and origins stay).")
@@ -354,24 +424,25 @@ async function widgetPage() {
   form.addEventListener("submit", (e) => { e.preventDefault(); apply(); });
   form.addEventListener("change", apply);
   for (const s of [theme, palette, width, embed]) s.addEventListener("change", apply);
-  document.querySelectorAll(".js-tabs button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll<HTMLElement>(".js-tabs button").forEach((b) => b.addEventListener("click", () => {
     document.querySelectorAll(".js-tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-    tab = b.dataset.tab;
+    tab = b.dataset.tab!;
     apply();
   }));
-  document.getElementById("copy").addEventListener("click", async (e) => {
-    await navigator.clipboard.writeText(document.querySelector("#snippet code").textContent);
-    e.target.textContent = "Copied"; setTimeout(() => { e.target.textContent = "Copy"; }, 1200);
+  document.getElementById("copy")!.addEventListener("click", async (e) => {
+    const target = e.target as HTMLElement;
+    await navigator.clipboard.writeText(document.querySelector("#snippet code")!.textContent!);
+    target.textContent = "Copied"; setTimeout(() => { target.textContent = "Copy"; }, 1200);
   });
-  const log = document.getElementById("events");
+  const log = document.getElementById("events")!;
   for (const kind of ["loaded", "error", "select"]) {
     el.addEventListener(`pg-widget:${kind}`, (e) => {
-      const d = e.detail;
+      const d = (e as CustomEvent<WidgetEventDetail>).detail;
       log.textContent = kind === "loaded" ? `loaded in ${d.ms} ms${d.cached ? " (cached)" : ""} · revision ${d.revision}`
         : kind === "error" ? `error ${d.code}: ${d.message || ""}` : `select: ${JSON.stringify(d.row).slice(0, 200)}`;
     });
   }
-  try { keys = await get("/embeds"); } catch (e) { keys = []; }
+  try { keys = await get<EmbedKey[]>("/embeds"); } catch (e) { keys = []; }
   embed.replaceChildren(...keys.map((k) => h("option", {value: k.name, text: k.name})),
     h("option", {value: "", text: "(none)"}));
   apply();
@@ -379,14 +450,14 @@ async function widgetPage() {
 
 // --- tenants (admin) -------------------------------------------------------------------------
 
-async function tenantsPage() {
-  const tbody = document.querySelector("#tenants tbody"), detail = document.getElementById("tenant-detail");
+async function tenantsPage(): Promise<void> {
+  const tbody = document.querySelector("#tenants tbody")!, detail = document.getElementById("tenant-detail")!;
   const cell = (extra = "") => `border-b ${LINE} px-2 py-2 align-top ${extra}`;
-  let data;
-  try { data = await get("/tenants"); } catch (e) { fill(tbody, h("tr", {}, h("td", {colspan: "4", class: cell(C.err), text: e.message}))); return; }
-  const state = (t) => !t.active ? "inactive" : t.current ? "current" : (t.ends && t.ends < new Date().toISOString().slice(0, 10)) ? "ended" : "not started";
-  const statePill = (t) => h("span", {class: pill({current: "ok", "not started": "warn"}[state(t)] || "bad"), text: state(t)});
-  const dims = (t) => Object.entries(t.grants || {}).map(([d, n]) => `${d} ${n}`).join(", ") || "none";
+  let data: { tenants: TenantRow[] };
+  try { data = await get<{ tenants: TenantRow[] }>("/tenants"); } catch (e) { fill(tbody, h("tr", {}, h("td", {colspan: "4", class: cell(C.err), text: (e as Error).message}))); return; }
+  const state = (t: TenantRow): string => !t.active ? "inactive" : t.current ? "current" : (t.ends && t.ends < new Date().toISOString().slice(0, 10)) ? "ended" : "not started";
+  const statePill = (t: TenantRow) => h("span", {class: pill(({current: "ok", "not started": "warn"} as Record<string, "ok" | "warn">)[state(t)] || "bad"), text: state(t)});
+  const dims = (t: TenantRow) => Object.entries(t.grants || {}).map(([d, n]) => `${d} ${n}`).join(", ") || "none";
   if (!data.tenants.length)
     fill(tbody, h("tr", {}, h("td", {colspan: "4", class: cell(MUTED),
       text: "No tenants yet: entitlements.tenants is empty (see the widget docs, \"Tenants\")."})));
@@ -399,21 +470,21 @@ async function tenantsPage() {
   h("td", {class: cell(), text: dims(t)}),
   h("td", {class: cell()}, statePill(t))));
   if (rows.length) fill(tbody, ...rows);
-  document.getElementById("tenant-q").oninput = (e) => {
-    const q = e.target.value.trim().toLowerCase();
+  document.getElementById("tenant-q")!.oninput = (e) => {
+    const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
     rows.forEach((tr, i) => { const t = data.tenants[i]; tr.hidden = !!q && ![t.name, t.tenant, t.provider].join(" ").toLowerCase().includes(q); });
   };
 
-  async function show(t) {
+  async function show(t: TenantRow): Promise<void> {
     rows.forEach((tr) => tr.toggleAttribute("data-on", tr.dataset.tenant === t.tenant));
     history.replaceState(null, "", `?tenant=${encodeURIComponent(t.tenant)}`);
     fill(detail, h("p", {class: MUTED, text: "Loading…"}));
-    let e;
-    try { e = await get(`/tenants/${encodeURIComponent(t.tenant)}`); } catch (err) { fill(detail, h("p", {class: C.err, text: err.message})); return; }
-    const row = (k, v) => [h("dt", {class: `pt-0.5 ${LABEL}`, text: k}), h("dd", {class: `m-0 min-w-0 break-words ${INK}`}, v)];
-    const long = (v) => (v === "all" ? "all" : !v.length ? "none" : v.length <= 8 ? v.join(", ")
+    let e: TenantDetail;
+    try { e = await get<TenantDetail>(`/tenants/${encodeURIComponent(t.tenant)}`); } catch (err) { fill(detail, h("p", {class: C.err, text: (err as Error).message})); return; }
+    const row = (k: string, v: Kid) => [h("dt", {class: `pt-0.5 ${LABEL}`, text: k}), h("dd", {class: `m-0 min-w-0 break-words ${INK}`}, v)];
+    const long = (v: string[] | "all"): Kid => (v === "all" ? "all" : !v.length ? "none" : v.length <= 8 ? v.join(", ")
       : h("details", {}, h("summary", {class: "cursor-pointer text-cprimary-500 dark:text-cprimary", text: `${v.length}`}), h("span", {text: v.join(", ")})));
-    const note = (text) => h("p", {class: `text-xs ${MUTED}`, text});
+    const note = (text: string) => h("p", {class: `text-xs ${MUTED}`, text});
     fill(detail,
       h("div", {class: "flex flex-wrap items-baseline gap-2.5"}, h("h2", {class: `!m-0 text-lg font-bold ${INK}`, text: e.name}), h("code", {text: e.tenant}), statePill(t)),
       h("p", {class: `mt-1 text-sm ${MUTED}`, text: `From ${t.provider || "?"}${t.external_id ? ` (${t.external_id})` : ""}: change it where it comes from; this page only shows it.`}),
@@ -426,7 +497,7 @@ async function tenantsPage() {
         ...row("Own datasets", e.datasets.length ? `${e.datasets.join(", ")} (schema ${e.data_schema})` : "none"),
         ...row("Widgets", Array.isArray(e.widgets) ? e.widgets.join(", ") : e.widgets),
         ...row("Dashboards", (e.dashboards || []).length
-          ? h("ul", {class: "m-0 grid list-none gap-1 p-0"}, ...e.dashboards.map((d) => h("li", {},
+          ? h("ul", {class: "m-0 grid list-none gap-1 p-0"}, ...e.dashboards!.map((d) => h("li", {},
               h("b", {text: d.title}), " ", h("code", {text: d.name}),
               h("span", {class: `text-xs ${MUTED}`, text: ` · ${d.version ? `v${d.version}` : "not published"} · by rule: ${d.rules.join("; ")}`}))))
           : "none (no dashboard's rules match it)")),

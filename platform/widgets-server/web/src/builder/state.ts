@@ -2,17 +2,10 @@
  *  finding one, new ids, which items emit a parameter, how an item or a drawer state is named. */
 
 import type {Assignment, Device, EditorDeviceLayout, EditorLayout, Embed, Item, PaletteState, Problem, Sel, Tenant,
-  VersionInfo, WidgetMeta, DrawerState} from "./types";
+  VersionInfo, WidgetMeta} from "./types";
 
-export const GRID = 48, ROW = 8;
-/** The screen each device is designed for (px). */
-export const FRAME: Record<Device, [number, number]> = {desktop: [1280, 720], tablet: [820, 1000], phone: [390, 760]};
-export const DEVICES: Device[] = ["desktop", "tablet", "phone"];
-export const PANEL = 232;   // a drawer's editing panel beside the frame
-export const TOP_H = 52;    // the top bar's height on the frame (in the page it is as tall as its filters need)
-export const UNDO_LIMIT = 100;
-/** An auto-height item's height in the layout (embed/dashboard/constants.ts AUTO_ROWS). */
-export const AUTO_ROWS = 12;
+export {AUTO_ROWS, DEVICES, FRAME, GRID, PANEL, ROW, TOP_H, UNDO_LIMIT, itemsOf, stateLabel, when, type Placed} from "./layout";
+import {itemsOf, type Placed} from "./layout";
 
 export interface State {
   name: string;
@@ -70,18 +63,6 @@ export const lay = (dev: string = S.device): EditorDeviceLayout => S.layout.layo
 export const derived = (dev: string = S.device): boolean => !lay(dev) || !!lay(dev).derived_from;
 export const meta = (name: string | undefined | null): WidgetMeta | undefined => (name ? S.widgets.get(name) : undefined);
 
-/** Where an item is: "canvas", "top", or "<side>/<state id>". */
-export interface Placed { spec: Item; where: string }
-
-/** The items of a device layout: canvas, the top bar, then each drawer state. */
-export function itemsOf(l: EditorDeviceLayout | undefined): Placed[] {
-  const out: Placed[] = (l?.canvas || []).map((spec) => ({spec, where: "canvas"}));
-  for (const spec of l?.top?.items || []) out.push({spec, where: "top"});
-  for (const side of ["left", "right"] as const) for (const st of l?.[side]?.states || [])
-    for (const spec of st.items || []) out.push({spec, where: `${side}/${st.id}`});
-  return out;
-}
-
 export const findItem = (id: string): Placed | undefined => itemsOf(lay()).find((i) => i.spec.id === id);
 
 /** An id for a new item, from a widget's name (demo-category-mix -> mix, mix2, ...). */
@@ -112,10 +93,3 @@ export function filtersLabel(spec: Item): string {
 export const itemTitle = (spec: Item): string =>
   (spec.kind === "filters" ? filtersLabel(spec) : meta(spec.widget)?.title || spec.widget || spec.id);
 
-/** A drawer state's name where it is listed: its title or id, the default one marked once. */
-export function stateLabel(st: DrawerState): string {
-  const name = st.title || st.id;
-  return st.when ? name : /^default$/i.test(name) ? "Default" : `${name} (default)`;
-}
-
-export const when = (at: string | undefined): string => (at || "").slice(0, 16).replace("T", " ");
