@@ -1,5 +1,5 @@
 /*
- * <pg-widget>: Vetinari widgets in any web page.
+ * <pg-widget> and <pg-dashboard>: Vetinari widgets and dashboards in any web page.
  *
  *   <script type="module" src="https://widgets.<domain>/embed.js?key=pgw_..."></script>
  *   <pg-widget name="station-card" station-id="42" theme="auto"></pg-widget>
@@ -33,6 +33,11 @@
  *
  * Events (bubbling): pg-widget:loaded, pg-widget:error, pg-widget:select, and
  * pg-widget:follow (on a follower, just before it applies a selection).
+ *
+ * Dashboards: <pg-dashboard name="market-explorer"></pg-dashboard> draws a published dashboard (its widgets,
+ * filters and drawers) with the same key and token; device="desktop|tablet|phone" forces a layout (else by
+ * width). customElements.get("pg-dashboard").list() gives the dashboards this page may open. Events:
+ * pg-dashboard:loaded, :error, :select, :state, :filter.
  *
  * Composition: a click in a widget (a row, a map feature, a drawn area) puts
  * `params` on its pg-widget:select event; a widget with follow="<selector>"
@@ -856,8 +861,386 @@ class PgWidget extends HTMLElement {
   static signOut() { TOKEN.url = TOKEN.provider = null; TOKEN.value = null; TOKEN.exp = 0; PgWidget.refreshAll(); }
   /** The current tenant token, fetched from the page's token URL if there is none yet (no re-render). */
   static ensureToken() { return tenantToken(); }
-  static refreshAll() { META.clear(); document.querySelectorAll("pg-widget").forEach((w) => w.refresh()); }
+  static refreshAll() {
+    META.clear();
+    document.querySelectorAll("pg-widget").forEach((w) => w.refresh());
+    document.querySelectorAll("pg-dashboard").forEach((d) => d.refresh());   // (their widgets are drawn again)
+  }
+}
+
+
+// --- dashboards ---------------------------------------------------------------------------
+// <pg-dashboard name="...">: a published dashboard (docs/dashboards-plan.md), drawn from its layout: a freeform
+// canvas (columns of GRID, rows of ROW px) and left/right drawers whose state follows what is selected. Every
+// tile is a <pg-widget>; a widget gets its name (and so fetches) only when it is shown.
+const GRID = 48, ROW = 8;
+const DEVICES = ["desktop", "tablet", "phone"];
+const PASS = ["theme", "embed-key", "api", "ref"];   // what a dashboard passes on to its widgets
+const asList = (v) => (Array.isArray(v) ? v : v === null || v === undefined ? [] : [v]);
+const DASH_CSS = `
+*, *::before, *::after { box-sizing: border-box; }
+:host { display: block; position: relative; height: 100%; min-height: 420px; min-width: 0;
+  --_font: var(--pg-font, var(--font-family-base, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif));
+  --_primary: var(--pg-primary, var(--color-cprimary-500, #007BC2));
+  --_accent: var(--pg-accent, var(--color-cprimary, #1EAFFB));
+  --_radius: var(--pg-radius, 10px); }
+:host([hidden]) { display: none; }
+.pgd { position: relative; height: 100%; font: 14px/1.45 var(--_font); color: var(--_ink);
+  --_ink: var(--pg-ink, var(--color-on-surface-strong, #171717));
+  --_muted: var(--pg-muted, var(--color-on-surface, #525252));
+  --_line: var(--pg-line, var(--color-outline, #e5e5e5));
+  --_panel: var(--pg-panel, rgba(255, 255, 255, .9)); --_canvas: var(--pg-canvas, transparent); }
+.pgd.dark { --_ink: var(--pg-ink-dark, var(--color-on-surface-dark-strong, #ffffff));
+  --_muted: var(--pg-muted-dark, var(--color-on-surface-dark, #a3a3a3));
+  --_line: var(--pg-line-dark, var(--color-outline-dark, #333333));
+  --_panel: var(--pg-panel-dark, rgba(0, 0, 0, .62)); }
+.board { position: relative; height: 100%; overflow: hidden; background: var(--_canvas); }
+.canvas { position: absolute; inset: 0; transition: left .2s ease, right .2s ease; }
+.cell { position: absolute; min-width: 0; }
+.cell.fill > pg-widget { height: 100%; }
+.derived .canvas { display: flex; flex-direction: column; gap: 8px; overflow: auto; padding: 8px; }
+.derived .cell { position: relative; inset: auto !important; width: auto !important; height: auto !important; }
+.derived .cell.fill { flex: 1 1 auto; min-height: 320px; margin: -8px -8px 0; }
+.derived .cell.fill > pg-widget { position: absolute; inset: 0; }
+.surface { background: var(--_panel); color: var(--_ink); border: 1px solid color-mix(in srgb, var(--_line) 70%, transparent);
+  border-radius: var(--_radius); box-shadow: 0 12px 32px rgba(0, 0, 0, .28); backdrop-filter: blur(8px); }
+.filters { padding: 14px; display: grid; gap: 12px; }
+.filters .head { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--_muted); }
+.group { display: grid; gap: 6px; }
+.group > span { font-size: 12px; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font: 600 12px var(--_font); padding: 4px 10px; border-radius: 999px; cursor: pointer; text-transform: capitalize;
+  border: 1px solid var(--_line); background: transparent; color: var(--_ink); }
+.chip:hover { border-color: var(--_accent); }
+.chip[aria-pressed="true"] { background: var(--_accent); border-color: var(--_accent); color: #fff; }
+.derived .filters { padding: 10px 12px; }
+.drawer { position: absolute; z-index: 20; top: 16px; max-height: calc(100% - 32px); width: var(--w, 380px);
+  max-width: calc(100% - 32px); display: flex; flex-direction: column; overflow: hidden; }
+.drawer.right { right: 16px; } .drawer.left { left: 16px; }
+.drawer.push { top: 0; bottom: 0; max-height: none; max-width: 60%; border-radius: 0; box-shadow: none; }
+.drawer.push.right { right: 0; border-width: 0 0 0 1px; } .drawer.push.left { left: 0; border-width: 0 1px 0 0; }
+.drawer.sheet { top: auto; bottom: 8px; left: 8px; right: 8px; width: auto; max-width: none; max-height: 60%; }
+.drawer .bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 0 16px; min-height: 36px; }
+.drawer .bar .title { font-size: 16px; font-weight: 700; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drawer .bar .back { flex: 1; text-align: left; }
+.drawer .body { overflow: auto; padding: 12px 16px 16px; flex: 1 1 auto; min-height: 0; }
+.drawer .state { display: grid; gap: 14px; align-content: start; }
+.drawer .state[hidden] { display: none; }
+.drawer pg-widget { --pg-surface: transparent; --pg-surface-dark: transparent; }
+.drawer.closed { width: auto; }
+.drawer.closed .body, .drawer.closed .bar > :not(.toggle) { display: none; }
+.drawer.closed .bar { padding: 6px; }
+.drawer.sheet.closed .bar > .title, .drawer.sheet.closed .bar > .back { display: block; }
+button { font: inherit; color: inherit; }
+.back { background: none; border: 0; padding: 0; color: var(--_accent); font-weight: 600; cursor: pointer; }
+.toggle { background: none; border: 1px solid var(--_line); border-radius: 6px; width: 28px; height: 28px; cursor: pointer;
+  display: grid; place-items: center; color: var(--_muted); flex: none; }
+.toggle:hover { color: var(--_ink); border-color: var(--_accent); }
+.notice { display: grid; place-items: center; height: 100%; padding: 24px; color: var(--_muted); text-align: center; }
+.notice b { display: block; color: var(--_ink); margin-bottom: 4px; }
+`;
+let DASH_SHEET = null;
+function dashSheet() {
+  if (!DASH_SHEET) { DASH_SHEET = new CSSStyleSheet(); DASH_SHEET.replaceSync(DASH_CSS); }
+  return DASH_SHEET;
+}
+
+function apiUrl(host, path) {
+  const base = new URL(host?.getAttribute("api") || `${BASE}/api/v1`, location.href);
+  const u = new URL(`${base.pathname.replace(/\/$/, "")}/${path}`, base);
+  const key = host?.getAttribute("embed-key") || DEFAULT_KEY;
+  if (key && !host?.getAttribute("api")) u.searchParams.set("key", key);
+  if (host?.getAttribute("ref")) u.searchParams.set("_ref", host.getAttribute("ref"));
+  return u;
+}
+
+class PgDashboard extends HTMLElement {
+  static get observedAttributes() { return ["name", "device", "theme"]; }
+
+  constructor() {
+    super();
+    this.attachShadow({mode: "open"});
+    this.shadowRoot.adoptedStyleSheets = [dashSheet()];
+    this.root = el("div", {class: "pgd", part: "root"});
+    this.shadowRoot.append(this.root);
+    this.tick = 0;
+  }
+
+  connectedCallback() {
+    this.htmlObserver = new MutationObserver(() => this.applyTheme());
+    for (const doc of themeDocs())
+      for (const n of [doc.documentElement, doc.body])
+        if (n) this.htmlObserver.observe(n, {attributes: true, attributeFilter: THEME_ATTRS});
+    this.media = matchMedia("(prefers-color-scheme: dark)");
+    this.onMedia = () => this.applyTheme();
+    this.media.addEventListener("change", this.onMedia);
+    // Auto device: a different device type at the new width draws the dashboard again.
+    this.sizeObserver = new ResizeObserver(() => { if (this.dash && this.device() !== this.current?.device) this.build(); });
+    this.sizeObserver.observe(this);
+    this.onSelect = (e) => this.selected(e);
+    this.shadowRoot.addEventListener("pg-widget:select", this.onSelect);
+    this.applyTheme();
+    this.load();
+  }
+
+  disconnectedCallback() {
+    this.htmlObserver?.disconnect(); this.sizeObserver?.disconnect();
+    this.media?.removeEventListener("change", this.onMedia);
+    this.shadowRoot.removeEventListener("pg-widget:select", this.onSelect);
+    this.abort?.abort();
+  }
+
+  attributeChangedCallback(name, old, value) {
+    if (!this.isConnected || old === value) return;
+    if (name === "theme") {
+      this.applyTheme();
+      this.shadowRoot.querySelectorAll("pg-widget").forEach((w) => (value ? w.setAttribute("theme", value) : w.removeAttribute("theme")));
+    } else if (name === "device") { if (this.dash) this.build(); }
+    else this.load();
+  }
+
+  get dark() { return Object.getOwnPropertyDescriptor(PgWidget.prototype, "dark").get.call(this); }
+  applyTheme() { this.root.classList.toggle("dark", this.dark); }
+
+  /** desktop | tablet | phone: the device attribute, else by the element's width. */
+  device() {
+    const forced = this.getAttribute("device");
+    if (DEVICES.includes(forced)) return forced;
+    const w = this.clientWidth || window.innerWidth;
+    return w < 640 ? "phone" : w < 1024 ? "tablet" : "desktop";
+  }
+
+  emit(kind, detail) {
+    this.dispatchEvent(new CustomEvent(`pg-dashboard:${kind}`, {detail, bubbles: true, composed: true}));
+  }
+
+  notice(title, text) {
+    this.root.replaceChildren(el("div", {class: "notice", role: "status"}, el("div", {}, el("b", {text: title}), text)));
+  }
+
+  async load() {
+    const name = this.getAttribute("name");
+    if (!name) { this.notice("No dashboard", "pg-dashboard needs a name attribute."); return; }
+    this.abort?.abort();
+    const abort = (this.abort = new AbortController());
+    this.dash = null;
+    this.notice("Loading…", "");
+    let res, body;
+    try {
+      await tenantToken();
+      res = await apiFetch(apiUrl(this, `dashboards/${encodeURIComponent(name)}`), {signal: abort.signal});
+      body = await res.json().catch(() => ({code: "bad_response", message: `HTTP ${res.status}`}));
+    } catch (e) {
+      if (abort.signal.aborted) return;
+      body = {code: "network", message: String(e.message || e)};
+    }
+    if (abort.signal.aborted) return;
+    if (!res || !res.ok) {
+      const detail = {code: body.code, message: body.message, status: res?.status};
+      if (this.dispatchEvent(new CustomEvent("pg-dashboard:error", {detail, bubbles: true, composed: true, cancelable: true})))
+        this.notice(res?.status === 404 ? "This dashboard isn't available" : "This dashboard couldn't be loaded",
+          res?.status === 404 ? "" : body.message || "");
+      else this.root.replaceChildren();
+      return;
+    }
+    this.dash = body;
+    this.filterValues = {};
+    this.selection = {};
+    this.build();
+    this.emit("loaded", {name: body.name, title: body.title, version: body.version, device: this.current.device,
+      unavailable: body.unavailable});
+  }
+
+  /** Draw the layout for the current device type (a derived one stacks the desktop canvas). */
+  build() {
+    const all = this.dash.layout.layouts || {};
+    const device = this.device();
+    let lay = all[device], derived = false;
+    if (lay && lay.derived_from) { lay = all[lay.derived_from]; derived = true; }
+    if (!lay) { lay = all.desktop; derived = device !== "desktop"; }
+    this.current = {device, derived, layout: lay};
+    this.items = new Map();     // item id -> {spec, node}
+    this.drawers = {};
+    const canvas = el("div", {class: "canvas", part: "canvas"});
+    const cells = [...(lay.canvas || [])];
+    if (derived) cells.sort((a, b) => (a.h === "fill") - (b.h === "fill") || (a.y || 0) - (b.y || 0) || (a.x || 0) - (b.x || 0));
+    for (const spec of cells) {
+      const node = this.item(spec);
+      if (!node) continue;
+      const cell = el("div", {class: `cell ${spec.h === "fill" ? "fill" : spec.h === "auto" ? "auto" : ""}`, part: "cell"});
+      if (!derived) {
+        cell.style.left = `${(spec.x / GRID) * 100}%`;
+        cell.style.width = `${(spec.w / GRID) * 100}%`;
+        cell.style.top = `${(spec.y || 0) * ROW}px`;
+        if (spec.h === "fill") cell.style.bottom = "0";
+        else if (spec.h !== "auto") cell.style.height = `${spec.h * ROW}px`;
+        cell.style.zIndex = String(spec.z || 0);
+      }
+      cell.append(node);
+      canvas.append(cell);
+      if (node.localName === "pg-widget") this.activate(node);
+    }
+    const board = el("div", {class: `board ${derived ? "derived" : ""}`}, canvas);
+    for (const side of ["left", "right"]) if (lay[side]) board.append(this.drawer(side, lay[side], derived, canvas));
+    this.root.replaceChildren(board);
+  }
+
+  /** A canvas or drawer item: a <pg-widget> (no name yet) or the filters; null if the viewer can't use it. */
+  item(spec) {
+    if (spec.kind === "filters") {
+      const node = this.filtersNode();
+      if (node) this.items.set(spec.id, {spec, node});
+      return node;
+    }
+    if (!spec.widget || (this.dash.unavailable || []).includes(spec.widget)) return null;
+    const w = el("pg-widget", {"data-item": spec.id, "data-widget": spec.widget, part: `item item-${spec.id}`});
+    for (const a of PASS) if (this.hasAttribute(a)) w.setAttribute(a, this.getAttribute(a));
+    for (const [k, v] of Object.entries(spec.attrs || {})) {
+      if (v === true) w.setAttribute(k, ""); else if (v !== false && v !== null && v !== undefined) w.setAttribute(k, String(v));
+    }
+    this.items.set(spec.id, {spec, node: w});
+    return w;
+  }
+
+  /** Show a widget: its bound parameters first, then its name (so it fetches once, with them). */
+  activate(w) {
+    const it = this.items.get(w.dataset.item);
+    this.bind(it.spec, w);
+    w.hidden = false;
+    if (!w.hasAttribute("name")) w.setAttribute("name", w.dataset.widget);
+  }
+
+  /** Set a widget's parameters from its bindings: fixed values, filters, and the latest selection in its sources. */
+  bind(spec, w) {
+    const set = (param, v) => {
+      const attr = param.replace(/_/g, "-");
+      if (v === null || v === undefined || v === "") w.removeAttribute(attr);
+      else w.setAttribute(attr, typeof v === "object" ? JSON.stringify(v) : String(v));
+    };
+    for (const [param, b] of Object.entries(spec.params || {})) {
+      if (!b) continue;
+      if ("value" in b) set(param, b.value);
+      else if ("filter" in b) set(param, this.filterValues[b.filter]);
+      else if ("from" in b) {
+        const latest = asList(b.from).map((f) => this.selection[f]).filter(Boolean).sort((a, c) => c.t - a.t)[0];
+        if (param === "*") {
+          const now = latest ? latest.params : {};
+          for (const k of w.starKeys || []) if (!(k in now)) set(k, null);
+          for (const [k, v] of Object.entries(now)) set(k, v);
+          w.starKeys = Object.keys(now);
+        } else if (latest && (b.param || param) in latest.params) set(param, latest.params[b.param || param]);
+      }
+    }
+  }
+
+  rebind(test) {
+    for (const {spec, node} of this.items.values())
+      if (node.localName === "pg-widget" && node.hasAttribute("name") && test(spec)) this.bind(spec, node);
+  }
+
+  filtersNode() {
+    const filters = (this.dash.filters || []).filter((f) => (f.values || []).length);
+    if (!filters.length) return null;
+    const box = el("div", {class: "filters surface", part: "filters", role: "group", "aria-label": "Filters"},
+      el("div", {class: "head", text: "Filters"}));
+    for (const f of filters) {
+      const chips = el("div", {class: "chips"});
+      for (const [v, text] of [["", "All"], ...f.values.map((x) => [x, x])]) {
+        chips.append(el("button", {class: "chip", type: "button", text, "aria-pressed": String((this.filterValues[f.id] || "") === v),
+          onclick: (e) => {
+            chips.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c === e.currentTarget)));
+            this.filterValues[f.id] = v || null;
+            this.rebind((spec) => Object.values(spec.params || {}).some((b) => b && b.filter === f.id));
+            for (const side of Object.keys(this.drawers)) this.show(side, this.drawers[side].home);
+            this.emit("filter", {filter: f.id, dimension: f.dimension, value: v || null});
+          }}));
+      }
+      box.append(el("div", {class: "group"}, el("span", {text: f.label || f.id}), chips));
+    }
+    return box;
+  }
+
+  drawer(side, spec, derived, canvas) {
+    const home = (spec.states.find((s) => s.when === null || s.when === undefined) || spec.states[0]).id;
+    const mode = derived ? "sheet" : spec.mode === "push" ? "push" : "overlay";
+    const width = Math.max(160, Math.min(800, spec.width || 380));
+    const bar = el("div", {class: "bar"});
+    const body = el("div", {class: "body"});
+    const node = el("aside", {class: `drawer ${side} ${mode} surface`, part: `drawer drawer-${side}`, style: `--w:${width}px`},
+      bar, body);
+    const d = (this.drawers[side] = {spec, node, bar, body, home, mode, width, canvas, bodies: {}, open: false, current: null});
+    const toggle = el("button", {class: "toggle", type: "button", onclick: () => this.open(side, !d.open)});
+    d.toggle = toggle;
+    this.show(side, home, {quiet: true});
+    this.open(side, derived ? false : spec.open !== false);
+    return node;
+  }
+
+  open(side, open) {
+    const d = this.drawers[side];
+    d.open = open;
+    d.node.classList.toggle("closed", !open);
+    d.toggle.textContent = d.mode === "sheet" ? (open ? "▾" : "▴") : (open === (side === "right") ? "›" : "‹");
+    d.toggle.setAttribute("aria-label", open ? "Hide" : "Show");
+    d.toggle.setAttribute("aria-expanded", String(open));
+    if (d.mode === "push") d.canvas.style[side] = open ? `${d.width}px` : "0";
+  }
+
+  /** Show one of a drawer's states (its widgets made on first show; the others' hidden, so they don't fetch). */
+  show(side, id, {quiet = false} = {}) {
+    const d = this.drawers[side];
+    const st = d.spec.states.find((s) => s.id === id);
+    if (!st) return;
+    if (!d.bodies[id]) {
+      const box = el("div", {class: "state", "data-state": id});
+      for (const spec of st.items || []) { const n = this.item(spec); if (n) box.append(n); }
+      d.bodies[id] = box;
+      d.body.append(box);
+    }
+    for (const [sid, box] of Object.entries(d.bodies)) {
+      box.hidden = sid !== id;
+      box.querySelectorAll("pg-widget").forEach((w) => { if (sid === id) this.activate(w); else w.hidden = true; });
+    }
+    const homeTitle = d.spec.states.find((s) => s.id === d.home)?.title;
+    d.bar.replaceChildren(id === d.home
+      ? el("div", {class: "title", text: st.title || ""})
+      : el("button", {class: "back", type: "button", text: `← ${homeTitle || "Back"}`, onclick: () => this.show(side, d.home)}),
+    d.toggle);
+    d.current = id;
+    if (!quiet) { if (id !== d.home || d.mode !== "sheet") this.open(side, true); this.emit("state", {drawer: side, state: id}); }
+  }
+
+  /** A selection in one of the widgets: the widgets bound to it follow, and a drawer state that waits for it shows. */
+  selected(e) {
+    const w = e.target;
+    const id = w?.dataset?.item;
+    const params = e.detail && e.detail.params;
+    if (!id || !params) return;
+    this.selection[id] = {params, t: ++this.tick};
+    this.emit("select", {item: id, widget: w.dataset.widget, params});
+    this.rebind((spec) => Object.values(spec.params || {}).some((b) => b && asList(b.from).includes(id)));
+    for (const [side, d] of Object.entries(this.drawers)) {
+      const st = d.spec.states.find((s) => s.when && asList(s.when.from).includes(id) &&
+        asList(s.when.param).some((p) => params[p] !== null && params[p] !== undefined && params[p] !== ""));
+      if (st) this.show(side, st.id);
+    }
+  }
+
+  /** Load again (a new tenant token, or the dashboard was republished). */
+  refresh() { this.load(); }
+
+  /** The dashboards this page (its embed key, and tenant) may open: [{name, title, description, audience, devices}]. */
+  static async list({key, api} = {}) {
+    const host = el("div", {});
+    if (key) host.setAttribute("embed-key", key);
+    if (api) host.setAttribute("api", api);
+    const res = await apiFetch(apiUrl(host, "dashboards"));
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(body.message || `HTTP ${res.status}`), {code: body.code, status: res.status});
+    return body.dashboards || [];
+  }
 }
 
 if (!customElements.get("pg-widget")) customElements.define("pg-widget", PgWidget);
-export { PgWidget };
+if (!customElements.get("pg-dashboard")) customElements.define("pg-dashboard", PgDashboard);
+export { PgWidget, PgDashboard };

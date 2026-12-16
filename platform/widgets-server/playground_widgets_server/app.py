@@ -431,6 +431,7 @@ async def api_dashboard(request: Request):
     rev = await _revision(None)
     usable = {w["name"] for w in _visible(rev, embed, scope)}
     out = {**D.summary(dash), "layout": dash["layout"],
+           "filters": D.filter_values(dash["layout"], rev.widgets, scope),
            # Widgets this viewer can't use here (gone from main, or not theirs): the page leaves a gap for them.
            "unavailable": sorted(D.widgets_used(dash["layout"]) - usable)}
     return _json(out, origin=origin, max_age=30, private=scope is not None)
@@ -739,7 +740,8 @@ async def g_dashboard(request: Request):
     if ver is None:
         raise ApiError("not_found", 404, f"dashboard {name!r} has no version {v}")
     out = _with_problems(dash, rev)
-    out.update(version=ver, layout=ver["layout"], problems=D.problems(ver["layout"], rev.widgets))
+    out.update(version=ver, layout=ver["layout"], problems=D.problems(ver["layout"], rev.widgets),
+               filters=D.filter_values(ver["layout"], rev.widgets, await _preview_scope(request)))
     return _json(out)
 
 

@@ -138,6 +138,31 @@ its own attributes (and removes one emitted as empty):</p>
 <p><code>follow</code> is any CSS selector (several, comma separated). The emitted parameters are also on the event,
 as <code>event.detail.params</code>, for pages that wire things themselves.</p>
 
+<h2>Dashboards</h2>
+<p>A dashboard is a layout of widgets that the team publishes: a canvas (a full-size map, say), filters, and drawers
+whose content follows what is selected. Your page shows one with a single element, with the same script, key and
+tenant token as widgets:</p>
+<pre><code>&lt;pg-dashboard name="market-explorer"&gt;&lt;/pg-dashboard&gt;</code></pre>
+<ul>
+  <li>It takes the height you give it (<code>height: 100%</code> of its container, at least 420px): give it the space
+    under your own navigation.</li>
+  <li>It picks a layout by its width (desktop, tablet, phone); <code>device="phone"</code> forces one.
+    <code>theme</code>, <code>embed-key</code>, <code>api</code> and <code>ref</code> work as on widgets and pass to
+    its widgets.</li>
+  <li>Which dashboards the page may show: <code>await customElements.get("pg-dashboard").list()</code> gives
+    <code>[{name, title, description, devices}]</code> for your key and the current tenant (build your tabs or menu
+    from it). A tenant sees only the dashboards assigned to it; a tenant embed never shows the team's internal
+    dashboards.</li>
+  <li>Switching tenant (<code>setTokenUrl</code> and friends) draws dashboards again, like widgets.</li>
+  <li>Styling: the widgets' custom properties, plus <code>--pg-panel</code> / <code>--pg-panel-dark</code> (the
+    filters' and drawers' background) and <code>--pg-canvas</code>.</li>
+  <li>Events (bubbling): <code>pg-dashboard:loaded</code>, <code>pg-dashboard:error</code> (cancel it to draw your
+    own message), <code>pg-dashboard:select</code> (<code>{item, widget, params}</code>),
+    <code>pg-dashboard:state</code> (<code>{drawer, state}</code>) and <code>pg-dashboard:filter</code>.</li>
+</ul>
+<p>Your embed key must list the dashboard (<code>task ctl -- add-embed NAME --dashboard DASHBOARD</code>); the team
+publishes and assigns dashboards (<code>task ctl -- dashboards</code>).</p>
+
 <h2>4. Events</h2>
 <table>
 <tr><td><code>pg-widget:loaded</code></td><td><code>{name, params, revision, cached, ms, empty, empty_message}</code>; <code>empty</code> is true when the widget has nothing to show</td></tr>

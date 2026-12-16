@@ -22,8 +22,9 @@ The layout (format version 1):
     DRAWER = {"width": px, "mode": "overlay" | "push", "open": bool,
               "states": [{"id", "title", "when": null | {"from": ITEM_ID, "param": NAME | [NAME, ...]},
                           "items": [ITEM, ...]}]}                        (drawer items: no x/y/w)
-    params: {PARAM: {"value": "7"} | {"filter": FILTER_ID} | {"from": ITEM_ID, "param": NAME}}
-            "*": {"from": ITEM_ID} takes everything that item emits which the widget accepts.
+    params: {PARAM: {"value": "7"} | {"filter": FILTER_ID} | {"from": ITEM_ID | [ITEM_ID, ...], "param": NAME}}
+            "*": {"from": ...} takes everything those items emit which the widget accepts. `when.from` may also
+            name several items: the state shows on a selection in any of them.
 
 Assignment rules (tenant dashboards): a tenant may open the dashboard when any rule matches; every condition
 in a rule must hold: {"tenants": [ID, ...], "provider": NAME, "grants": [{"dimension", "value", "exactly"}]}.
@@ -52,6 +53,11 @@ ITEM_ATTRS = {"fill", "frameless", "header", "map-controls", "empty", "errors", 
 
 
 # --- checking a layout ---------------------------------------------------------------------------
+
+def sources(v) -> list:
+    """`from` as a list (one item id, or several)."""
+    return v if isinstance(v, list) else [v]
+
 
 def _problem(problems: list, level: str, where: str, message: str) -> None:
     problems.append({"level": level, "where": where, "message": message})
@@ -135,7 +141,7 @@ def _check_layout(p: list, where: str, lay: dict, fids: set) -> None:
                 _problem(p, "error", w, "a parameter is {value}, {filter} or {from}")
             elif "filter" in b and b["filter"] not in fids:
                 _problem(p, "error", w, f"no filter {b['filter']!r}")
-            elif "from" in b and b["from"] not in ids:
+            elif "from" in b and (not sources(b["from"]) or any(f not in ids for f in sources(b["from"]))):
                 _problem(p, "error", w, f"no item {b['from']!r} in this layout")
             elif param == "*" and "from" not in b:
                 _problem(p, "error", w, "'*' takes what another item emits ({from})")
@@ -155,7 +161,8 @@ def _check_layout(p: list, where: str, lay: dict, fids: set) -> None:
             _problem(p, "error", w, "a drawer has exactly one default state (when: null)")
         for st in dr["states"]:
             wh = st.get("when")
-            if wh is not None and (not isinstance(wh, dict) or wh.get("from") not in ids or not wh.get("param")):
+            if wh is not None and (not isinstance(wh, dict) or not wh.get("param") or not sources(wh.get("from"))
+                                   or any(f not in ids for f in sources(wh.get("from")))):
                 _problem(p, "error", f"{w}/{st.get('id')}", "when names an item in this layout (from) and a param")
 
 
@@ -199,12 +206,12 @@ def check_widgets(d: dict, widgets: dict) -> list[dict]:
                 if param != "*" and param not in accepts:
                     _problem(p, "error", w, f"{it['widget']} has no parameter {param!r}")
                     continue
-                if isinstance(b, dict) and "from" in b and b["from"] in ids:
-                    src = widgets.get(ids[b["from"]].get("widget") or "", {})
-                    emits = set(src.get("emits") or [])
+                if isinstance(b, dict) and "from" in b:
                     want = {b.get("param") or param} if param != "*" else accepts
-                    if not emits & want:
-                        _problem(p, "error", w, f"{b['from']} doesn't emit {', '.join(sorted(want))}")
+                    for f in sources(b["from"]):
+                        src = widgets.get((ids.get(f) or {}).get("widget") or "", {})
+                        if f in ids and not set(src.get("emits") or []) & want:
+                            _problem(p, "error", w, f"{f} doesn't emit {', '.join(sorted(want))}")
             for q in meta.get("params") or []:
                 if q.get("required") and q["name"] not in bound and "*" not in bound:
                     _problem(p, "warning", where, f"{it['widget']} needs {q['name']!r}: it shows a prompt until "
@@ -212,12 +219,13 @@ def check_widgets(d: dict, widgets: dict) -> list[dict]:
         for side in ("left", "right"):
             for st in ((lay.get(side) or {}).get("states") or []):
                 wh = st.get("when")
-                if isinstance(wh, dict) and wh.get("from") in ids:
-                    src = widgets.get(ids[wh["from"]].get("widget") or "", {})
+                if isinstance(wh, dict):
                     want = wh["param"] if isinstance(wh["param"], list) else [wh["param"]]
-                    if not set(want) & set(src.get("emits") or []):
-                        _problem(p, "error", f"layouts.{dev}.{side}/{st.get('id')}",
-                                 f"{wh['from']} doesn't emit {', '.join(want)}")
+                    for f in sources(wh.get("from")):
+                        src = widgets.get((ids.get(f) or {}).get("widget") or "", {})
+                        if f in ids and not set(want) & set(src.get("emits") or []):
+                            _problem(p, "error", f"layouts.{dev}.{side}/{st.get('id')}",
+                                     f"{f} doesn't emit {', '.join(want)}")
     return p
 
 
@@ -228,6 +236,28 @@ def problems(d, widgets: dict) -> list[dict]:
 
 def has_errors(p: list[dict]) -> bool:
     return any(x["level"] == "error" for x in p)
+
+
+def filter_values(d: dict, widgets: dict, scope=None) -> list[dict]:
+    """Each filter with the values to offer: the choices of the widget parameters bound to it, kept to what the
+    tenant is granted in its dimension (a tenant granted all of it, or no tenant: every choice)."""
+    out = []
+    for f in d.get("filters") or []:
+        choices: list[str] = []
+        for lay in (d.get("layouts") or {}).values():
+            if not isinstance(lay, dict):
+                continue
+            for _, it in _items(lay):
+                meta = widgets.get((it or {}).get("widget") or "", {})
+                for param, b in ((it or {}).get("params") or {}).items():
+                    if isinstance(b, dict) and b.get("filter") == f["id"]:
+                        q = next((q for q in meta.get("params") or [] if q["name"] == param), {})
+                        choices += [str(c) for c in q.get("choices") or [] if str(c) not in choices]
+        granted = scope.values(f["dimension"]) if scope is not None else ()
+        if granted and "*" not in granted:
+            choices = [c for c in choices if c in granted] if choices else list(granted)
+        out.append({**f, "values": choices})
+    return out
 
 
 # --- who may open it -----------------------------------------------------------------------------

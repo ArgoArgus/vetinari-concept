@@ -177,6 +177,10 @@ Embed keys gain a list of dashboards they may show, as they have for widgets.
    tenant, Movement for those granted kiosks, Demo operations internal), published by `demo-publish`.
 2. **`<pg-dashboard>`:** the canvas, drawers and states, filters, bindings, device types. The demo page is
    rebuilt on it: M360's bar, tabs from `/api/v1/dashboards`, one `<pg-dashboard>`; most of `app.js` goes.
+   Done: `<pg-dashboard>` in `embed.js` (canvas, drawers with states and back, filters with chips from the
+   tenant's grants, bindings incl. several sources, desktop/tablet/phone with derived layouts stacking the
+   canvas and turning drawers into bottom sheets, `list()`, events), filter choices from the server
+   (`filters` in the dashboard's answer), the integration docs, and the demo page rebuilt on it.
 3. **Assignment:** `assignments` and their rules (tenant, provider, grant value), the token-time check,
    widgets allowed inside an assigned dashboard, the tenants page. The demo tenants get different
    dashboards by rule (e.g. Movement for tenants with the kiosk type).

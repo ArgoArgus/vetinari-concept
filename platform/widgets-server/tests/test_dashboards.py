@@ -111,3 +111,27 @@ def test_who_may_open_what():
     assert internal_embed.allows_dashboard("demo-operations", "internal")
     assert not internal_embed.allows_dashboard("market-explorer", "tenant")  # not listed
     assert not Embed("n", "k", (), ("*",)).allows_dashboard("market-explorer", "tenant")  # none by default
+
+
+def test_several_sources_and_their_checks():
+    d = demo("demo-market-explorer")
+    st = d["layouts"]["desktop"]["right"]["states"][1]
+    assert st["when"]["from"] == ["map", "area"] and errors(d) == []
+    bad = copy.deepcopy(d)
+    bad["layouts"]["desktop"]["right"]["states"][1]["when"]["from"] = ["map", "ghost"]
+    bad["layouts"]["desktop"]["right"]["states"][1]["items"][0]["params"]["location_id"]["from"] = ["map", "summary"]
+    msgs = " | ".join(x["message"] for x in errors(bad))
+    assert "when names an item" in msgs and "summary doesn't emit location_id" in msgs
+
+
+def test_filters_offer_the_bound_choices_kept_to_the_tenant():
+    widgets = {**WIDGETS, "demo-location-map": {**WIDGETS["demo-location-map"], "params": [
+        {"name": "location_type", "choices": ["shop", "kiosk", "depot", "station"]},
+        {"name": "region", "choices": ["north", "south", "east", "west", "central"]}]}}
+    d = demo("demo-market-explorer")
+    every = {f["id"]: f["values"] for f in D.filter_values(d, widgets)}
+    assert every == {"type": ["shop", "kiosk", "depot", "station"], "region": ["north", "south", "east", "west", "central"]}
+    harbor = {f["id"]: f["values"] for f in D.filter_values(d, widgets, HARBOR)}
+    assert harbor == {"type": ["shop", "kiosk"], "region": ["north", "central"]}
+    summit = {f["id"]: f["values"] for f in D.filter_values(d, widgets, SUMMIT)}
+    assert summit["region"] == ["north", "south", "east", "west", "central"]      # all regions

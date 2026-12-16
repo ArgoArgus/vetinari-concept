@@ -55,37 +55,15 @@ pg-widget { --pg-font: "Manrope", sans-serif; --pg-radius: 8px; display: block; 
 .tabs a:hover { color: var(--on-surface-strong); }
 .tabs a[aria-selected="true"] { color: var(--on-surface-strong); border-bottom-color: var(--cprimary); }
 
-/* a dashboard: a full-size map, panels over it */
+/* a dashboard: Vetinari draws it (<pg-dashboard>: its map, filters and sidebar); M360 gives it the space under
+   the tabs and its look (Manrope, cprimary, the translucent panels). */
 .board { position: relative; flex: 1 1 auto; min-height: 420px; }
-.map-fill { position: absolute; inset: 0; }
-/* Two panels over the map, as M360 lays them out: filters and interactions on the left, the selection's widgets
-   in the sidebar on the right. The map's own buttons go bottom left (map-controls), clear of both. */
-.panel, .filters { position: absolute; z-index: 5; border-radius: 8px; background: var(--panel); color: var(--on-surface);
-         backdrop-filter: blur(8px); border: 1px solid color-mix(in srgb, var(--outline) 60%, transparent);
-         box-shadow: 0 12px 32px rgba(0, 0, 0, .3); }
-.panel { top: 16px; right: 16px; max-height: calc(100% - 32px); width: min(420px, calc(100% - 32px));
-         overflow: auto; padding: 16px; display: grid; gap: 14px; align-content: start; }
-.filters { top: 16px; left: 16px; width: 236px; padding: 14px; display: grid; gap: 12px; align-content: start; }
-.filter-head { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; opacity: .7; }
-.filter-group { display: grid; gap: 6px; }
-.filter-group > span { font-size: 12px; font-weight: 600; color: var(--on-surface-strong); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { font: 600 12px "Manrope", sans-serif; padding: 4px 10px; border-radius: 999px; cursor: pointer;
-        border: 1px solid var(--outline); background: transparent; color: var(--on-surface); text-transform: capitalize; }
-.chip:hover { border-color: var(--cprimary); color: var(--on-surface-strong); }
-.chip[aria-pressed="true"] { background: var(--cprimary); border-color: var(--cprimary); color: #fff; }
-.tip { margin: 0; font-size: 12px; opacity: .75; }
-.panel #overview, .panel #location, .panel #area { display: grid; gap: 14px; }
-.panel-head { display: flex; align-items: baseline; gap: 10px; }
-.panel-head h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--on-surface-strong); }
-.panel pg-widget { --pg-surface: transparent; --pg-surface-dark: transparent; }
-.hint { border: 1px dashed var(--outline); border-radius: 8px; padding: 14px; }
-.hint b { display: block; color: var(--on-surface-strong); margin-bottom: 2px; }
-.back { font: 600 13px "Manrope", sans-serif; background: transparent; border: 0; color: var(--cprimary); cursor: pointer; padding: 0; }
-.field { display: grid; gap: 6px; font-size: 13px; }
+.board pg-dashboard { position: absolute; inset: 0; height: auto; min-height: 0;
+  --pg-font: "Manrope", sans-serif; --pg-radius: 8px; --pg-accent: var(--cprimary);
+  --pg-panel: rgba(255, 255, 255, .88); --pg-panel-dark: rgba(0, 0, 0, .62); }
 .not-granted { margin: 40px auto; padding: 24px 28px; border: 1px dashed var(--outline); border-radius: 8px; }
 
 .foot { flex: none; padding: 8px 16px; font-size: 12px; opacity: .7; border-top: 1px solid var(--outline);
         background: var(--surface-alt); }
 .foot code { font-size: 11.5px; }
-@media (max-width: 760px) { .tenant { font-size: 0; } .filters { display: none; } .panel { top: auto; bottom: 16px; max-height: 55%; } }
+@media (max-width: 760px) { .tenant { font-size: 0; } }
