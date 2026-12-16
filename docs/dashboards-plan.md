@@ -181,9 +181,15 @@ Embed keys gain a list of dashboards they may show, as they have for widgets.
    tenant's grants, bindings incl. several sources, desktop/tablet/phone with derived layouts stacking the
    canvas and turning drawers into bottom sheets, `list()`, events), filter choices from the server
    (`filters` in the dashboard's answer), the integration docs, and the demo page rebuilt on it.
-3. **Assignment:** `assignments` and their rules (tenant, provider, grant value), the token-time check,
+3. **Assignment (done):** `assignments` and their rules (tenant, provider, grant value), the token-time check,
    widgets allowed inside an assigned dashboard, the tenants page. The demo tenants get different
    dashboards by rule (e.g. Movement for tenants with the kiosk type).
+   Done: rules and the token-time check came with step 1. An embed that lists a dashboard may show its
+   widgets, and a tenant a dashboard's rules match may use them on top of its widget grants (the scope's
+   fingerprint names those dashboards, so cached renders follow rule changes). Not "only inside the
+   dashboard": the server can't tell where a request comes from, and a tenant that sees a widget in its
+   dashboard sees that data anyway. `/api/v1/me` lists the tenant's dashboards; the gallery's tenants
+   page shows each tenant's dashboards and the rule that gives each.
 4. **The builder:** the list, the canvas and palette, drawers and states, settings and bindings, filters,
    device tabs, preview as a tenant, publish and history, assign. The hand-written demo dashboards are then
    edited in it.

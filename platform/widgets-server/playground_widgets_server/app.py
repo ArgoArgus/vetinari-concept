@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import hashlib
 import logging
 import os
@@ -136,6 +137,7 @@ async def _public_gate(request: Request, widget: str | None = None, *, rate: int
     embed = await embeds.get(key)
     if embed is None:
         raise ApiError("bad_key", 401, "unknown or revoked embed key")
+    embed = await _with_dashboard_widgets_embed(embed)
     if not origin:
         raise ApiError("origin_required", 403, "requests need an Origin header (made by a browser page)")
     if normalize_origin(origin) not in embed.origins:
@@ -154,6 +156,34 @@ async def _public_gate(request: Request, widget: str | None = None, *, rate: int
         raise ApiError("rate_limited", 429, f"more than {key_rate} requests a minute from all viewers of embed key "
                        f"{embed.name!r}", retry_after=round(wait))
     return embed, origin
+
+
+async def _with_dashboard_widgets_embed(embed):
+    """An embed that lists dashboards may also show their widgets (a dashboard is shown whole)."""
+    if not embed.dashboards or "*" in embed.widgets:
+        return embed
+    found = await dashboards.refresh()
+    extra = set()
+    for d in found.values():
+        if d.get("published") and d.get("layout") and embed.allows_dashboard(d["name"], d["audience"]):
+            extra |= D.widgets_used(d["layout"])
+    return dataclasses.replace(embed, widgets=tuple(sorted(set(embed.widgets) | extra))) if extra else embed
+
+
+async def _with_dashboard_widgets(embed, scope):
+    """A tenant assigned a dashboard may use its widgets (the same data it sees in the dashboard), on top of
+    its own widget grants. The scope's fingerprint names the dashboards (and versions) that did so, so cached
+    renders follow a change of rules."""
+    granted = scope.values("widget")
+    if not granted or "*" in granted:          # no widget grants: any tenant-safe widget already
+        return scope
+    mine = [d for d in (await dashboards.refresh()).values() if d.get("layout") and _may_open(d, embed, scope)]
+    extra = set().union(*(D.widgets_used(d["layout"]) for d in mine)) - set(granted) if mine else set()
+    if not extra:
+        return scope
+    tag = hashlib.sha256(",".join(sorted(f"{d['name']}:{d['published']['version']}" for d in mine)).encode()).hexdigest()[:8]
+    return dataclasses.replace(scope, grants={**scope.grants, "widget": tuple(sorted(set(granted) | extra))},
+                               version=f"{scope.version}+d{tag}")
 
 
 async def _load_scope(tenant: str):
@@ -183,7 +213,7 @@ async def _tenant(request: Request, embed):
     scope = await _load_scope(claims["t"])
     if scope is None:
         raise ApiError("tenant_inactive", 401, "this tenant has no active entitlements")
-    return scope
+    return await _with_dashboard_widgets(embed, scope)
 
 
 async def _backend(request: Request):
@@ -365,6 +395,7 @@ async def api_me(request: Request):
     rev = await _revision(None)
     out = entitlements(scope)
     out["widgets_on_this_embed"] = [w["name"] for w in _visible(rev, embed, scope)]
+    out["dashboards"] = [n for n, d in (await dashboards.refresh()).items() if _may_open(d, embed, scope)]
     return _json(out, origin=origin, max_age=0, private=True)
 
 
@@ -707,6 +738,12 @@ async def g_tenant(request: Request):
     out["widgets_usable"] = [n for n, w in rev.widgets.items() if w.get("tenant") and scope.allows_widget(n)]
     out["widgets_internal"] = [n for n, w in rev.widgets.items() if not w.get("tenant")]
     out["examples"] = {n: rev.examples.get(n, {}) for n in out["widgets_usable"]}
+    # Its dashboards, and the rules that give them (staff see these whatever the tenant's state).
+    out["dashboards"] = [
+        {"name": n, "title": d["title"], "version": (d.get("published") or {}).get("version"),
+         "rules": [D.describe(a["rule"]) for a in d["assignments"] if D.matches(a["rule"], scope)]}
+        for n, d in (await dashboards.refresh(force=True)).items()
+        if d["audience"] == "tenant" and any(D.matches(a["rule"], scope) for a in d["assignments"])]
     return _json(out)
 
 

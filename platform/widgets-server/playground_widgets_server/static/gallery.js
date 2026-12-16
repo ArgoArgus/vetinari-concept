@@ -416,7 +416,12 @@ async function tenantsPage() {
         ...(Object.keys(e.grants).length ? [] : row("Data grants", "none (it sees nothing that is scoped)")),
         ...row("Columns", e.columns === "all" ? "all" : `${long(e.columns)}${e.hidden_columns ? ` (${e.hidden_columns} governed come back empty)` : ""}`),
         ...row("Own datasets", e.datasets.length ? `${e.datasets.join(", ")} (schema ${e.data_schema})` : "none"),
-        ...row("Widgets", Array.isArray(e.widgets) ? e.widgets.join(", ") : e.widgets)),
+        ...row("Widgets", Array.isArray(e.widgets) ? e.widgets.join(", ") : e.widgets),
+        ...row("Dashboards", (e.dashboards || []).length
+          ? h("ul", {class: "plain"}, ...e.dashboards.map((d) => h("li", {},
+              h("b", {text: d.title}), " ", h("code", {text: d.name}),
+              h("span", {class: "muted small", text: ` · ${d.version ? `v${d.version}` : "not published"} · by rule: ${d.rules.join("; ")}`}))))
+          : "none (no dashboard's rules match it)")),
       h("h3", {text: "Preview its widgets as this tenant"}),
       state(t) !== "current" ? h("p", {class: "muted", text: "Only a current tenant can be previewed (pages can't get tokens for it either)."}) :
         h("div", {class: "chips"}, ...(e.widgets_usable.length ? e.widgets_usable.map((n) => {

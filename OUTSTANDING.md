@@ -118,12 +118,10 @@ Maintainers:
 - [ ] Each widget block declares its type and hooks, with a test that every
       block has a renderer in `embed.js`.
 - [ ] Tests for the registry and for `embed.js` itself.
-- [ ] Tilt builds `vetinari-ops` once per chart (eight copies, built at different times) behind one
-      shared image map, so a chart re-applying with an old copy can point the others at it: the demo's
-      `demo-publish` failed twice on an ops image older than its script, and on 16 Dec the demo chart's
-      hook rewrote the demo embeds with old code that dropped their dashboards (`task ctl -- demo-publish`
-      from a checkout put them back). Build the ops image in one place (one resource, or a content-hash
-      tag), so every chart uses the current one. More pressing now that hooks write state.
+- [x] Tilt built `vetinari-ops` once per chart behind one shared image map, so a chart could deploy an
+      older copy (the demo's hooks once ran 18-hour-old code and dropped the demo embeds' dashboards).
+      Now `deploy/ops-image.sh` tags it by a hash of its files, the resource `ops-image` builds it once,
+      and every chart gets that exact reference (`OPS_IMAGE` in the Tiltfile).
 - [ ] Dagster's pipelines code server can die inside a healthy-looking pod ("No heartbeat received in 30
       seconds, shutting down", 15 Dec 18:06): the proxy stays up, Dagster sees no code (the demo's sensor
       went missing) until the pod is restarted. A liveness probe on the code server (gRPC ping) would

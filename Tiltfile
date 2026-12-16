@@ -39,7 +39,9 @@ ci_settings(timeout='60m', readiness_timeout='20m')
 # Tilt's default prune also clears Docker build cache from unrelated projects.
 docker_prune_settings(disable=True)
 # Helm writes these when it fetches a chart's dependencies: not changes.
-watch_settings(ignore=['charts/*/charts/', 'charts/*/Chart.lock', '.build/'])
+# Caches tests and tools write are not changes either (the ops image's tag leaves them out too).
+watch_settings(ignore=['charts/*/charts/', 'charts/*/Chart.lock', '.build/', '**/__pycache__', '**/.pytest_cache',
+                       '**/.venv'])
 
 # The charts, in install order. A chart's setup jobs wait for what they need
 # from the charts before it.
@@ -94,6 +96,7 @@ if TARGET == 'local':
                              "-o jsonpath='{.data.localRegistryHosting\\.v1}'") or '{}') or {}
     PULL = hosting.get('hostFromContainerRuntime', 'localhost:5005')
     PUSH = hosting.get('hostFromClusterNetwork', PULL)
+    HOST = hosting.get('host', '127.0.0.1:5005')            # as this machine pushes to it
 else:
     local_resource('cluster-ingress', labels=['0-cluster'],
                    cmd='kubectl get ingressclass -o name | grep -q . || ' +
@@ -103,6 +106,7 @@ else:
                        '{ echo "the cluster has no CloudNativePG (CRD clusters.postgresql.cnpg.io)" >&2; exit 1; }')
     PULL = REGISTRY
     PUSH = REGISTRY
+    HOST = REGISTRY
 
 # External Secrets: its own release (it brings CRDs). When another install
 # already owns the CRD, ours leaves it alone.
@@ -117,9 +121,22 @@ helm_resource('external-secrets', 'external-secrets', release_name='external-sec
 # ---------------------------------------------------------------------------
 # Images
 # ---------------------------------------------------------------------------
-docker_build('vetinari-ops', '.', dockerfile='platform/ops/Dockerfile',
-             only=['platform/ops/bin', 'platform/ops/playgroundctl/pyproject.toml',
-                   'platform/ops/playgroundctl/src', 'projects', 'demo/projects', 'demo/dashboards'])
+# The ops image (playgroundctl and the setup scripts): one build per content, and every chart gets that exact
+# reference. Its tag is a hash of its files, computed here (reading files only: task validate evaluates this
+# file without a registry); the resource ops-image builds and pushes it, unless the registry has it. (As a
+# docker_build each chart built its own copy at its own time, and a chart could deploy an older one: the
+# demo's setup hooks once ran 18-hour-old code.) A change to its files reloads this file: a new tag, and
+# every chart upgrades to the same new image.
+OPS_PATHS = ['platform/ops/Dockerfile', 'platform/ops/Dockerfile.dockerignore', 'platform/ops/bin',
+             'platform/ops/playgroundctl/pyproject.toml', 'platform/ops/playgroundctl/src', 'projects',
+             'demo/projects', 'demo/dashboards']
+for p in OPS_PATHS:
+    watch_file(p)
+OPS_TAG = str(local('bash deploy/ops-image.sh tag', quiet=True, echo_off=True)).strip()
+OPS_IMAGE = '%s/vetinari-ops:%s' % (PULL, OPS_TAG)
+local_resource('ops-image', cmd='bash deploy/ops-image.sh build %s  # %s' % (HOST, OPS_TAG),
+               labels=['0-cluster'], resource_deps=['namespace'])
+OPS_CHARTS = ['base', 'secrets', 'identity', 'llm', 'workspace', 'pipelines', 'widgets', 'demo']
 docker_build('playground-mlflow', 'platform/mlflow')
 docker_build('playground-notebook', 'sdk', dockerfile='sdk/images/notebook/Dockerfile')
 docker_build('playground-pipeline-base', 'sdk', dockerfile='sdk/images/pipeline-base/Dockerfile',
@@ -134,16 +151,16 @@ docker_build('playground-widgets', 'platform/widgets-server',
 # The charts
 # ---------------------------------------------------------------------------
 IMAGES = {   # chart: [(image, values key of its full reference)]
-    'base': [('vetinari-ops', 'global.images.ops')],
-    'secrets': [('vetinari-ops', 'global.images.ops')],
-    'identity': [('vetinari-ops', 'global.images.ops')],
-    'llm': [('vetinari-ops', 'global.images.ops'), ('playground-mlflow', 'global.images.mlflow')],
-    'workspace': [('vetinari-ops', 'global.images.ops'),
-                  ('playground-notebook', ('jupyterhub.singleuser.image.name', 'jupyterhub.singleuser.image.tag'))],
-    'pipelines': [('vetinari-ops', 'global.images.ops'), ('playground-pipeline-base', 'global.images.pipelineBase')],
+    # (vetinari-ops isn't here: OPS_CHARTS get OPS_IMAGE, above)
+    'base': [],
+    'secrets': [],
+    'identity': [],
+    'llm': [('playground-mlflow', 'global.images.mlflow')],
+    'workspace': [('playground-notebook', ('jupyterhub.singleuser.image.name', 'jupyterhub.singleuser.image.tag'))],
+    'pipelines': [('playground-pipeline-base', 'global.images.pipelineBase')],
     'apps': [('playground-notebook', 'global.images.notebook')],
-    'widgets': [('vetinari-ops', 'global.images.ops'), ('playground-widgets', 'global.images.widgets')],
-    'demo': [('vetinari-ops', 'global.images.ops'), ('playground-pipeline-base', 'global.images.pipelineBase')],
+    'widgets': [('playground-widgets', 'global.images.widgets')],
+    'demo': [('playground-pipeline-base', 'global.images.pipelineBase')],
 }
 # Steps from this machine that a chart needs first.
 local_resource('llm-key', cmd='bash deploy/llm-key.sh', labels=['llm'],
@@ -177,6 +194,9 @@ previous = None
 for c in enabled + (['demo'] if DEMO else []):
     flags, deps = EXTRA[c]
     images = IMAGES[c]
+    if c in OPS_CHARTS:
+        flags = flags + ['--set', 'global.images.ops=' + OPS_IMAGE]
+        deps = deps + ['ops-image']
     helm_resource(
         c,
         'charts/vetinari-' + c,
