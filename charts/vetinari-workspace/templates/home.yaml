@@ -2,7 +2,8 @@
 # The playground's home page at home.{{ $d }}: links to every tool
 # with a line on what it is for. Static, served by nginx behind the shared
 # login (oauth2-proxy); its ConfigMap `home` is files/home/ (index.html,
-# nginx.conf), and its checksum on the pod rolls it on an edit.
+# home.css: built by task css from styles/home.css, nginx.conf), and its
+# checksum on the pod rolls it on an edit.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -31,6 +32,7 @@ spec:
           volumeMounts:
             - {name: config, mountPath: /etc/nginx/conf.d/default.conf, subPath: nginx.conf, readOnly: true}
             - {name: config, mountPath: /usr/share/nginx/html/index.html, subPath: index.html, readOnly: true}
+            - {name: config, mountPath: /usr/share/nginx/html/home.css, subPath: home.css, readOnly: true}
             - {name: tmp, mountPath: /tmp}
       volumes:
         - name: config

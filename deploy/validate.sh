@@ -70,6 +70,16 @@ else
   echo "  no ../frontend here: not compared"
 fi
 
+echo "== page stylesheets"
+# The home and demo pages' Tailwind builds are committed (static files in ConfigMaps): they must be what their
+# entries build now. Needs the pinned CLI (fetched once into .build/tools); offline, only a warning.
+if python3 -c 'import urllib.request; urllib.request.urlopen("https://github.com", timeout=5)' 2>/dev/null \
+   || [ -x .build/tools/tailwindcss ]; then
+  run "page css" bash deploy/page-css.sh --check
+else
+  echo "  offline and no .build/tools/tailwindcss: not checked"
+fi
+
 echo "== Tiltfile"
 # Its own Tilt instance (named after the port): tilt writes the kubeconfig it
 # hands to commands under /run/user/<uid>/tilt-dev/<instance>/, so evaluating

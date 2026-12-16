@@ -1,0 +1,36 @@
+/* The home page's Tailwind build: deploy/page-css.sh (task css) writes it to files/home/home.css, which is
+   committed (the page is a static file in a ConfigMap). M360's theme (the gallery's styles/theme.css), Manrope
+   from the widget server's brand kit. The parts that repeat in the page's markup are component classes. */
+@import "tailwindcss" source(none);
+@import "../../../platform/widgets-server/playground_widgets_server/styles/theme.css";
+
+@source "../files/home/index.html";
+
+@font-face {
+  font-family: "Manrope";
+  src: url("https://widgets.playground.localhost/static/brand/Manrope.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@theme {
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+@layer components {
+  /* a section's heading: frontend's "text-xs font-semibold uppercase" */
+  .label { @apply mb-2.5 mt-7 text-xs font-semibold uppercase tracking-wider text-on-surface dark:text-on-surface-dark; }
+  .cards { @apply grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3.5; }
+  .card { @apply flex items-start gap-3.5 rounded-lg border border-outline bg-surface px-4.5 py-4 transition
+    hover:-translate-y-px hover:border-cprimary dark:border-outline-dark dark:bg-surface-dark-alt dark:hover:border-cprimary; }
+  .card h3 { @apply mb-0.5 text-[15px] font-bold text-on-surface-strong dark:text-on-surface-dark-strong; }
+  .card h3 small { @apply ml-1 text-xs font-medium text-on-surface dark:text-on-surface-dark; }
+  .card p { @apply text-[13.5px] leading-snug text-on-surface dark:text-on-surface-dark; }
+  .icon { @apply grid size-10 flex-none place-items-center rounded-full border-2 border-current text-cprimary; }
+  .icon svg { @apply size-5 fill-none stroke-current stroke-[1.7]; stroke-linecap: round; stroke-linejoin: round; }
+  .panel { @apply rounded-lg border border-outline bg-surface px-5 py-4.5 text-sm dark:border-outline-dark dark:bg-surface-dark-alt; }
+  .panel h3 { @apply mb-2.5 text-base font-semibold text-on-surface-strong dark:text-on-surface-dark-strong; }
+  .panel li { @apply mb-2; }
+  .note { @apply mt-2.5 text-[13.5px] text-on-surface dark:text-on-surface-dark; }
+  code { @apply rounded bg-surface-alt px-1.5 py-px font-mono text-[13px] dark:bg-surface-dark; }
+  main a:not(.card) { @apply text-cprimary-500 hover:underline dark:text-cprimary; }
+}

@@ -1,0 +1,20 @@
+/* The demo M360 page's Tailwind build (DEMO-ONLY): deploy/page-css.sh (task css) writes it to files/site/site.css,
+   which is committed (the page is static files in a ConfigMap). Its look is ../frontend's: M360's theme (the
+   gallery's styles/theme.css), Manrope (from the widget server's brand kit, CORS *), dark by default. */
+@import "tailwindcss" source(none);
+@import "../../../platform/widgets-server/playground_widgets_server/styles/theme.css";
+
+@source "../files/site/index.html";
+@source "../files/site/app.js";
+
+@font-face {
+  font-family: "Manrope";
+  src: url("https://widgets.playground.localhost/static/brand/Manrope.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@theme {
+  --font-sans: "Manrope", sans-serif;
+}
+/* Embedded widgets pick up the page's font through frontend's variable name. */
+:root { --font-family-base: "Manrope", sans-serif; }

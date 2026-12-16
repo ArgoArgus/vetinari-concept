@@ -5,41 +5,54 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dashboards - M360 (demo)</title>
 <link rel="icon" type="image/png" href="arrow-blue.png">
-<link rel="stylesheet" href="m360.css">
+<!-- Tailwind with M360's theme (styles/site.css, built by task css). -->
+<link rel="stylesheet" href="site.css">
 <script>
   // M360's theme: dark unless the viewer chose light (as ../frontend's layout).
   try { if (localStorage.getItem("theme") === "light") document.documentElement.classList.replace("dark", "light"); } catch (e) {}
 </script>
 <script src="app.js" defer></script>
 </head>
-<body>
-<header class="nav">
-  <a class="logo" href="/">
-    <img class="blue" src="arrow-blue.png" alt="">
-    <img class="white" src="arrow-white.png" alt="">
-    <b>M360</b>
+<body class="flex h-screen flex-col bg-neutral-100 font-sans text-sm text-on-surface antialiased dark:bg-surface-dark dark:text-on-surface-dark">
+<!-- frontend's _TopNav: sticky, surface-alt, a bottom border -->
+<header class="z-20 flex h-[60px] flex-none items-center gap-3.5 border-b border-outline bg-surface-alt px-4 dark:border-outline-dark dark:bg-surface-dark-alt">
+  <a class="flex items-center gap-2.5 text-on-surface-strong dark:text-on-surface-dark-strong" href="/">
+    <img class="h-[30px] w-auto dark:hidden" src="arrow-blue.png" alt="">
+    <img class="hidden h-[30px] w-auto dark:block" src="arrow-white.png" alt="">
+    <b class="text-xl tracking-tight">M360</b>
   </a>
-  <span class="badge" title="A stand-in for M360, embedding Vetinari dashboards">Demo</span>
-  <div class="right">
-    <label class="tenant">Viewing as <select id="tenant" aria-label="Customer"></select></label>
-    <button class="icon-btn" id="theme" type="button" aria-label="Light or dark">☀</button>
-    <span class="avatar" id="avatar" title="">HF</span>
+  <span class="rounded-full border border-current px-2 py-px text-[10px] font-semibold uppercase tracking-widest text-cdeepOrange"
+    title="A stand-in for M360, embedding Vetinari dashboards">Demo</span>
+  <div class="ml-auto flex items-center gap-3">
+    <label class="flex items-center gap-2 text-[0px] sm:text-[13px]">Viewing as
+      <select id="tenant" aria-label="Customer"
+        class="rounded border border-outline bg-surface px-2.5 py-1.5 text-sm font-semibold text-on-surface-strong focus:outline-2 focus:outline-cprimary dark:border-outline-dark dark:bg-surface-dark-alt dark:text-on-surface-dark-strong"></select></label>
+    <button id="theme" type="button" aria-label="Light or dark"
+      class="size-9 cursor-pointer rounded text-lg hover:bg-on-surface/10 hover:text-on-surface-strong dark:hover:bg-on-surface-dark/10 dark:hover:text-on-surface-dark-strong">☀</button>
+    <span id="avatar" title="" class="grid size-8 place-items-center rounded-full bg-cprimary-500 text-xs font-bold text-white">HF</span>
   </div>
 </header>
 
 <!-- The customer's dashboards, as tabs: Vetinari says which (GET /api/v1/dashboards for the tenant's token). -->
-<nav class="tabs" id="tabs" role="tablist" aria-label="Dashboards"></nav>
+<nav id="tabs" role="tablist" aria-label="Dashboards"
+  class="z-10 flex h-11 flex-none items-stretch gap-1 border-b border-outline bg-surface-alt px-4 dark:border-outline-dark dark:bg-surface-dark-alt
+    *:-mb-px *:flex *:items-center *:border-b-2 *:border-transparent *:px-3.5 *:font-semibold *:text-on-surface *:no-underline
+    *:hover:text-on-surface-strong *:aria-selected:border-cprimary *:aria-selected:text-on-surface-strong
+    dark:*:text-on-surface-dark dark:*:hover:text-on-surface-dark-strong dark:*:aria-selected:text-on-surface-dark-strong"></nav>
 
-<!-- One dashboard at a time: Vetinari draws it (map, filters, sidebar) from its published layout. -->
-<section class="board" id="board" hidden>
-  <pg-dashboard id="dashboard"></pg-dashboard>
+<!-- One dashboard at a time: Vetinari draws it (map, filters, sidebar) from its published layout. M360 gives it
+     the space under the tabs and its look (Manrope, cprimary, the translucent panels). -->
+<section id="board" class="relative min-h-[420px] flex-auto" hidden>
+  <pg-dashboard id="dashboard" class="absolute inset-0 !h-auto !min-h-0 [--pg-accent:var(--color-cprimary)] [--pg-font:var(--font-sans)]
+    [--pg-panel-dark:rgba(0,0,0,.62)] [--pg-panel:rgba(255,255,255,.88)] [--pg-radius:8px]"></pg-dashboard>
 </section>
 
-<p class="not-granted" id="none" hidden>No dashboards are part of your subscription yet.</p>
+<p id="none" class="mx-auto my-10 rounded-lg border border-dashed border-outline px-7 py-6 dark:border-outline-dark" hidden>No dashboards are part of your subscription yet.</p>
 
-<footer class="foot">A demo: M360 with Vetinari dashboards embedded (<code>&lt;pg-dashboard&gt;</code>, a tenant
-  embed). The customers and wards are made up; each customer sees only its own dashboards, regions and location
-  types. M360's backend gives the page a short-lived token for the signed-in customer; here "Viewing as" stands in
-  for that sign-in.</footer>
+<footer class="flex-none border-t border-outline bg-surface-alt px-4 py-2 text-xs opacity-70 dark:border-outline-dark dark:bg-surface-dark-alt">A demo:
+  M360 with Vetinari dashboards embedded (<code class="text-[11.5px]">&lt;pg-dashboard&gt;</code>, a tenant embed). The
+  customers and wards are made up; each customer sees only its own dashboards, regions and location types. M360's
+  backend gives the page a short-lived token for the signed-in customer; here "Viewing as" stands in for that
+  sign-in.</footer>
 </body>
 </html>

@@ -3,6 +3,7 @@ time (pods have no internet). Each npm tarball is checked against its
 registry integrity hash before anything is extracted.
 
 Usage: python vendor.py <dest> [<tools>]    (versions recorded in platform/versions.yaml)
+       python vendor.py --tools <tools>     the build tools only (deploy/page-css.sh, on a workstation)
 
 <tools> gets the build tools (not served): Tailwind's standalone CLI, which builds the gallery's stylesheet
 (styles/app.css) in the image and in Tilt's live update. Checked against its release's SHA-256.
@@ -79,6 +80,9 @@ def main(dest: Path) -> None:
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--tools":
+        tools(Path(sys.argv[2]))
+        sys.exit(0)
     main(Path(sys.argv[1]))
     if len(sys.argv) > 2:
         tools(Path(sys.argv[2]))

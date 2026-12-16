@@ -321,7 +321,14 @@ Started 16 December: the builder and the dashboards list are on Tailwind.
   `/static/ui.js` at its versioned URL, as static files aren't). Component classes only for what utilities
   don't say well: the docs' prose (`.doc`: lists, tables, code blocks), the preview's checkerboard, the
   preview's host styles (`--pg-*` sets), the cards' fade. Checked in Chrome, light and dark.
-- Still on the brand kit's CSS (the `legacy` layer): the top bar, base type and code blocks, which the home and
-  integration pages share. Next: the home and demo pages, then the legacy layer goes.
+- The home page (vetinari-workspace, `files/home`) and the demo M360 page (vetinari-demo, `files/site`) followed:
+  static files in ConfigMaps, so their stylesheets are built by `task css` (`deploy/page-css.sh`, the same pinned
+  CLI fetched into `.build/tools`) from entries in each chart's `styles/` that import the gallery's theme, and
+  committed (`home.css`, `site.css`); `task validate` fails when one isn't what its entry builds. The home page
+  no longer loads `vetinari.css` (only `vetinari.js`, the theme switch); `m360.css` is gone. Their repeated
+  markup (the home page's cards, icons, panels) is component classes with `@apply` in the entry.
+- Still on the brand kit's CSS: the gallery's top bar and base type (the `legacy` layer of `app.css`) and the
+  integration page (`static/integration.html`). Next: those, then `vetinari.css` keeps only what other sites
+  load from the widget server (or goes).
 - The CSS live update's triggers list `static/ui.js` and `static/gallery.js` (not `gallery.css`). Editing the
   Tiltfile made Tilt rebuild the widgets images and `helm upgrade` the chart (50s, a new pod, no uninstall).

@@ -203,6 +203,11 @@ tasks:
     cmds:
       - bash deploy/theme-sync.sh
 
+  css:
+    desc: "Build the home and demo pages' Tailwind stylesheets (committed: their charts serve static files); task validate checks them"
+    cmds:
+      - bash deploy/page-css.sh
+
   validate:
     desc: "Static checks of the deployment, no cluster needed: the charts (lint, render, schemas), Tiltfile, Helmsman file, shell scripts"
     cmds:

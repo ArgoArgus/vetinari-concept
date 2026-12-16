@@ -14,7 +14,7 @@ metadata:
   labels:
     {{- include "vetinari.labels" . | nindent 4 }}
 data:
-  {{- range $name := list "index.html" "m360.css" "app.js" "nginx.conf" "host.py" }}
+  {{- range $name := list "index.html" "site.css" "app.js" "nginx.conf" "host.py" }}
   {{ $name }}: |-
 {{ include "vetinari.file" (dict "ctx" $ "path" (printf "files/site/%s" $name)) | indent 4 }}
   {{- end }}
@@ -37,7 +37,7 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: demo-site, app.kubernetes.io/part-of: vetinari}
       annotations:
-        checksum/site: {{ printf "%s%s%s%s%s" (.Files.Get "files/site/index.html") (.Files.Get "files/site/m360.css") (.Files.Get "files/site/app.js") (.Files.Get "files/site/nginx.conf") (.Files.Get "files/site/host.py") | sha256sum | trunc 16 }}
+        checksum/site: {{ printf "%s%s%s%s%s" (.Files.Get "files/site/index.html") (.Files.Get "files/site/site.css") (.Files.Get "files/site/app.js") (.Files.Get "files/site/nginx.conf") (.Files.Get "files/site/host.py") | sha256sum | trunc 16 }}
     spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 101, runAsGroup: 101, seccompProfile: {type: RuntimeDefault}}
@@ -52,7 +52,7 @@ spec:
             limits: {memory: 32Mi}
           volumeMounts:
             - {name: site, mountPath: /etc/nginx/conf.d/default.conf, subPath: nginx.conf, readOnly: true}
-            {{- range $f := list "index.html" "m360.css" "app.js" "arrow-blue.png" "arrow-white.png" }}
+            {{- range $f := list "index.html" "site.css" "app.js" "arrow-blue.png" "arrow-white.png" }}
             - {name: site, mountPath: /usr/share/nginx/html/{{ $f }}, subPath: {{ $f }}, readOnly: true}
             {{- end }}
             - {name: tmp, mountPath: /tmp}
