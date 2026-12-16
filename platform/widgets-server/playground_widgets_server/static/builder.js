@@ -231,6 +231,10 @@ function keys(e) {
   if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;   // typing in a field
   const mod = e.ctrlKey || e.metaKey;
   if (!mod && S.mode !== "preview" && (e.key === "?" || (e.code === "Slash" && e.shiftKey))) { e.preventDefault(); openShortcuts(); return; }
+  if (!mod && e.key === "/" && S.mode === "edit") {      // find a widget
+    const f = document.querySelector(".js-pal-search");
+    if (f) { e.preventDefault(); f.focus(); f.select(); return; }
+  }
   if (S.mode !== "edit") return;
   if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); undoRedo(!e.shiftKey); return; }
   if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); undoRedo(false); return; }
@@ -585,28 +589,80 @@ function renderPalette() {
       class: `${C.segBtn} flex-1`, "aria-pressed": String(S.left === v), text, onclick: () => { S.left = v; renderPalette(); }}))),
   foldButton("left", "the palette"));
   if (S.left === "layers") { fill(box, tabs, layers()); return; }
-  const q = input({type: "search", placeholder: "Search widgets…", "aria-label": "Search widgets"});
-  const list = h("div", {class: "grid grid-cols-[minmax(0,1fr)] gap-1.5"});
+  // Finding a widget among hundreds: words (all must match: name, title, category, tags, kind, description),
+  // chips (connects here, not used yet, a kind, internal ones on a tenant dashboard), categories that fold.
+  const P = (S.pal ||= {q: "", connects: false, unused: false, kind: "", internal: false, open: new Set()});
+  const q = input({type: "search", placeholder: "Search widgets…  ( / )", "aria-label": "Search widgets", value: P.q,
+    class: `${C.input} js-pal-search`});
+  const chipsBox = h("div", {class: "mt-2 flex flex-wrap gap-1.5"});
+  const countLine = h("p", {class: `mt-1.5 ${C.note}`});
+  const list = h("div", {class: "mt-2 grid grid-cols-[minmax(0,1fr)] gap-1.5"});
+  const all = [...S.widgets.values()];
+  const tenantDash = S.layout.audience === "tenant";
+  // What this dashboard can feed a widget: parameters its filters set, and what its widgets emit.
+  const used = new Set(itemsOf(lay()).map((i) => i.spec.widget).filter(Boolean));
+  const fed = new Set();
+  for (const {spec} of itemsOf(lay())) {
+    for (const [name, b] of Object.entries(spec.params || {})) if (b && b.filter) fed.add(name);
+    for (const e of (spec.widget && meta(spec.widget)?.emits) || []) fed.add(e);
+  }
+  const connects = (m) => (m.params || []).some((p) => fed.has(p.name));
+  const kinds = [...new Set(all.map((m) => m.kind).filter(Boolean))].sort();
+  const chip = (label, on, toggle, title) => h("button", {type: "button", title, "aria-pressed": String(on),
+    class: `rounded-full border ${C.line} px-2.5 py-0.5 text-[11px] font-medium ${C.muted} transition-colors hover:bg-black/5
+      dark:hover:bg-white/10 aria-pressed:border-cprimary aria-pressed:bg-cprimary/15 aria-pressed:text-cprimary-600
+      dark:aria-pressed:text-cprimary`, text: label, onclick: () => { toggle(); draw(); }});
   const draw = () => {
-    const term = q.value.trim().toLowerCase();
+    const words = P.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hay = (m) => [m.name, m.title, m.category, m.kind, ...(m.tags || []), m.description].join(" ").toLowerCase();
+    const shown = all.filter((m) => (!words.length || words.every((w) => hay(m).includes(w)))
+      && (!P.connects || connects(m)) && (!P.unused || !used.has(m.name)) && (!P.kind || m.kind === P.kind)
+      && (!tenantDash || P.internal || m.tenant));
+    const titleHit = (m) => words.length && words.every((w) => m.title.toLowerCase().includes(w));
+    fill(chipsBox,
+      fed.size ? chip("Connects here", P.connects, () => { P.connects = !P.connects; },
+        "Widgets taking a parameter this dashboard's filters set or its widgets emit") : null,
+      chip("Not used yet", P.unused, () => { P.unused = !P.unused; }, "Leave out the widgets already on this dashboard"),
+      ...kinds.map((k) => chip(k, P.kind === k, () => { P.kind = P.kind === k ? "" : k; }, `Only ${k} widgets`)),
+      tenantDash ? chip("Show internal", P.internal, () => { P.internal = !P.internal; },
+        "Internal widgets can't go on a tenant dashboard; show them anyway") : null);
+    countLine.textContent = shown.length === all.length ? `${all.length} widget${all.length === 1 ? "" : "s"}`
+      : `Showing ${shown.length} of ${all.length}`;
     const groups = new Map();
-    for (const m of S.widgets.values()) {
-      if (term && ![m.name, m.title, m.category, ...(m.tags || [])].join(" ").toLowerCase().includes(term)) continue;
-      if (!groups.has(m.category || "Other")) groups.set(m.category || "Other", []);
-      groups.get(m.category || "Other").push(m);
+    for (const m of shown) {
+      const c = m.category || "Other";
+      if (!groups.has(c)) groups.set(c, []);
+      groups.get(c).push(m);
     }
-    fill(list,
-      heading("Layout"),
-      palItem({kind: "filters"}, "Filters", "dropdowns: canvas, drawer or top bar"),
-      ...[...groups.entries()].sort().flatMap(([cat, ms]) => [heading(cat),
-        ...ms.sort((a, b) => a.title.localeCompare(b.title)).map((m) => {
-          const off = S.layout.audience === "tenant" && !m.tenant;
-          return palItem({widget: m.name}, m.title, off ? "internal only: not on a tenant dashboard" : `${m.name}${m.kind ? ` · ${m.kind}` : ""}`, off);
-        })]));
+    const filtering = words.length || P.connects || P.unused || P.kind;
+    const out = [];
+    if (!words.length || "filters dropdowns layout".includes(words.join(" ")))
+      out.push(heading("Layout"), palItem({kind: "filters"}, "Filters", "dropdowns: canvas, drawer or top bar"));
+    for (const [cat, ms] of [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      // A big category starts folded until a search or a chip narrows the list; a click opens or folds it.
+      const open = filtering || ms.length <= 12 ? !P.open.has(`-${cat}`) : P.open.has(cat);
+      out.push(h("button", {type: "button", class: `${C.section} flex w-full items-center justify-between text-left hover:text-on-surface-strong
+        dark:hover:text-on-surface-dark-strong`, "aria-expanded": String(open), onclick: () => {
+        const key = filtering || ms.length <= 12 ? `-${cat}` : cat;
+        if (P.open.has(key)) P.open.delete(key); else P.open.add(key);
+        draw();
+      }}, h("span", {text: `${cat} · ${ms.length}`}), h("span", {class: open ? "rotate-90 transition-transform" : "transition-transform", text: "›"})));
+      if (!open) continue;
+      ms.sort((a, b) => (titleHit(b) - titleHit(a)) || a.title.localeCompare(b.title));
+      for (const m of ms) {
+        const off = tenantDash && !m.tenant;
+        const sub = off ? "internal only: not on a tenant dashboard"
+          : [m.name, m.kind, used.has(m.name) ? "on it" : null, connects(m) ? "connects" : null].filter(Boolean).join(" · ");
+        out.push(palItem({widget: m.name}, m.title, sub, off));
+      }
+    }
+    if (!shown.length) out.push(h("p", {class: C.note, text: "No widget matches: try fewer words, or turn a chip off."}));
+    fill(list, ...out);
   };
-  q.oninput = draw;
+  q.oninput = () => { P.q = q.value; draw(); };
   draw();
-  fill(box, tabs, q, S.editor ? h("p", {class: `mt-1.5 ${C.note}`, text: "Drag onto the canvas or into a drawer, or press +."}) : null, list);
+  fill(box, tabs, q, chipsBox, countLine,
+    S.editor ? h("p", {class: `mt-1 ${C.note}`, text: "Drag onto the canvas or into a drawer, or press +."}) : null, list);
 }
 
 /** Every item of this layout, front to back, then each drawer's states: select one even when it's covered. */
@@ -983,6 +1039,7 @@ const SHORTCUTS = [
     [["["], "Fold or open the palette"],
     [["]"], "Fold or open the settings"],
     [["?"], "These shortcuts"],
+    [["/"], "Search the widgets"],
   ]],
 ];
 
