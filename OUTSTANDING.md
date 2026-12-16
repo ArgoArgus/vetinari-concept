@@ -62,12 +62,13 @@ and the wildcard Ingress.
       at the edge) and both slide open and closed; publishing is a modal with the changes since the published
       version, the errors (they stop it) and warnings, and the toolbar counts unpublished changes; the work
       area fits the window (its grid row grew with the stage, so every column ran past the bottom edge).
-- [ ] Styling on Tailwind v4 with ../frontend's `@theme` (`docs/dashboards-plan.md`, "Styling"): the
+- [x] Styling on Tailwind v4 with ../frontend's `@theme` (`docs/dashboards-plan.md`, "Styling"): the
       gallery and builder first, then the home and demo pages; not `embed.js` (shadow DOM, `--pg-*`).
       Done (16 Dec): the builder, the dashboards list, and the rest of the gallery (widgets, a widget,
       tenants, docs; `gallery.css` gone, shared `static/ui.js`); the home and demo pages (built by `task
-      css`, committed, checked by `task validate`). Next: the gallery's top bar and base type and the
-      integration page, then the legacy layer (brand kit CSS) goes.
+      css`, committed, checked by `task validate`). Then the gallery's top bar and base type
+      and the integration page; `brand/vetinari.css` and the legacy layer are gone (16 Dec). Left: the
+      Tiltfile's CSS trigger still names `brand/vetinari.css` (harmless; next time the Tiltfile is edited).
 - [ ] Dashboards, planned in `docs/dashboards-plan.md`: built by staff in the gallery (drag and
       drop, a freeform canvas per device type, left/right drawers), stored with versions, assigned
       by rules (named tenants, whole providers, tenants granted a value such as an outlet type),

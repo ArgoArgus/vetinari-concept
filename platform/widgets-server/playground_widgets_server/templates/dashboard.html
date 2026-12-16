@@ -2,7 +2,7 @@
 {% block title %}{{ name }} · Dashboards{% endblock %}
 {% block head %}<script type="module" src="/static/builder.js?v={{ v }}"></script>{% endblock %}
 {% block bodyattrs %} data-name="{{ name }}"{% endblock %}
-{% block mainclass %} max-w-none p-0{% endblock %}
+{% block mainclass %}p-0{% endblock %}
 {% block main %}
 <section class="tw flex h-[calc(100vh-var(--vt-bar))] flex-col text-sm text-on-surface dark:text-on-surface-dark">
   <div id="b-toolbar" class="flex shrink-0 items-center gap-3 overflow-x-auto border-b border-outline bg-surface px-4 py-2 dark:border-outline-dark dark:bg-surface-dark-alt">

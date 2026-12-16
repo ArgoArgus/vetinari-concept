@@ -327,8 +327,11 @@ Started 16 December: the builder and the dashboards list are on Tailwind.
   committed (`home.css`, `site.css`); `task validate` fails when one isn't what its entry builds. The home page
   no longer loads `vetinari.css` (only `vetinari.js`, the theme switch); `m360.css` is gone. Their repeated
   markup (the home page's cards, icons, panels) is component classes with `@apply` in the entry.
-- Still on the brand kit's CSS: the gallery's top bar and base type (the `legacy` layer of `app.css`) and the
-  integration page (`static/integration.html`). Next: those, then `vetinari.css` keeps only what other sites
-  load from the widget server (or goes).
+- Then the gallery's top bar, its base type and the integration page: the top bar is utilities (`base.html`; the
+  integration page has a copy), the page basics (colours, type, links, inline code, code blocks, `--vt-bar`)
+  are `app.css`'s `@layer base`, the prose headings and paragraphs are `.doc`, and the integration page loads
+  the gallery's build (`app.css` scans it). `brand/vetinari.css` and the legacy layer are gone; `brand/` keeps
+  the font, the logos, the favicon and `vetinari.js` (the theme switch every page uses). Every Vetinari page is
+  now on Tailwind with M360's theme.
 - The CSS live update's triggers list `static/ui.js` and `static/gallery.js` (not `gallery.css`). Editing the
   Tiltfile made Tilt rebuild the widgets images and `helm upgrade` the chart (50s, a new pod, no uninstall).

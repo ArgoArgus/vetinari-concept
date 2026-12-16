@@ -1,5 +1,5 @@
 // Vetinari's theme, the same on every Vetinari page: dark (as M360) unless the viewer chose light. Sets .dark
-// or .light on <html>, which vetinari.css and every <pg-widget theme="auto"> on the page follow. Load it in
+// or .light on <html>, which the pages' Tailwind dark variant and every <pg-widget theme="auto"> follow. Load it in
 // <head> (no defer) so the page never flashes the other theme. A button with [data-vt-theme] toggles it.
 (() => {
   const KEY = "vetinari-theme";
