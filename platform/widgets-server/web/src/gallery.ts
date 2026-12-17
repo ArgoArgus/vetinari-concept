@@ -327,7 +327,8 @@ async function widgetPage(): Promise<void> {
   let available: Available = {};
   try { available = (await get<WidgetList>("/widgets")).available; } catch (e) { /* ignore */ }
   const req = requiresChips(w, available);
-  fill(document.getElementById("w-requires")!, req.length ? h("div", {class: CHIPS}, ...req) : null);
+  fill(document.getElementById("w-requires")!, req.length ? h("div", {class: "grid gap-1"},
+    h("span", {class: LABEL, text: "Reads"}), h("div", {class: CHIPS}, ...req)) : null);
   // View as a tenant (tenant-safe widgets): the preview and the pickers then answer as that tenant's pages would.
   if (w.tenant) {
     const sel = h("select", {id: "w-tenant", class: C.input}, h("option", {value: "", text: "internal (no tenant)"}));
