@@ -2,7 +2,7 @@
 // preview and copy-paste snippets, and the tenants. Styling: Tailwind utilities (styles/app.css), the controls
 // that repeat from static/ui.js (shared with the builder).
 
-import {C, pill, h, fill, INK, MUTED, LINE} from "./ui";
+import {C, pill, h, fill, pager, INK, MUTED, LINE} from "./ui";
 import type {Attrs, Kid} from "./ui";
 import type {Available, Connection, Embed, LookupRow, ParamMeta, Refs, SourceKind, SourcesPage, Tenant, TenantDetail, TenantFiles,
   TenantReach, WidgetDetail, WidgetList, WidgetMeta} from "./gallery-api";
@@ -130,14 +130,14 @@ function card(w: WidgetMeta, data: WidgetList): HTMLElement {
   const link = withRef(`/w/${w.name}`);
   const takes = w.params.filter(isIdParam).map((p) => p.name);
   return h("article", {class: `group flex flex-col overflow-hidden ${PANEL} transition hover:-translate-y-px hover:border-cprimary`, "data-name": w.name},
-    h("div", {class: "fade-bottom relative h-[300px] overflow-hidden p-3"},
+    h("div", {class: "fade-bottom relative h-[200px] overflow-hidden p-3"},
       h("pg-widget", {name: w.name, api: API, ref: ref !== "main" ? ref : null, loading: "lazy", class: "pointer-events-none [--pg-font:var(--font-sans)]",
         params: JSON.stringify(data.examples[w.name] || {}), header: "none"}),
       h("a", {href: link, class: "absolute inset-0", "aria-label": `Open ${w.title}`})),
-    h("div", {class: `grid gap-2.5 border-t ${LINE} px-4 pb-4 pt-3.5`},
+    h("div", {class: `grid gap-2 border-t ${LINE} px-3.5 pb-3.5 pt-3`},
       h("div", {class: "flex items-center gap-2"}, kindBadge(w.kind),
         h("h3", {class: "m-0 text-base font-bold"}, h("a", {href: link, class: `${INK} hover:text-cprimary-500 hover:no-underline dark:hover:text-cprimary`, text: w.title}))),
-      w.description ? h("p", {class: `m-0 text-[13px] ${MUTED}`, text: w.description}) : null,
+      w.description ? h("p", {class: `m-0 line-clamp-2 text-[13px] ${MUTED}`, text: w.description, title: w.description}) : null,
       takes.length || (w.emits || []).length ? h("div", {class: "flex flex-wrap gap-x-3.5 gap-y-1 text-xs"},
         takes.length ? h("span", {class: "flex flex-wrap items-center gap-1"}, h("span", {class: LABEL, text: "takes"}), ...takes.map((t) => code(t))) : null,
         (w.emits || []).length ? h("span", {class: "flex flex-wrap items-center gap-1"}, h("span", {class: LABEL, text: "emits"}), ...w.emits!.map((t) => code(t, true))) : null) : null,
@@ -169,12 +169,13 @@ async function index(): Promise<void> {
     ...(present.includes("") ? [""] : [])];
   const tags = [...new Set(data.widgets.flatMap((w) => w.tags || []))].sort();
   const state: Record<"q" | "kind" | "tag", string> = {q: "", kind: "", tag: ""};
+  const PAGE = 9, pages = new Map<string, number>();       // a category's page
   const toggle = (label: string, key: "kind" | "tag", value: string, title?: string) => h("button", {type: "button", "data-key": key, "data-value": value, title, text: label,
     class: `js-filter rounded-full border border-transparent bg-surface-alt px-2.5 py-1 text-[13px] ${INK} hover:border-cprimary dark:bg-surface-dark
       aria-pressed:border-cprimary aria-pressed:bg-cprimary/10 aria-pressed:font-semibold aria-pressed:text-cprimary-500 dark:aria-pressed:text-cprimary`,
-    onclick: () => { state[key] = state[key] === value ? "" : value; apply(); }});
+    onclick: () => { state[key] = state[key] === value ? "" : value; pages.clear(); apply(); }});
   const search = h("input", {type: "search", placeholder: "Search widgets, sources, parameters…", "aria-label": "Search",
-    class: `${C.field} flex-[1_1_260px]`, oninput: () => { state.q = search.value.trim().toLowerCase(); apply(); }});
+    class: `${C.field} flex-[1_1_260px]`, oninput: () => { state.q = search.value.trim().toLowerCase(); pages.clear(); apply(); }});
   const group = (label: string, ...kids: Kid[]) => h("div", {class: "flex flex-wrap items-center gap-1.5"}, h("span", {class: `mr-1 ${LABEL}`, text: label}), ...kids);
   const bar = h("div", {class: `sticky top-[calc(var(--vt-bar)+8px)] z-10 flex flex-wrap items-center gap-x-5 gap-y-2.5 px-3.5 py-2.5 ${PANEL}
       !bg-surface/95 backdrop-blur-sm dark:!bg-surface-dark-alt/95`}, search,
@@ -188,7 +189,8 @@ async function index(): Promise<void> {
         h("div", {class: "flex items-baseline gap-3"}, h("h2", {class: `!m-0 text-xl font-bold ${INK}`, text: c || "Uncategorised"}),
           h("span", {class: `js-count ${pill()}`, text: `${ws.length}`})),
         about ? h("p", {class: `!m-0 mt-1 text-sm ${MUTED}`, text: about}) : null),
-      h("div", {class: "grid grid-cols-[repeat(auto-fill,minmax(min(100%,380px),1fr))] gap-4"}, ...ws.map((w) => card(w, data))));
+      h("div", {class: "js-grid grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-3"}, ...ws.map((w) => card(w, data))),
+      h("div", {class: "js-pager"}));
   });
   const empty = h("p", {class: MUTED, hidden: "", text: "No widget matches."});
   cards.className = "grid gap-7";
@@ -199,6 +201,7 @@ async function index(): Promise<void> {
     let shown = 0;
     for (const sec of sections) {
       let inSec = 0;
+      const matching: HTMLElement[] = [];
       for (const el of sec.querySelectorAll<HTMLElement>("article[data-name]")) {
         const w = data.widgets.find((x) => x.name === el.dataset.name)!;
         const text = [w.name, w.title, w.description, w.category, ...(w.tags || []), ...(w.requires || []),
@@ -206,9 +209,14 @@ async function index(): Promise<void> {
           ...w.params.map((p) => p.name), ...(w.emits || [])].join(" ").toLowerCase();
         const ok = (!state.q || text.includes(state.q)) && (!state.kind || w.kind === state.kind) &&
           (!state.tag || (w.tags || []).includes(state.tag));
-        el.hidden = !ok;
+        el.hidden = true;
+        if (ok) matching.push(el);
         inSec += Number(ok);
       }
+      const cat = sec.dataset.category || "", page = Math.min(pages.get(cat) || 0, Math.max(0, Math.ceil(inSec / PAGE) - 1));
+      matching.slice(page * PAGE, (page + 1) * PAGE).forEach((el) => { el.hidden = false; });
+      fill(sec.querySelector(".js-pager")!, pager(inSec, PAGE, page, (p) => {
+        pages.set(cat, p); apply(); sec.scrollIntoView({block: "start", behavior: "smooth"}); }));
       sec.hidden = !inSec;
       sec.querySelector(".js-count")!.textContent = String(inSec);
       shown += inSec;
@@ -320,7 +328,11 @@ async function widgetPage(): Promise<void> {
     return;
   }
   document.getElementById("w-title")!.textContent = w.title;
-  document.getElementById("w-desc")!.textContent = w.description || "";
+  const desc = document.getElementById("w-desc")!;
+  desc.textContent = w.description || "";
+  desc.classList.add("line-clamp-4", "cursor-pointer");
+  desc.title = "Show all";
+  desc.onclick = () => { desc.classList.toggle("line-clamp-4"); desc.title = desc.classList.contains("line-clamp-4") ? "Show all" : ""; };
   document.title = `${w.title} · Widgets`;
   document.getElementById("w-meta")!.textContent =
     `${w.name} · ${w.module} · cache ${w.cache}s · timeout ${w.timeout}s · ${w.ref} ${w.revision}`;
@@ -410,7 +422,7 @@ async function widgetPage(): Promise<void> {
       return;
     }
     document.getElementById("snip-note")!.textContent = k
-      ? `Key "${k.name}" works on ${k.origins.join(", ")}${k.widgets.includes("*") ? "" : ` for ${k.widgets.join(", ")}`}.` +
+      ? `Key "${k.name}" works on ${k.origins.join(", ")}${k.widgets.includes("*") ? " for every widget" : ` for ${k.widgets.length} widget${k.widgets.length === 1 ? "" : "s"}`}.` +
         (k.widgets.includes("*") || k.widgets.includes(name) ? "" : ` It doesn't include ${name}: add it with task ctl -- add-embed ${k.name} --widget ${name}` +
             " (its other widgets and origins stay).")
       : "No embed key yet: task ctl -- add-embed <app> --origin https://your.app --widget " + name +
@@ -451,9 +463,12 @@ async function sourcesPage(): Promise<void> {
   try { d = await get<SourcesPage>("/sources"); } catch (e) { fill(root, h("p", {class: C.err, text: (e as Error).message})); return; }
   const th = (t: string) => h("th", {class: "px-2 py-1.5", text: t});
   const td = (...kids: Kid[]) => h("td", {class: "px-2 py-2 align-top"}, ...kids);
-  const users = (ws: string[] = []) => ws.length
-    ? h("div", {class: CHIPS}, ...ws.map((n) => chip("link", n, {href: withRef(`/w/${n}`)})))
-    : h("span", {class: `text-xs ${MUTED}`, text: "no widget yet"});
+  const link = (n: string) => chip("link", n, {href: withRef(`/w/${n}`)});
+  const users = (ws: string[] = []) => !ws.length ? h("span", {class: `text-xs ${MUTED}`, text: "no widget yet"})
+    : ws.length <= 8 ? h("div", {class: CHIPS}, ...ws.map(link))
+    : h("details", {class: "group"}, h("summary", {class: `flex cursor-pointer list-none flex-wrap items-center gap-1.5`},
+        ...ws.slice(0, 8).map(link), h("span", {class: "text-xs text-cprimary-500 group-open:hidden dark:text-cprimary", text: `+${ws.length - 8} more`})),
+      h("div", {class: `mt-1.5 ${CHIPS}`}, ...ws.slice(8).map(link)));
   const ABOUT: Record<SourceKind, [string, string]> = {
     sources: ["Sources", "Databases, read with query(\"<name>\", ...) through a read-only login."],
     stores: ["Stores", "Buckets of files, read with query(\"duckdb\", ..., stores=[\"<name>\"]) or store_path()."],
@@ -525,10 +540,19 @@ async function tenantsPage(): Promise<void> {
   h("td", {class: cell(), text: dims(t)}),
   h("td", {class: cell()}, statePill(t))));
   if (rows.length) fill(tbody, ...rows);
-  document.getElementById("tenant-q")!.oninput = (e) => {
-    const q = (e.target as HTMLInputElement).value.trim().toLowerCase();
-    rows.forEach((tr, i) => { const t = data.tenants[i]; tr.hidden = !!q && ![t.name, t.tenant, t.provider].join(" ").toLowerCase().includes(q); });
+  // 15 a page; the search looks through all of them
+  const PAGE = 15, nav = h("div");
+  tbody.closest("table")!.after(nav);
+  let q = "", page = 0;
+  const draw = () => {
+    const hits = rows.filter((_, i) => { const t = data.tenants[i]; return !q || [t.name, t.tenant, t.provider].join(" ").toLowerCase().includes(q); });
+    page = Math.min(page, Math.max(0, Math.ceil(hits.length / PAGE) - 1));
+    rows.forEach((tr) => { tr.hidden = true; });
+    hits.slice(page * PAGE, (page + 1) * PAGE).forEach((tr) => { tr.hidden = false; });
+    fill(nav, pager(hits.length, PAGE, page, (p) => { page = p; draw(); }));
   };
+  document.getElementById("tenant-q")!.oninput = (e) => { q = (e.target as HTMLInputElement).value.trim().toLowerCase(); page = 0; draw(); };
+  draw();
 
   async function show(t: Tenant): Promise<void> {
     rows.forEach((tr) => tr.toggleAttribute("data-on", tr.dataset.tenant === t.tenant));

@@ -81,3 +81,15 @@ export const select = (attrs: Attrs = {}, ...options: Kid[]): HTMLSelectElement 
 export const option = (value: unknown, text: unknown, selected = false, disabled = false): HTMLOptionElement =>
   h("option", {value, text, selected, disabled});
 export const field = (label: string, control: Kid): HTMLLabelElement => h("label", {class: C.label}, h("span", {text: label}), control);
+
+/** Under a paged list: "‹ Previous · 10–18 of 26 · Next ›"; nothing when it all fits on one page. */
+export function pager(total: number, size: number, page: number, go: (page: number) => void): HTMLElement | null {
+  const pages = Math.ceil(total / size);
+  if (pages <= 1) return null;
+  const btn = (text: string, to: number, off: boolean) => h("button", {type: "button", class: `${C.btn} ${C.small}`, text,
+    disabled: off ? "" : null, onclick: () => go(to)});
+  return h("nav", {class: "mt-3 flex items-center justify-center gap-3 text-xs", "aria-label": "Pages"},
+    btn("‹ Previous", page - 1, page === 0),
+    h("span", {class: MUTED, text: `${page * size + 1}–${Math.min(total, (page + 1) * size)} of ${total}`}),
+    btn("Next ›", page + 1, page >= pages - 1));
+}

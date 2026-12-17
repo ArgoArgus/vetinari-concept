@@ -5,12 +5,8 @@
 {% block main %}
 <section>
   <h1 class="mb-1.5 text-3xl font-bold tracking-tight text-on-surface-strong dark:text-on-surface-dark-strong">Tenants</h1>
-  <p class="mb-5 max-w-3xl text-base {{ muted }}">Who customers' pages show widgets for, and what each is granted.
-    Tenants and their grants are read from the sandbox schema <code>entitlements</code> (<code>tenants</code>,
-    <code>grants</code>, <code>governed_columns</code>), which the team fills, usually with a pipeline from wherever
-    subscriptions are kept; the widget server enforces them. A grant is a dimension and a value (<code>*</code>: every
-    value); what a dimension means is declared in the projects repository's <code>widgets/scopes.py</code> (and any
-    <code>widgets/scopes_*.py</code>).</p>
+  <p class="mb-5 max-w-3xl text-sm {{ muted }}">Customers and what each may see, from the sandbox's
+    <code>entitlements</code> (<a href="/docs#tenants">how tenants work</a>).</p>
   <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
     <div class="{{ panel }} overflow-x-auto p-3">
       <input type="search" id="tenant-q" placeholder="Search tenants…" aria-label="Search tenants"
