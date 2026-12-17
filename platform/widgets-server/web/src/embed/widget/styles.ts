@@ -134,7 +134,10 @@ button:disabled { opacity: .4; cursor: default; }
 .notice .icon { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center;
   font-weight: 700; background: color-mix(in srgb, var(--_primary) 15%, transparent); color: var(--_primary); }
 .notice.error .icon { background: color-mix(in srgb, var(--_danger) 15%, transparent); color: var(--_danger); }
-.notice .msg { font-size: 13px; } .notice .id { font-size: 11px; color: var(--_muted); margin-top: 2px; }
+/* the first line of the message centred on the 28px icon (a markdown message is a paragraph: no outer margins) */
+.notice .msg { font-size: 13px; line-height: 20px; padding-top: 4px; }
+.notice .msg > :first-child { margin-top: 0; } .notice .msg > :last-child { margin-bottom: 0; }
+.notice .id { font-size: 11px; color: var(--_muted); margin-top: 2px; }
 .notice pre { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; color: var(--_muted); }
 .warn { font-size: 11px; color: var(--_muted); margin-top: 8px; }
 /* Map popups, in the widget's own colours. ".pg" first: MapLibre's stylesheet is adopted after this one, and its
