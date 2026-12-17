@@ -137,6 +137,11 @@ OPS_TAG = str(local('bash deploy/ops-image.sh tag', quiet=True, echo_off=True)).
 OPS_IMAGE = '%s/vetinari-ops:%s' % (PULL, OPS_TAG)
 if not os.getenv('VETINARI_TILTFILE_DRY', ''):
     local('bash deploy/ops-image.sh build %s' % HOST)
+# The library chart, packaged into every chart that uses it whenever it changes (helm's --dependency-update
+# keeps a chart's existing copy of the same version, so an edit wouldn't reach the charts otherwise).
+watch_file('charts/vetinari-lib')
+if not os.getenv('VETINARI_TILTFILE_DRY', ''):
+    local('bash deploy/chart-lib.sh')
 OPS_CHARTS = ['base', 'secrets', 'identity', 'llm', 'workspace', 'pipelines', 'widgets', 'demo']
 docker_build('playground-mlflow', 'platform/mlflow')
 docker_build('playground-notebook', 'sdk', dockerfile='sdk/images/notebook/Dockerfile')
