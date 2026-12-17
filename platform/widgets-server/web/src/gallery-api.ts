@@ -109,10 +109,33 @@ export interface TenantDetail {
   dashboards?: { name: string; title: string; version?: number | null; rules: string[] }[];
   widgets_usable: string[];
   widgets_internal: string[];
-  /** its own files (the tenants bucket, tenants/tenant_<id>/) */
-  files?: { name: string; size: number; modified: string }[];
+  /** its own files (the tenants bucket, tenants/tenant_<id>/), summed up: there may be hundreds */
+  files?: TenantFiles;
   /** granted widgets it can't use for want of these files */
   widgets_missing_files?: Record<string, string[]>;
+}
+
+/** One file of a tenant's folder. */
+export interface TenantFile { name: string; size: number; modified: string }
+
+/** A tenant's own files: how many, their size, the latest few, what its widgets need, and its folder on the files page. */
+export interface TenantFiles {
+  count: number;
+  size: number;
+  latest: string | null;
+  recent: TenantFile[];
+  /** the files its granted widgets need, and whether it has them */
+  needed: { name: string; present: boolean; widgets: string[] }[];
+  folder: string | null;
+  url: string | null;
+}
+
+/** /tenant-reach: per tenant-safe widget, the current tenants that may use it and why the others can't. */
+export interface TenantReach {
+  /** the current tenants (or how many, when there are too many to work it out) */
+  tenants: { tenant: string; name: string }[] | number;
+  widgets: Record<string, { usable: string[]; not_granted: string[]; missing_files: Record<string, string[]> }> | null;
+  note?: string;
 }
 
 /** An embed key (/embeds): which origins may use it, for which widgets, tenants and dashboards. */

@@ -42,7 +42,8 @@ from .api.dashboards import (api_dashboard, api_dashboards, g_dashboard, g_dashb
                              g_dashboard_check, g_dashboard_create, g_dashboard_discard, g_dashboard_draft,
                              g_dashboard_history, g_dashboard_preview, g_dashboard_publish, g_dashboard_restore,
                              g_dashboard_rollback, g_dashboard_rule_check, g_dashboard_unassign, g_dashboards, g_whoami)
-from .api.tenants import api_me, api_tenant_token, api_tenants, g_dimensions, g_embeds, g_tenant, g_tenants
+from .api.tenants import (api_me, api_tenant_token, api_tenants, g_dimensions, g_embeds, g_tenant, g_tenant_reach,
+                          g_tenants)
 from .api.tiles import api_tiles, g_tiles
 from .api.widgets import api_list, api_lookup, api_render, api_widget, g_list, g_lookup, g_problems, g_refs, g_render, g_widget
 from .pages import (PublicStatic, embed_js, healthz, page_dashboard, page_dashboards, page_docs, page_index, page_tenants,
@@ -137,6 +138,7 @@ routes = [
     Route("/gallery-api/v1/embeds", g_embeds),
     Route("/gallery-api/v1/problems", g_problems),
     Route("/gallery-api/v1/tenants", g_tenants),
+    Route("/gallery-api/v1/tenant-reach", g_tenant_reach),
     Route("/gallery-api/v1/tenants/{tenant}", g_tenant),
     Route("/", page_index),
     Route("/w/{name}", page_widget),

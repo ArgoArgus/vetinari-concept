@@ -10,7 +10,12 @@ read them in that tenant's renders, joined with our data if they like. Proposed 
 own login and cached a minute like its grants), the DuckDB secret per tenant render, `tenant_path()` and the
 JupyterLab bucket panel. Step 3 is built: the demo seed writes Summit's `fleet.csv` and Harbor Foods'
 `targets.csv`, the widgets `demo-fleet-coverage` and `demo-visit-targets` join them with our visits, and the
-dashboards Fleet and Targets show them on the M360 page, each to its own tenant. Step 4 is next.
+dashboards Fleet and Targets show them on the M360 page, each to its own tenant. Step 4 is built: the gallery's tenant page sums a tenant's files up (how
+many, their size, the latest five, the files its widgets need, there or missing, and a link to its folder on
+the files page: a tenant may have hundreds, so they aren't all listed), and widgets show who they are for: a
+"needs fleet.csv" chip, and "only <tenant>" or "N of M tenants" when not every current tenant may use one (on
+the widget's page with why: not granted, or missing a file; /gallery-api/v1/tenant-reach, over at most 200
+current tenants). Uploading from the gallery is left out: the files page and JupyterLab do it.
 
 ## Where things stand
 

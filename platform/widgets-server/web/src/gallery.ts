@@ -4,7 +4,8 @@
 
 import {C, pill, h, fill, INK, MUTED, LINE} from "./ui";
 import type {Attrs, Kid} from "./ui";
-import type {Available, Embed, LookupRow, ParamMeta, Refs, Tenant, TenantDetail, WidgetDetail, WidgetList, WidgetMeta} from "./gallery-api";
+import type {Available, Embed, LookupRow, ParamMeta, Refs, Tenant, TenantDetail, TenantFiles, TenantReach, WidgetDetail, WidgetList,
+  WidgetMeta} from "./gallery-api";
 
 /** The detail of a pg-widget:loaded / :error / :select event. */
 interface WidgetEventDetail { ms?: number; cached?: boolean; revision?: string; code?: string; message?: string; row?: unknown }
@@ -32,7 +33,8 @@ const CHIP = "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-m
 const CHIPS = "flex flex-wrap gap-1.5";
 const chip = (kind: string, text: string, attrs: Attrs = {}) => h(attrs.href ? "a" : "span", {...attrs, text, class: `${CHIP} ${({
   ok: "bg-success/15 text-success", warn: "bg-cdeepOrange/15 text-cdeepOrange", tenant: "bg-success/15 font-semibold text-success ring-1 ring-inset ring-success/40",
-  tag: `border border-dashed ${LINE} ${MUTED}`, link: "bg-cprimary/10 text-cprimary-500 hover:bg-cprimary/20 hover:no-underline dark:text-cprimary",
+  tag: `border border-dashed ${LINE} ${MUTED}`, file: "bg-csecondary/20 text-csecondary-800 dark:text-csecondary",
+  reach: "bg-cdeepOrange/15 font-semibold text-cdeepOrange", link: "bg-cprimary/10 text-cprimary-500 hover:bg-cprimary/20 hover:no-underline dark:text-cprimary",
 } as Record<string, string>)[kind] || `bg-surface-alt ${MUTED} dark:bg-surface-dark`}`});
 const LABEL = `text-[11px] font-semibold uppercase tracking-wider ${MUTED}`;
 const code = (text: string, emit = false) => h("code", {text, class: emit ? "!bg-success/15 !text-success" : null});
@@ -63,6 +65,28 @@ function withRef(url: string): string {
     location.href = u.toString();
   });
 })();
+
+// --- tenants a widget is for ----------------------------------------------------------------
+
+// The tenant's own files a widget needs: only tenants that have them are offered it.
+const fileChips = (w: WidgetMeta): HTMLElement[] => (w.tenant_files || []).map((f) =>
+  chip("file", `needs ${f}`, {title: `Reads each tenant's own ${f}: only tenants with it in their folder are offered it`}));
+
+// Which current tenants may use each tenant-safe widget (fetched once per page, cached a minute by the server).
+let reachLoad: Promise<TenantReach | null> | null = null;
+const reach = (): Promise<TenantReach | null> => (reachLoad ??= get<TenantReach>("/tenant-reach").catch(() => null));
+
+function reachOf(name: string, r: TenantReach | null): {chip: HTMLElement | null; usable: string[]; why: string[]} | null {
+  const x = r?.widgets?.[name];
+  if (!r || !x || !Array.isArray(r.tenants)) return null;
+  const all = r.tenants, nameOf = (t: string) => all.find((a) => a.tenant === t)?.name || t;
+  const usable = x.usable.map(nameOf);
+  const why = [...x.not_granted.map((t) => `${nameOf(t)}: not granted it`),
+    ...Object.entries(x.missing_files).map(([t, f]) => `${nameOf(t)}: no ${f.join(", ")}`)];
+  if (!all.length || x.usable.length === all.length) return {chip: null, usable, why};
+  const text = !usable.length ? "no tenant yet" : usable.length === 1 ? `only ${usable[0]}` : `${usable.length} of ${all.length} tenants`;
+  return {chip: chip("reach", text, {title: `For: ${usable.join(", ") || "none"}\nNot for: ${why.join("; ")}`}), usable, why};
+}
 
 function requiresChips(w: WidgetMeta, available: Available): HTMLElement[] {
   const have = new Set([...(available.sources || []), ...(available.stores || []), ...(available.tiles || [])]);
@@ -98,8 +122,8 @@ function card(w: WidgetMeta, data: WidgetList): HTMLElement {
       takes.length || (w.emits || []).length ? h("div", {class: "flex flex-wrap gap-x-3.5 gap-y-1 text-xs"},
         takes.length ? h("span", {class: "flex flex-wrap items-center gap-1"}, h("span", {class: LABEL, text: "takes"}), ...takes.map((t) => code(t))) : null,
         (w.emits || []).length ? h("span", {class: "flex flex-wrap items-center gap-1"}, h("span", {class: LABEL, text: "emits"}), ...w.emits!.map((t) => code(t, true))) : null) : null,
-      h("div", {class: CHIPS}, w.tenant ? chip("tenant", "tenant-safe", {title: "Customers' (tenants') pages may show it, scoped to each tenant"}) : null,
-        ...requiresChips(w, data.available),
+      h("div", {class: `js-chips ${CHIPS}`}, w.tenant ? chip("tenant", "tenant-safe", {title: "Customers' (tenants') pages may show it, scoped to each tenant"}) : null,
+        ...fileChips(w), ...requiresChips(w, data.available),
         ...(w.tags || []).filter((t) => !(w.requires || []).includes(t)).map((t) => chip("tag", `#${t}`)))));
 }
 
@@ -172,6 +196,13 @@ async function index(): Promise<void> {
     empty.hidden = shown > 0;
   }
   apply();
+  // "only <tenant>" / "N of M tenants" on tenant-safe widgets not every current tenant may use.
+  reach().then((r) => {
+    for (const el of cards.querySelectorAll<HTMLElement>("article[data-name]")) {
+      const c = reachOf(el.dataset.name!, r)?.chip;
+      if (c) el.querySelector(".js-chips")!.insertBefore(c, el.querySelector(".js-chips")!.children[1] || null);
+    }
+  });
 }
 
 // --- one widget ----------------------------------------------------------------------------
@@ -312,8 +343,18 @@ async function widgetPage(): Promise<void> {
         ...row("Emits", ...((w.emits || []).length ? w.emits!.map((t) => code(t, true)) : [none("nothing")])),
         ...row("Tenants", ...(w.tenant ? [chip("tenant", "tenant-safe"), none("scoped:"), ...Object.entries(w.scoped || {}).flatMap(([n, k]) => [code(n), none(`(${k})`)])]
           : [none("internal only (not tenant=True)")])),
+        ...((w.tenant_files || []).length ? row("Needs", ...fileChips(w)) : []),
+        ...(w.tenant ? row("For", h("span", {id: "w-reach", class: `text-xs ${MUTED}`, text: "…"})) : []),
         ...((w.emits || []).length ? row("Drives", ...links(drives)) : []),
         ...(takes.length ? row("Follows", ...links(drivenBy)) : [])));
+    if (w.tenant) reach().then((r) => {
+      const x = reachOf(w.name, r), at = document.getElementById("w-reach");
+      if (!at) return;
+      if (!x) { at.textContent = r?.note || "can't tell right now"; return; }
+      fill(at, x.chip || chip("tenant", "every current tenant"), " ", x.usable.length && x.chip ? x.usable.join(", ") : "",
+        x.why.length ? h("details", {class: "mt-1"}, h("summary", {class: "cursor-pointer", text: `not for ${x.why.length}`}),
+          h("ul", {class: "m-0 pl-4"}, ...x.why.map((t) => h("li", {text: t})))) : null);
+    });
   } catch (e) { /* the page works without it */ }
 
   const query = new URLSearchParams(location.search);
@@ -383,6 +424,23 @@ async function widgetPage(): Promise<void> {
 
 // --- tenants (admin) -------------------------------------------------------------------------
 
+const bytes = (n: number): string => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+const when = (iso: string | null): string => (iso || "").slice(0, 16).replace("T", " ");
+
+// A tenant's own files, summed up (there may be hundreds): the count, what its widgets need, the latest few, and
+// its folder on the files page for the rest.
+function filesSummary(f: TenantFiles): HTMLElement {
+  return h("div", {class: "grid gap-1.5"},
+    h("span", {}, f.count ? `${f.count} file${f.count === 1 ? "" : "s"} · ${bytes(f.size)} · latest ${when(f.latest)}` : "none yet",
+      f.url ? h("span", {}, " · ", h("a", {href: f.url, target: "_blank", rel: "noopener", text: `open ${f.folder} on the files page`})) : null),
+    f.needed.length ? h("div", {class: CHIPS}, ...f.needed.map((n) =>
+      chip(n.present ? "ok" : "warn", n.present ? `${n.name} ✓` : `${n.name}: missing`, {title: `needed by ${n.widgets.join(", ")}`}))) : null,
+    f.recent.length ? h("details", {}, h("summary", {class: "cursor-pointer text-cprimary-500 dark:text-cprimary",
+      text: f.count > f.recent.length ? `the latest ${f.recent.length}` : "the files"}),
+      h("ul", {class: "m-0 grid list-none gap-0.5 p-0 text-xs"}, ...f.recent.map((x) =>
+        h("li", {}, h("code", {text: x.name}), h("span", {class: MUTED, text: ` ${bytes(x.size)} · ${when(x.modified)}`}))))) : null);
+}
+
 async function tenantsPage(): Promise<void> {
   const tbody = document.querySelector("#tenants tbody")!, detail = document.getElementById("tenant-detail")!;
   const cell = (extra = "") => `border-b ${LINE} px-2 py-2 align-top ${extra}`;
@@ -427,6 +485,7 @@ async function tenantsPage(): Promise<void> {
         ...Object.entries(e.grants).flatMap(([d, v]) => row(d, long(v))),
         ...(Object.keys(e.grants).length ? [] : row("Data grants", "none (it sees nothing that is scoped)")),
         ...row("Columns", e.columns === "all" ? "all" : h("span", {}, long(e.columns), e.hidden_columns ? ` (${e.hidden_columns} governed come back empty)` : "")),
+        ...row("Own files", e.files ? filesSummary(e.files) : "none"),
         ...row("Own datasets", e.datasets.length ? `${e.datasets.join(", ")} (schema ${e.data_schema})` : "none"),
         ...row("Widgets", Array.isArray(e.widgets) ? e.widgets.join(", ") : e.widgets),
         ...row("Dashboards", (e.dashboards || []).length
