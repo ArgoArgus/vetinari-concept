@@ -199,6 +199,11 @@ lines = [
     "    from playground_helpers import s3_filesystem, sandbox_url, source_creds",
     "",
     "    sandbox = sa.create_engine(sandbox_url(sqlalchemy=True))  # your schema, team and curated",
+    "    # The data sources panel lists the schemas you may use (Postgres shows every schema's name,",
+    "    # also the platform's own, whose columns you can't read)",
+    "    _all_schemas = sandbox.dialect.get_schema_names",
+    "    sandbox.dialect.get_schema_names = lambda conn, **kw: [s for s in _all_schemas(conn, **kw) if conn.execute(",
+    "        sa.text(\"select has_schema_privilege(:s, 'USAGE')\"), {\"s\": s}).scalar()]",
 ]
 lines += [f"    {var(n)} = sa.create_engine(source_creds({n!r}).url)  # source {n}, read-only" for n in sources]
 lines += [f"    buckets = fsspec.filesystem(\"playground\")  # user-{user}, team and curated (apps: team, curated)"]
