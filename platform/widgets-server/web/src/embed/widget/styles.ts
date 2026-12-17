@@ -130,12 +130,15 @@ button:disabled { opacity: .4; cursor: default; }
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--_line) 70%, transparent), transparent);
   animation: shimmer 1.2s infinite; }
 @keyframes shimmer { to { transform: translateX(100%); } }
-.notice { display: flex; gap: 10px; align-items: flex-start; color: var(--_ink); }
+/* the icon centred on the message, however many lines it takes; an error (an id, a traceback under it) keeps the
+   icon by its first line */
+.notice { display: flex; gap: 10px; align-items: center; color: var(--_ink); }
+.notice.error { align-items: flex-start; } .notice.error .msg { padding-top: 4px; }
 .notice .icon { width: 28px; height: 28px; flex: none; border-radius: 50%; display: grid; place-items: center;
   font-weight: 700; background: color-mix(in srgb, var(--_primary) 15%, transparent); color: var(--_primary); }
 .notice.error .icon { background: color-mix(in srgb, var(--_danger) 15%, transparent); color: var(--_danger); }
-/* the first line of the message centred on the 28px icon (a markdown message is a paragraph: no outer margins) */
-.notice .msg { font-size: 13px; line-height: 20px; padding-top: 4px; }
+/* a markdown message (Empty) is a paragraph: no outer margins, or it sits off the icon */
+.notice .msg { font-size: 13px; line-height: 20px; }
 .notice .msg > :first-child { margin-top: 0; } .notice .msg > :last-child { margin-bottom: 0; }
 .notice .id { font-size: 11px; color: var(--_muted); margin-top: 2px; }
 .notice pre { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; color: var(--_muted); }
