@@ -97,7 +97,8 @@ function requiresChips(w: WidgetMeta, available: Available): HTMLElement[] {
   const have = (k: SourceKind, n: string) => (available[k] || []).includes(n);
   const one = (k: SourceKind, n: string, optional = false): HTMLElement => {
     const c = available.connections?.[k]?.find((x) => x.name === n), ok = have(k, n);
-    return chip(ok ? "ok" : optional ? "" : "warn", ok ? `${n} ✓` : optional ? `${n} (optional)` : `${n}: not connected`,
+    const kind = c?.kind ? ` · ${c.kind === "vector tiles" ? "tiles" : c.kind}` : "";
+    return chip(ok ? "ok" : optional ? "" : "warn", ok ? `${n}${kind} ✓` : optional ? `${n} (optional)` : `${n}: not connected`,
       {href: withRef(`/sources#${k}-${n}`), title: `${KIND_NAME[k]} ${n}${c?.kind ? ` (${c.kind})` : ""}` +
         (ok ? "" : optional ? ": not connected; the widget does without it" : ": not connected")});
   };
@@ -468,7 +469,7 @@ async function sourcesPage(): Promise<void> {
           td(h("b", {class: INK, text: c.name})),
           td(chip("", c.kind || "?"), c.private ? " " : null, c.private ? chip("tag", "private") : null,
             c.anonymous ? " " : null, c.anonymous ? chip("tag", "public read") : null),
-          td(h("code", {class: "break-all text-xs", text: c.where || "?"}),
+          td(h("code", {class: "whitespace-nowrap text-xs", text: c.where || "?"}),
             (c.sources || []).length ? h("div", {class: `mt-1 text-xs ${MUTED}`, text: `sources: ${c.sources!.join(", ")}`}) : null),
           td(h("span", {class: `text-[13px] ${MUTED}`, text: c.description || ""})),
           td(users(c.widgets))))))
