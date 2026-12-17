@@ -374,8 +374,12 @@ async function widgetPage(): Promise<void> {
       h("dl", {class: "m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]"},
         ...row("Takes", ...(takes.length ? takes.map((t) => code(t)) : [none("no id")])),
         ...row("Emits", ...((w.emits || []).length ? w.emits!.map((t) => code(t, true)) : [none("nothing")])),
-        ...row("Tenants", ...(w.tenant ? [chip("tenant", "tenant-safe"), none("scoped:"), ...Object.entries(w.scoped || {}).flatMap(([n, k]) => [code(n), none(`(${k})`)])]
-          : [none("internal only (not tenant=True)")])),
+        ...row("Tenants", w.tenant ? chip("tenant", "tenant-safe", {title: "Customers' (tenants') pages may show it, scoped to each tenant"})
+          : none("internal only (not tenant=True)")),
+        // each scoped parameter and its scope kind: what a tenant's value is checked against
+        ...(w.tenant && Object.keys(w.scoped || {}).length ? row("Scoped", ...Object.entries(w.scoped!).map(([n, k]) =>
+          chip("tag", `${n} · ${k}`, {title: `${n} is checked against each tenant's grants (scope kind ${k}): a value outside them is "not found"`})))
+          : []),
         ...((w.tenant_files || []).length ? row("Needs", ...fileChips(w)) : []),
         ...(w.tenant ? row("For", h("span", {id: "w-reach", class: `text-xs ${MUTED}`, text: "…"})) : []),
         ...((w.emits || []).length ? row("Drives", ...links(drives)) : []),
