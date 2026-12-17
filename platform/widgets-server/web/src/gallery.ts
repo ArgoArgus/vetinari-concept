@@ -412,7 +412,7 @@ async function widgetPage(): Promise<void> {
     el.setAttribute("params", JSON.stringify({...Object.fromEntries(Object.entries(v).filter(([, x]) => x !== "")),
       ...(TENANT ? {_tenant: TENANT} : {})}));
     el.setAttribute("theme", theme.value);
-    host.classList.remove("m360", "brand", "warm");
+    host.classList.remove("m360", "neon");
     host.classList.add(palette.value);
     host.style.maxWidth = width.value;
     const u = new URL(location.href);

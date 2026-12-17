@@ -86,13 +86,22 @@
   /* A widget's preview: on a checkerboard (it shows the widget's own background), in a host style. */
   .checkerboard { background: repeating-conic-gradient(var(--color-surface-alt) 0% 25%, transparent 0% 50%) 50% / 22px 22px; }
   :where(.dark) .checkerboard { background-image: repeating-conic-gradient(var(--color-surface-dark-alt) 0% 25%, transparent 0% 50%); }
-  /* Host styles: M360's (the widgets' defaults, in Manrope as M360 sets it), and two other apps. */
+  /* Host styles: M360's (the widgets' defaults, in Manrope as M360 sets it), and Neon glass, to show how far the
+     --pg-* properties go: the host draws a gradient around the widget and the widget's surfaces are see-through
+     glass over it, with its own font, corners, colours and chart palette (the same in light and dark). */
   .host.m360 { --pg-font: "Manrope", ui-sans-serif, system-ui, sans-serif; }
-  .host.brand { --pg-font: Georgia, serif; --pg-primary: #0a6fae; --pg-accent: #3aa0e0; --pg-radius: 6px; }
-  .host.warm { --pg-font: ui-rounded, system-ui, sans-serif; --pg-primary: #1eaffb; --pg-surface: #fcfcfb; --pg-surface-alt: #f9f9f7;
-    --pg-ink: #0b0b0b; --pg-muted: #52514e; --pg-line: rgba(11, 11, 11, .1); --pg-surface-dark: #1a1a19;
-    --pg-surface-alt-dark: #0d0d0d; --pg-ink-dark: #f0efec; --pg-muted-dark: #c3c2b7; --pg-line-dark: rgba(255, 255, 255, .1);
-    --pg-radius: 14px; --pg-palette: #1eaffb, #f97316, #22c55e, #a855f7, #eab308, #ef4444; }
+  .host.neon { padding: 22px; border-radius: 28px;
+    background: radial-gradient(at 0% 0%, #7c3aed 0, transparent 55%), radial-gradient(at 100% 0%, #db2777 0, transparent 50%),
+      radial-gradient(at 100% 100%, #0891b2 0, transparent 55%), radial-gradient(at 0% 100%, #4f46e5 0, transparent 50%), #0b0820;
+    box-shadow: 0 20px 60px -20px rgba(124, 58, 237, .55);
+    --pg-font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif;
+    --pg-primary: #c084fc; --pg-accent: #22d3ee; --pg-secondary: #f472b6; --pg-midnight: #1e1b4b;
+    --pg-success: #34d399; --pg-danger: #fb7185; --pg-radius: 18px; --pg-gap: 14px;
+    --pg-surface: rgba(17, 10, 46, .55); --pg-surface-dark: rgba(17, 10, 46, .55);
+    --pg-surface-alt: rgba(255, 255, 255, .07); --pg-surface-alt-dark: rgba(255, 255, 255, .07);
+    --pg-ink: #f5f3ff; --pg-ink-dark: #f5f3ff; --pg-muted: #c4b5fd; --pg-muted-dark: #c4b5fd;
+    --pg-line: rgba(255, 255, 255, .16); --pg-line-dark: rgba(255, 255, 255, .16);
+    --pg-palette: #c084fc, #22d3ee, #f472b6, #facc15, #34d399, #fb923c; }
   /* The cards' previews fade out at the bottom. */
   .fade-bottom { -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
 }
