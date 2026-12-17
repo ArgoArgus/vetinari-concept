@@ -351,7 +351,7 @@ async function widgetPage(): Promise<void> {
       const x = reachOf(w.name, r), at = document.getElementById("w-reach");
       if (!at) return;
       if (!x) { at.textContent = r?.note || "can't tell right now"; return; }
-      fill(at, x.chip || chip("tenant", "every current tenant"), " ", x.usable.length && x.chip ? x.usable.join(", ") : "",
+      fill(at, x.chip || chip("tenant", "every current tenant"), " ", x.usable.length > 1 && x.chip ? x.usable.join(", ") : "",
         x.why.length ? h("details", {class: "mt-1"}, h("summary", {class: "cursor-pointer", text: `not for ${x.why.length}`}),
           h("ul", {class: "m-0 pl-4"}, ...x.why.map((t) => h("li", {text: t})))) : null);
     });
