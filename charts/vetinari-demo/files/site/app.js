@@ -67,8 +67,9 @@
     const style = $("style");
     style.value = document.documentElement.classList.contains("neon") ? "neon" : "m360";
     style.addEventListener("change", () => {
-      document.documentElement.classList.toggle("neon", style.value === "neon");
+      // charts and maps take their colours when they draw: the page draws them again in the new look
       store.set("demo-style", style.value);
+      location.reload();
     });
 
     const theme = $("theme");
