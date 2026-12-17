@@ -62,6 +62,21 @@ def _keys(name: str) -> dict:
     return credentials._cached(f"s3:tenant:{name}", fetch)
 
 
+def _walk(fs, prefix: str, depth: int = 0):
+    """(path, info) of the files under prefix (ending in /). Folder by folder with ls(): the tenant's login may
+    list only inside its folder, and s3fs's find(detail=True) also asks about the folder itself (refused)."""
+    if depth > 8:
+        return
+    for info in fs.ls(prefix, detail=True, refresh=True):
+        path = info["name"]
+        if path.rstrip("/") == prefix.rstrip("/") or path.endswith("/"):
+            continue                                     # the folder itself (its marker)
+        if info.get("type") == "directory":
+            yield from _walk(fs, path.rstrip("/") + "/", depth + 1)
+        else:
+            yield path, info
+
+
 def list_files(name: str) -> tuple[tuple[str, int, str], ...]:
     """(name relative to the folder, size, modified ISO time) of every file in the tenant's folder; () when the
     folder or its login isn't there yet (sync-tenants makes them within minutes of a tenant appearing)."""
@@ -75,16 +90,14 @@ def list_files(name: str) -> tuple[tuple[str, int, str], ...]:
                                client_kwargs={"endpoint_url": f"http://{_config.s3_endpoint()}",
                                               "region_name": _config.s3_region()},
                                config_kwargs={"s3": {"addressing_style": "path"}})
-        found = fs.find(f"{BUCKET}/{name}/", detail=True)
+        root = f"{BUCKET}/{name}/"
+        found = dict(_walk(fs, root))
     except Exception as e:  # noqa: BLE001  (no login or folder yet, or storage down: no files, not a failed render)
         log.warning("tenant files of %s: %s", name, e)
         return ()
-    root = f"{BUCKET}/{name}/"
     out = []
     for path, info in found.items():
         rel = path.removeprefix(root)
-        if not rel or rel.endswith("/") or info.get("type") == "directory":
-            continue
         modified = info.get("LastModified")
         out.append((rel, int(info.get("size") or 0), modified.isoformat() if hasattr(modified, "isoformat") else ""))
     return tuple(sorted(out))

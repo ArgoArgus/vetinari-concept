@@ -2,6 +2,8 @@
 offered those widgets, tenant_file() reads only the rendering tenant's, and DuckDB gets that tenant's login for
 its folder only. No storage: the files are a Scope built here, and DuckDB a recorder."""
 
+from typing import ClassVar
+
 import pytest
 
 from playground_helpers import tenant_path
@@ -109,3 +111,20 @@ def test_duckdb_gets_the_tenants_login_for_its_folder_only(monkeypatch):
     assert "SCOPE 's3://tenants/tenant_demo_harbor_foods/'" in con.sql[1]
     _tenant_files.use(con, None)                                # an internal render: no tenant's login at all
     assert con.sql[2] == "DROP SECRET IF EXISTS tenant_files"
+
+
+class FakeFs:
+    """ls() as s3fs answers it on SeaweedFS: a folder lists its own marker too."""
+    TREE: ClassVar = {"tenants/t/": [{"name": "tenants/t/", "type": "file", "size": 0},
+                           {"name": "tenants/t/fleet.csv", "type": "file", "size": 5},
+                           {"name": "tenants/t/exports", "type": "directory", "size": 0}],
+            "tenants/t/exports/": [{"name": "tenants/t/exports/2026.parquet", "type": "file", "size": 9}]}
+
+    def ls(self, path, detail, refresh):
+        return self.TREE[path]
+
+
+def test_files_are_listed_folder_by_folder():
+    # (find(detail=True) also asks about the folder itself, which the tenant's login is refused)
+    assert dict(_tenant_files._walk(FakeFs(), "tenants/t/")).keys() == {"tenants/t/fleet.csv",
+                                                                       "tenants/t/exports/2026.parquet"}
