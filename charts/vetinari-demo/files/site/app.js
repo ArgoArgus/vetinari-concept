@@ -63,6 +63,14 @@
     sel.addEventListener("change", () => setTenant(sel.value, label()));
     await loadDashboards();
 
+    // The look (index.html's Neon glass styles): the same dashboards, restyled by the page alone.
+    const style = $("style");
+    style.value = document.documentElement.classList.contains("neon") ? "neon" : "m360";
+    style.addEventListener("change", () => {
+      document.documentElement.classList.toggle("neon", style.value === "neon");
+      store.set("demo-style", style.value);
+    });
+
     const theme = $("theme");
     const paint = () => { theme.textContent = document.documentElement.classList.contains("dark") ? "☀" : "☾"; };
     theme.addEventListener("click", () => {
