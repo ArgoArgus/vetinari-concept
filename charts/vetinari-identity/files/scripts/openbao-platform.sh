@@ -20,6 +20,9 @@ ca="$(cat "$PLAYGROUND_CA")"
 
 # --- OIDC (browser / CLI login) --------------------------------------------
 has_auth oidc-playground || bao auth enable -path=oidc-playground oidc >/dev/null
+# Listed on the login page: without it the UI shows only the token form, and the home page's link
+# (/ui/vault/auth?with=oidc-playground/) falls back to it.
+bao auth tune -listing-visibility=unauth oidc-playground >/dev/null
 openbao_secret="$(bao kv get -mount=kv -field=client_secret playground/clients/openbao)"
 bao_write auth/oidc-playground/config "$(jq -n --arg u "$issuer" --arg ca "$ca" --arg s "$openbao_secret" \
   '{oidc_discovery_url: $u, oidc_discovery_ca_pem: $ca, oidc_client_id: "openbao",
