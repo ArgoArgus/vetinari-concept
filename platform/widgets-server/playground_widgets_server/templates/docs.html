@@ -75,7 +75,10 @@ about 20 seconds.</p>
   <li>Placeholders are <code>%(name)s</code> everywhere; values are bound, never pasted in. A literal <code>%</code> is <code>%%</code>.</li>
   <li>Sessions are read-only, with a statement timeout. More than 10,000 rows is an error: aggregate in SQL (or pass <code>max_rows=</code>).</li>
   <li><code>available("transit")</code> tells you whether a source is connected, for widgets that work with or without it.
-    Declare hard dependencies with <code>@widget(requires=["transit"])</code>.</li>
+    The sources, stores and tile servers a widget reads are worked out from its code (the names in
+    <code>query("transit", ...)</code>, <code>stores=[...]</code>, <code>Tiles("tiles", ...)</code>, also in the helpers it
+    calls) and shown on its card and on <a href="/sources">Sources</a>; a name computed at run time can't be seen, so say
+    it with <code>@widget(requires=["transit"])</code>.</li>
   <li>Widgets can't read <code>team</code>, anyone's own schema or bucket: move data to <code>curated</code> with a pipeline first.</li>
 </ul>
 

@@ -133,6 +133,37 @@ async def g_list(request: Request):
     return _json(out)
 
 
+KINDS = ("sources", "stores", "tiles")
+
+
+@_api(gallery=True)
+async def g_sources(request: Request):
+    """What is connected (sources, stores, tile servers: kind, where, description; no secrets), each with the
+    widgets that read it, and what widgets read that isn't connected: the gallery's Sources page."""
+    rev = await _revision(request.query_params.get("_ref"))
+    return _json(sources_page(rev.widgets, await registry.available()))
+
+
+def sources_page(widgets: dict, avail: dict) -> dict:
+    """The Sources page from the widgets' descriptions and what is connected (registry.available())."""
+    conns = avail.get("connections") or {k: [{"name": n, "kind": "", "where": "", "description": ""}
+                                             for n in avail.get(k, [])] for k in KINDS}
+    users: dict[tuple[str, str], list[str]] = {}
+    for name, w in sorted(widgets.items()):
+        u = w.get("uses") or {}
+        for kind in KINDS:
+            for n in [*u.get(kind, []), *(u.get("optional", []) if kind == "sources" else [])]:
+                users.setdefault((kind, n), []).append(name)
+        for n in w.get("requires") or ():         # named by the widget itself: whichever kind it is
+            kind = next((k for k in KINDS if n in avail.get(k, [])), "sources")
+            if name not in users.get((kind, n), []):
+                users.setdefault((kind, n), []).append(name)
+    out = {k: [{**c, "widgets": users.pop((k, c["name"]), [])} for c in conns.get(k, [])] for k in KINDS}
+    # Named by widgets but not connected (optional ones too: their widgets do without them).
+    out["missing"] = [{"kind": k, "name": n, "widgets": ws} for (k, n), ws in sorted(users.items())]
+    return out
+
+
 @_api(gallery=True)
 async def g_widget(request: Request):
     rev = await _revision(request.query_params.get("_ref"))

@@ -43,6 +43,8 @@ export interface WidgetMeta {
   params: ParamMeta[];
   /** the sources or stores it can't work without */
   requires: string[];
+  /** what its code reads, worked out from it: sources, stores, tile servers, and ones it checks for (optional) */
+  uses?: { sources: string[]; stores: string[]; tiles: string[]; optional: string[] };
   cache: number;
   timeout: number;
   columns: number;
@@ -57,7 +59,30 @@ export interface WidgetDetail extends WidgetMeta {
 }
 
 /** What the server has connected, for the "requires" chips. */
-export interface Available { sources?: string[]; stores?: string[]; tiles?: string[] }
+export interface Available { sources?: string[]; stores?: string[]; tiles?: string[]; connections?: Record<SourceKind, Connection[]> }
+
+export type SourceKind = "sources" | "stores" | "tiles";
+
+/** Something connected (no secrets): a source (a database), a store (a bucket) or a tile server. */
+export interface Connection {
+  name: string;
+  /** postgres, mysql, s3, vector tiles */
+  kind: string;
+  /** host:port/database, endpoint/bucket/prefix, or the tile server's address */
+  where: string;
+  description: string;
+  anonymous?: boolean;
+  private?: boolean;
+  /** a tile server's sources */
+  sources?: string[];
+  /** the widgets whose code reads it (/sources) */
+  widgets?: string[];
+}
+
+/** /sources: what is connected, the widgets reading each, and what widgets name that isn't connected. */
+export type SourcesPage = Record<SourceKind, Connection[]> & {
+  missing: { kind: SourceKind; name: string; widgets: string[] }[];
+};
 
 /** /widgets: every widget at a ref, what didn't load, and how the gallery groups them. */
 export interface WidgetList {

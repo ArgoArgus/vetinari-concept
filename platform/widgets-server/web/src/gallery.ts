@@ -4,8 +4,8 @@
 
 import {C, pill, h, fill, INK, MUTED, LINE} from "./ui";
 import type {Attrs, Kid} from "./ui";
-import type {Available, Embed, LookupRow, ParamMeta, Refs, Tenant, TenantDetail, TenantFiles, TenantReach, WidgetDetail, WidgetList,
-  WidgetMeta} from "./gallery-api";
+import type {Available, Connection, Embed, LookupRow, ParamMeta, Refs, SourceKind, SourcesPage, Tenant, TenantDetail, TenantFiles,
+  TenantReach, WidgetDetail, WidgetList, WidgetMeta} from "./gallery-api";
 
 /** The detail of a pg-widget:loaded / :error / :select event. */
 interface WidgetEventDetail { ms?: number; cached?: boolean; revision?: string; code?: string; message?: string; row?: unknown }
@@ -88,9 +88,27 @@ function reachOf(name: string, r: TenantReach | null): {chip: HTMLElement | null
   return {chip: chip("reach", text, {title: `For: ${usable.join(", ") || "none"}\nNot for: ${why.join("; ")}`}), usable, why};
 }
 
+// What a widget reads from outside the platform: what its code names (uses, worked out by the platform) and what it
+// says it requires; each chip links to it on the Sources page, or says it isn't connected.
+const KIND_NAME: Record<SourceKind, string> = {sources: "source", stores: "store", tiles: "tile server"};
+const KINDS: SourceKind[] = ["sources", "stores", "tiles"];
+
 function requiresChips(w: WidgetMeta, available: Available): HTMLElement[] {
-  const have = new Set([...(available.sources || []), ...(available.stores || []), ...(available.tiles || [])]);
-  return (w.requires || []).map((s) => chip(have.has(s) ? "ok" : "warn", have.has(s) ? `${s} ✓` : `${s}: not connected`));
+  const have = (k: SourceKind, n: string) => (available[k] || []).includes(n);
+  const one = (k: SourceKind, n: string, optional = false): HTMLElement => {
+    const c = available.connections?.[k]?.find((x) => x.name === n), ok = have(k, n);
+    return chip(ok ? "ok" : optional ? "" : "warn", ok ? `${n} ✓` : optional ? `${n} (optional)` : `${n}: not connected`,
+      {href: withRef(`/sources#${k}-${n}`), title: `${KIND_NAME[k]} ${n}${c?.kind ? ` (${c.kind})` : ""}` +
+        (ok ? "" : optional ? ": not connected; the widget does without it" : ": not connected")});
+  };
+  const seen = new Set<string>(), out: HTMLElement[] = [];
+  for (const k of KINDS) for (const n of w.uses?.[k] || []) if (!seen.has(n)) { seen.add(n); out.push(one(k, n)); }
+  for (const n of [...(w.requires || []), ...(w.uses?.optional || [])]) {
+    if (seen.has(n)) continue;
+    seen.add(n);
+    out.push(one(KINDS.find((k) => have(k, n)) || "sources", n, !(w.requires || []).includes(n)));
+  }
+  return out;
 }
 
 // --- index ------------------------------------------------------------------------------
@@ -183,6 +201,7 @@ async function index(): Promise<void> {
       for (const el of sec.querySelectorAll<HTMLElement>("article[data-name]")) {
         const w = data.widgets.find((x) => x.name === el.dataset.name)!;
         const text = [w.name, w.title, w.description, w.category, ...(w.tags || []), ...(w.requires || []),
+          ...KINDS.flatMap((k) => w.uses?.[k] || []),
           ...w.params.map((p) => p.name), ...(w.emits || [])].join(" ").toLowerCase();
         const ok = (!state.q || text.includes(state.q)) && (!state.kind || w.kind === state.kind) &&
           (!state.tag || (w.tags || []).includes(state.tag));
@@ -422,6 +441,48 @@ async function widgetPage(): Promise<void> {
   apply();
 }
 
+// --- sources (what is connected) ----------------------------------------------------------------
+
+async function sourcesPage(): Promise<void> {
+  const root = document.getElementById("sources")!;
+  let d: SourcesPage;
+  try { d = await get<SourcesPage>("/sources"); } catch (e) { fill(root, h("p", {class: C.err, text: (e as Error).message})); return; }
+  const th = (t: string) => h("th", {class: "px-2 py-1.5", text: t});
+  const td = (...kids: Kid[]) => h("td", {class: "px-2 py-2 align-top"}, ...kids);
+  const users = (ws: string[] = []) => ws.length
+    ? h("div", {class: CHIPS}, ...ws.map((n) => chip("link", n, {href: withRef(`/w/${n}`)})))
+    : h("span", {class: `text-xs ${MUTED}`, text: "no widget yet"});
+  const ABOUT: Record<SourceKind, [string, string]> = {
+    sources: ["Sources", "Databases, read with query(\"<name>\", ...) through a read-only login."],
+    stores: ["Stores", "Buckets of files, read with query(\"duckdb\", ..., stores=[\"<name>\"]) or store_path()."],
+    tiles: ["Tile servers", "Map tiles, drawn with Tiles(\"<name>\", <source>); private ones only through this server."],
+  };
+  const section = (k: SourceKind) => {
+    const rows: Connection[] = d[k] || [];
+    return h("section", {class: `${PANEL} overflow-x-auto p-4`},
+      h("div", {class: "mb-2 flex items-baseline gap-3"}, h("h2", {class: `!m-0 text-xl font-bold ${INK}`, text: ABOUT[k][0]}),
+        h("span", {class: pill(), text: `${rows.length}`}), h("span", {class: `text-sm ${MUTED}`, text: ABOUT[k][1]})),
+      rows.length ? h("table", {class: "w-full border-collapse text-sm"},
+        h("thead", {}, h("tr", {class: `border-b ${LINE} text-left ${LABEL}`}, th("Name"), th("Type"), th("Where"), th("About"), th("Read by"))),
+        h("tbody", {}, ...rows.map((c) => h("tr", {id: `${k}-${c.name}`, class: `border-b ${LINE} last:border-0 target:bg-cprimary/10`},
+          td(h("b", {class: INK, text: c.name})),
+          td(chip("", c.kind || "?"), c.private ? " " : null, c.private ? chip("tag", "private") : null,
+            c.anonymous ? " " : null, c.anonymous ? chip("tag", "public read") : null),
+          td(h("code", {class: "break-all text-xs", text: c.where || "?"}),
+            (c.sources || []).length ? h("div", {class: `mt-1 text-xs ${MUTED}`, text: `sources: ${c.sources!.join(", ")}`}) : null),
+          td(h("span", {class: `text-[13px] ${MUTED}`, text: c.description || ""})),
+          td(users(c.widgets))))))
+        : h("p", {class: `!m-0 text-sm ${MUTED}`, text: `None connected.`}));
+  };
+  fill(root,
+    d.missing.length ? h("section", {class: `grid gap-1.5 rounded-lg border border-cdeepOrange/40 bg-cdeepOrange/10 px-4 py-3 text-sm ${INK}`},
+      h("h2", {class: "!m-0 text-[15px] font-bold", text: "Named by widgets, not connected"}),
+      ...d.missing.map((m) => h("div", {class: "flex flex-wrap items-center gap-1.5"},
+        h("b", {text: `${KIND_NAME[m.kind]} ${m.name}`}), h("span", {class: MUTED, text: "read by"}), users(m.widgets)))) : null,
+    ...KINDS.map(section));
+  if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView({block: "center"});
+}
+
 // --- tenants (admin) -------------------------------------------------------------------------
 
 const bytes = (n: number): string => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`;
@@ -509,5 +570,6 @@ async function tenantsPage(): Promise<void> {
 }
 
 if (body.dataset.page === "tenants") tenantsPage();
+if (body.dataset.page === "sources") sourcesPage();
 if (body.dataset.page === "index") index();
 if (body.dataset.page === "widget") widgetPage();

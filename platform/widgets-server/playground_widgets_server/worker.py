@@ -78,7 +78,11 @@ def main(conn) -> None:
             elif op == "sources":
                 from playground_helpers import tile_servers
 
-                res = {"ok": {"sources": list_sources(), "stores": list_stores(), "tiles": sorted(tile_servers())}}
+                from playground_helpers.credentials import connections
+
+                # the names (the gallery's "uses" chips) and what each is, without secrets (its Sources page)
+                res = {"ok": {"sources": list_sources(), "stores": list_stores(), "tiles": sorted(tile_servers()),
+                              "connections": connections()}}
             else:
                 res = {"error": {"code": "widget_error", "status": 500, "message": f"unknown op {op!r}"}}
         except BaseException as e:   # the widget's problem, reported, never fatal to the worker

@@ -46,6 +46,10 @@ async def page_tenants(request: Request):
     return _page("tenants.html", request, page="tenants")
 
 
+async def page_sources(request: Request):
+    return _page("sources.html", request, page="sources")
+
+
 async def page_dashboards(request: Request):
     return _page("dashboards.html", request, page="dashboards")
 

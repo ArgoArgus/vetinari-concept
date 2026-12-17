@@ -45,8 +45,9 @@ from .api.dashboards import (api_dashboard, api_dashboards, g_dashboard, g_dashb
 from .api.tenants import (api_me, api_tenant_token, api_tenants, g_dimensions, g_embeds, g_tenant, g_tenant_reach,
                           g_tenants)
 from .api.tiles import api_tiles, g_tiles
-from .api.widgets import api_list, api_lookup, api_render, api_widget, g_list, g_lookup, g_problems, g_refs, g_render, g_widget
-from .pages import (PublicStatic, embed_js, healthz, page_dashboard, page_dashboards, page_docs, page_index, page_tenants,
+from .api.widgets import (api_list, api_lookup, api_render, api_widget, g_list, g_lookup, g_problems, g_refs, g_render,
+                          g_sources, g_widget)
+from .pages import (PublicStatic, embed_js, healthz, page_dashboard, page_dashboards, page_docs, page_index, page_sources, page_tenants,
                     page_widget)
 
 
@@ -139,11 +140,13 @@ routes = [
     Route("/gallery-api/v1/problems", g_problems),
     Route("/gallery-api/v1/tenants", g_tenants),
     Route("/gallery-api/v1/tenant-reach", g_tenant_reach),
+    Route("/gallery-api/v1/sources", g_sources),
     Route("/gallery-api/v1/tenants/{tenant}", g_tenant),
     Route("/", page_index),
     Route("/w/{name}", page_widget),
     Route("/docs", page_docs),
     Route("/tenants", page_tenants),
+    Route("/sources", page_sources),
     Route("/dashboards", page_dashboards),
     Route("/d/{name}", page_dashboard),
     Route("/w", lambda r: RedirectResponse("/")),

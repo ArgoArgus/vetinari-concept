@@ -77,13 +77,26 @@ class WidgetSpec:
     tenant_files: tuple[str, ...] = ()    # the tenant's own files it needs (a tenant without them isn't offered it)
     datasets: dict = field(default_factory=dict, repr=False, compare=False)   # the revision's dataset(...)s
     scope_kinds: dict = field(default_factory=dict, repr=False, compare=False)   # the revision's scope_kind(...)s
+    _uses: dict | None = field(default=None, repr=False, compare=False)
 
     def describe(self) -> dict:
         return {"name": self.name, "title": self.title, "description": self.description,
                 "category": self.category, "kind": self.kind, "tags": list(self.tags), "emits": list(self.emits),
                 "tenant": self.tenant, "tenant_files": list(self.tenant_files), "scoped": {n: p.scope for n, p in self.params.items() if p.scope},
                 "params": [p.describe(n) for n, p in self.params.items()], "requires": list(self.requires),
-                "cache": self.cache, "timeout": self.timeout, "columns": self.columns, "module": self.module}
+                "cache": self.cache, "timeout": self.timeout, "columns": self.columns, "module": self.module,
+                "uses": self.uses()}
+
+    def uses(self) -> dict:
+        """The sources, stores and tile servers its code names (_uses.py), worked out once."""
+        if self._uses is None:
+            from ._uses import uses
+
+            try:
+                self._uses = uses(self)
+            except Exception:  # noqa: BLE001  (code it can't read: nothing known, not a broken widget)
+                self._uses = {"sources": [], "stores": [], "tiles": [], "optional": []}
+        return self._uses
 
     def example(self) -> dict:
         return {n: plain(p.example) for n, p in self.params.items() if p.example is not None}

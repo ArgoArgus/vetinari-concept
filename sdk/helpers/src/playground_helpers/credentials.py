@@ -108,6 +108,41 @@ SYSTEM_CAS = "/etc/ssl/certs/ca-certificates.crt"
 KINDS = ("postgres", "mysql")
 
 
+def connections() -> dict[str, list[dict]]:
+    """What is connected, without a secret: every registered source and store, and every tile server, with its
+    kind, where it is and its description (the gallery's Sources page; describe() shows what is in them).
+
+        {"sources": [{"name", "kind", "where", "description"}], "stores": [...], "tiles": [{"name", "where",
+         "private", "sources": [...]}]}"""
+    from .maps import tile_servers
+
+    out: dict[str, list[dict]] = {"sources": [], "stores": [], "tiles": []}
+    for name in list_sources():
+        try:
+            e = _registered(SOURCE_REGISTRY, name)
+        except _bao.PlaygroundError as err:
+            out["sources"].append({"name": name, "kind": "?", "where": "", "description": f"can't be read: {err}"})
+            continue
+        where = f"{e.get('host', '')}:{e.get('port', '')}/{e.get('database', '')}".strip(":/")
+        out["sources"].append({"name": name, "kind": e.get("kind", "postgres"), "where": where,
+                               "description": e.get("description", "")})
+    for name in list_stores():
+        try:
+            e = _registered(STORE_REGISTRY, name)
+        except _bao.PlaygroundError as err:
+            out["stores"].append({"name": name, "kind": "?", "where": "", "description": f"can't be read: {err}"})
+            continue
+        where = "/".join(x for x in (e.get("endpoint", "").rstrip("/"), e.get("bucket", ""),
+                                     e.get("prefix", "").strip("/")) if x)
+        out["stores"].append({"name": name, "kind": e.get("kind", "s3"), "where": where,
+                              "description": e.get("description", ""), "anonymous": bool(e.get("anonymous"))})
+    for name, t in sorted(tile_servers().items()):
+        out["tiles"].append({"name": name, "kind": "vector tiles", "where": t.get("upstream") or t.get("url", ""),
+                             "description": t.get("description", ""), "private": bool(t.get("private")),
+                             "sources": sorted(t.get("sources") or {})})
+    return out
+
+
 def _postgres(entry: dict, user: str, password: str) -> Credentials:
     host, port, db = entry["host"], int(entry.get("port") or 5432), entry["database"]
     # sslmode from the registration: require (encrypted) by default;

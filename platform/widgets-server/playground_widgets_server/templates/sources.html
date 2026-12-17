@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Sources{% endblock %}
+{% set muted = "text-on-surface dark:text-on-surface-dark" %}
+{% block main %}
+<section>
+  <h1 class="mb-1.5 text-3xl font-bold tracking-tight text-on-surface-strong dark:text-on-surface-dark-strong">Sources</h1>
+  <p class="mb-5 max-w-3xl text-base {{ muted }}">The data from outside the platform that widgets, apps and pipelines can
+    read: databases (sources), buckets (stores) and tile servers, each registered by staff (<code>playgroundctl
+    add-source</code>, <code>add-store</code>, <code>add-tiles</code>) with its own read-only login, kept in OpenBao and
+    never shown here. Beside each, the widgets whose code reads it; the platform's own data (curated, a tenant's own
+    schema and files) isn't listed. In a notebook, <code>describe()</code> shows what is in them.</p>
+  <div id="sources" class="grid gap-6"><p class="{{ muted }}">Loading…</p></div>
+</section>
+{% endblock %}
