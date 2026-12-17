@@ -5,12 +5,14 @@ users from a file at start. This command writes that file from OpenBao, the
 source of truth for who is onboarded and their storage keys, into the Secret
 data/sftpgo-users, and restarts SFTPGo when it changed.
 
-Each person gets three folders, each reached with their own SeaweedFS keys
+Each person gets four folders, each reached with their own SeaweedFS keys
 (kv/playground/s3/<user>), so SeaweedFS keeps deciding what they may do:
 
     /user-<user>   their own bucket          read and write
     /team          the shared bucket         read and write
     /curated       what pipelines publish    read-only (SeaweedFS refuses writes too)
+    /tenants       a folder per tenant       read and write: staff upload tenants' own files there
+                   (tenant_<id>/, made by sync-tenants; docs/tenant-storage-plan.md)
 
 They sign in through Keycloak; share links, password and key changes and
 two-factor setup are off (there are no SFTPGo passwords).
@@ -64,12 +66,14 @@ def dump(users: dict[str, dict]) -> dict:
     for user, keys in sorted(users.items()):
         mine = [(f"{user}-own", f"user-{user}", f"/user-{user}", "your own bucket"),
                 (f"{user}-team", "team", "/team", "the shared team bucket"),
-                (f"{user}-curated", "curated", "/curated", "what pipelines publish (read-only)")]
+                (f"{user}-curated", "curated", "/curated", "what pipelines publish (read-only)"),
+                (f"{user}-tenants", "tenants", "/tenants", "a folder per tenant: their own files")]
         folders += [_folder(name, bucket, keys, desc) for name, bucket, _, desc in mine]
         out_users.append({
             "username": user, "status": 1, "description": "set up by playgroundctl files-sync",
             "home_dir": f"/srv/sftpgo/home/{user}", "filesystem": {"provider": 0},
-            "permissions": {"/": ["list"], f"/user-{user}": ["*"], "/team": ["*"], "/curated": ["list", "download"]},
+            "permissions": {"/": ["list"], f"/user-{user}": ["*"], "/team": ["*"], "/curated": ["list", "download"],
+                            "/tenants": ["*"]},
             "virtual_folders": [{"name": name, "virtual_path": path} for name, _, path, _ in mine],
             "filters": {"web_client": WEB_CLIENT_OFF},
         })
