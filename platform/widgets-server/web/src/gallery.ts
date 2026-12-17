@@ -434,7 +434,8 @@ function filesSummary(f: TenantFiles): HTMLElement {
     h("span", {}, f.count ? `${f.count} file${f.count === 1 ? "" : "s"} · ${bytes(f.size)} · latest ${when(f.latest)}` : "none yet",
       f.url ? h("span", {}, " · ", h("a", {href: f.url, target: "_blank", rel: "noopener", text: `open ${f.folder} on the files page`})) : null),
     f.needed.length ? h("div", {class: CHIPS}, ...f.needed.map((n) =>
-      chip(n.present ? "ok" : "warn", n.present ? `${n.name} ✓` : `${n.name}: missing`, {title: `needed by ${n.widgets.join(", ")}`}))) : null,
+      n.present ? chip("ok", `${n.name} ✓`, {title: `read by ${n.widgets.join(", ")}`})
+        : chip("", `no ${n.name}`, {title: `${n.widgets.join(", ")} need${n.widgets.length === 1 ? "s" : ""} it: not offered to this tenant until it has one`}))) : null,
     f.recent.length ? h("details", {}, h("summary", {class: "cursor-pointer text-cprimary-500 dark:text-cprimary",
       text: f.count > f.recent.length ? `the latest ${f.recent.length}` : "the files"}),
       h("ul", {class: "m-0 grid list-none gap-0.5 p-0 text-xs"}, ...f.recent.map((x) =>
