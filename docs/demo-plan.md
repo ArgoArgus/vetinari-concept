@@ -123,8 +123,16 @@ source.
 
 | Tenant | Scope |
 | ------ | ----- |
-| `demo:harbor-foods` | regions north and central; types shop and kiosk; widgets map, card, trend; no `owner_contact` |
-| `demo:summit-logistics` | every region; types depot and station; every tenant-safe widget; `owner_contact`; the dataset `visits_export` in its `tenant_` schema |
+| `demo:harbor-foods` | regions north and central; types shop and kiosk; widgets map, card, trend, and `demo-visit-targets` on its own `targets.csv`; no `owner_contact` |
+| `demo:summit-logistics` | every region; types depot and station; every tenant-safe widget; `owner_contact`; the dataset `visits_export` in its `tenant_` schema; its own `fleet.csv` |
+
+Each also has its own file in its folder of the `tenants` bucket
+(docs/tenant-storage-plan.md), written by the seed job as staff would upload it:
+Summit's `fleet.csv` (vehicles and drivers per depot and station), Harbor Foods'
+`targets.csv` (a weekly visit target per shop and kiosk). The widgets
+`demo-fleet-coverage` and `demo-visit-targets` join them with our visits, and the
+dashboards Fleet and Targets (each assigned to its one tenant) put them on the
+M360 page as that tenant's own tab.
 
 Both have `provider = 'demo'`. Embeds: `demo-internal` (unscoped, the demo
 widgets) and `demo-tenants` (a tenant embed for `demo:*`, a fixed DEMO-ONLY

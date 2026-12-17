@@ -544,6 +544,46 @@ COMMENT ON TABLE product_affinity IS 'DEMO: lines bought together, per region an
 """
 
 
+# The demo tenants' own files, in their folders of the tenants bucket (docs/tenant-storage-plan.md): what a
+# customer's staff contact would send us, uploaded as staff do. Each tenant has a different one.
+TENANT_FILES_BUCKET = "tenants"
+TENANT_FILES = {
+    # Summit Logistics: its fleet per depot and station (every region)
+    "tenant_demo_summit_logistics/fleet.csv": ("location_type in ('depot', 'station')", "fleet"),
+    # Harbor Foods: a weekly visit target per shop and kiosk (north and central, its regions)
+    "tenant_demo_harbor_foods/targets.csv": ("location_type in ('shop', 'kiosk') and region in ('north', 'central')",
+                                             "targets"),
+}
+
+
+def tenant_file(kind: str, seed: int, locs: pd.DataFrame) -> str:
+    """The CSV text of one tenant file for these locations (location_id, name, location_type), the same every run."""
+    rng = np.random.default_rng(seed + (11 if kind == "fleet" else 13))
+    out = io.StringIO()
+    if kind == "fleet":
+        big = (locs.location_type == "depot").to_numpy()
+        vehicles = np.where(big, rng.integers(4, 15, len(locs)), rng.integers(1, 6, len(locs)))
+        drivers = np.ceil(vehicles * rng.uniform(1.1, 1.6, len(locs))).astype(int)
+        pd.DataFrame({"location_id": locs.location_id, "depot_code": [f"SL-{i:03d}" for i in range(1, len(locs) + 1)],
+                      "vehicles": vehicles, "drivers": drivers}).to_csv(out, index=False)
+    else:
+        target = rng.integers(9, 20, len(locs)) * 5                   # 45 to 95 a week: about half are on target
+        pd.DataFrame({"location_id": locs.location_id, "store_code": [f"HF{i:04d}" for i in range(1, len(locs) + 1)],
+                      "weekly_visit_target": target}).to_csv(out, index=False)
+    return out.getvalue()
+
+
+def seed_tenant_files(conn, s3, cfg: dict) -> None:
+    """The demo tenants' files, written every run (small, and the same for the same locations)."""
+    for path, (where, kind) in TENANT_FILES.items():
+        locs = pd.DataFrame(conn.execute(f"SELECT location_id::text, name, location_type FROM locations "
+                                         f"WHERE {where} ORDER BY name, location_id").fetchall(),
+                            columns=["location_id", "name", "location_type"])
+        with s3.open_output_stream(f"{TENANT_FILES_BUCKET}/{path}", metadata={"Content-Type": "text/csv"}) as out:
+            out.write(tenant_file(kind, cfg["seed"], locs).encode())
+        print(f"demo data: s3://{TENANT_FILES_BUCKET}/{path} ({len(locs)} rows, the tenant's own file)", flush=True)
+
+
 def seed_products(conn, cfg: dict, end: dt.date) -> None:
     """The product tables, made when missing or of another version (the movement and the rest stay)."""
     want = json.dumps({"version": PRODUCTS_VERSION, "seed": cfg["seed"], "locations": cfg["locations"],
@@ -665,6 +705,7 @@ def main() -> None:
             print(f"demo data: already there ({have.get('made')}, movement {have.get('movement_from')} to "
                   f"{have.get('movement_to')}, {len(files)} days); nothing to do", flush=True)
             seed_products(conn, cfg, dt.date.fromisoformat(have["movement_to"]))
+            seed_tenant_files(conn, s3, cfg)
             return
 
         end = (dt.datetime.now(SAST) - dt.timedelta(days=1)).date()
@@ -726,6 +767,7 @@ def main() -> None:
                 conn.execute("INSERT INTO demo_meta VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
                              "excluded.value", kv)
         seed_products(conn, cfg, end)
+        seed_tenant_files(conn, s3, cfg)
         print(f"demo data: done ({rows:,} pings in s3://{bucket}/movement/day=*/)", flush=True)
 
 

@@ -1,0 +1,133 @@
+{
+  "title": "Targets",
+  "description": "Your own weekly visit targets (the targets.csv you sent us) against the visits we measure at your shops and kiosks: how many are on target, and the ones furthest behind. Pick a location for its card and trend. Made-up demo data.",
+  "audience": "tenant",
+  "filters": [
+    {
+      "id": "type",
+      "label": "Type",
+      "dimension": "location_type"
+    },
+    {
+      "id": "region",
+      "label": "Region",
+      "dimension": "region"
+    }
+  ],
+  "layouts": {
+    "desktop": {
+      "canvas": [
+        {
+          "id": "map",
+          "widget": "demo-location-map",
+          "x": 0,
+          "y": 0,
+          "w": 48,
+          "h": "fill",
+          "z": 0,
+          "attrs": {
+            "fill": true,
+            "frameless": true,
+            "header": "none",
+            "map-controls": "bottom-left"
+          },
+          "params": {
+            "location_type": {
+              "filter": "type"
+            },
+            "region": {
+              "filter": "region"
+            }
+          }
+        }
+      ],
+      "top": {
+        "items": [
+          {
+            "id": "filters",
+            "kind": "filters"
+          }
+        ]
+      },
+      "right": {
+        "width": 420,
+        "mode": "overlay",
+        "open": true,
+        "states": [
+          {
+            "id": "overview",
+            "title": "Your targets",
+            "when": null,
+            "items": [
+              {
+                "id": "summary",
+                "widget": "demo-visit-targets",
+                "attrs": {
+                  "frameless": true,
+                  "header": "none"
+                },
+                "params": {
+                  "location_type": {
+                    "filter": "type"
+                  },
+                  "region": {
+                    "filter": "region"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "id": "location",
+            "when": {
+              "from": [
+                "map",
+                "summary"
+              ],
+              "param": "location_id"
+            },
+            "items": [
+              {
+                "id": "card",
+                "widget": "demo-location-card",
+                "attrs": {
+                  "frameless": true,
+                  "header": "none"
+                },
+                "params": {
+                  "location_id": {
+                    "from": [
+                      "map",
+                      "summary"
+                    ]
+                  }
+                }
+              },
+              {
+                "id": "trend",
+                "widget": "demo-visits-trend",
+                "attrs": {
+                  "frameless": true
+                },
+                "params": {
+                  "location_id": {
+                    "from": [
+                      "map",
+                      "summary"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "tablet": {
+      "derived_from": "desktop"
+    },
+    "phone": {
+      "derived_from": "desktop"
+    }
+  }
+}

@@ -42,6 +42,9 @@ DB = "demo"
 DB_OWNER = "demo_owner"             # CNPG's initdb owner: the seed job writes as it (Secret demo-db-app)
 DB_READER = "demo_reader"
 WRITER, READER = "demo-writer", "demo-reader"   # SeaweedFS identities
+# The demo tenants' folders of the tenants bucket (entitlements.tenant_name of demo:summit-logistics, demo:harbor-foods):
+# the seed writes each one's own file there (fleet.csv, targets.csv); demo-remove deletes them.
+TENANT_FOLDERS = ("tenant_demo_summit_logistics", "tenant_demo_harbor_foods")
 WRITER_SECRET = "demo-writer"       # the writer's keys, for the seed job
 KV = "playground/demo/credentials"
 S3_ENDPOINT = "http://seaweedfs-s3.vetinari.svc:8333"
@@ -85,7 +88,9 @@ TENANT_WIDGETS = ["demo-location-map", "demo-location-card", "demo-visits-trend"
                   "demo-price-position", "demo-category-leaderboard", "demo-category-insights", "demo-location-range",
                   # the market on the map (widgets/demo_market.py), for Market Map
                   "demo-market-map", "demo-market-overview", "demo-market-area", "demo-movement-map",
-                  "demo-movement-summary"]
+                  "demo-movement-summary",
+                  # on the tenants' own files (tenant_files): Summit's fleet list, Harbor Foods' targets
+                  "demo-fleet-coverage", "demo-visit-targets"]
 # The demo's dashboards (demo/dashboards/<name>.json) and their rules: Market Explorer for every demo tenant,
 # Movement for demo tenants granted kiosks (Harbor Foods, not Summit Logistics); Category Pulse and Market Map for every
 # demo tenant; the team's internal one takes none.
@@ -95,13 +100,17 @@ DASHBOARDS = {
     "demo-market-map": [{"provider": "demo"}],
     "demo-movement": [{"provider": "demo", "grants": [{"dimension": "location_type", "value": "kiosk"}]}],
     "demo-operations": [],
+    # each on one tenant's own file, so for that tenant only (the other has no such file)
+    "demo-fleet": [{"tenants": ["demo:summit-logistics"]}],
+    "demo-targets": [{"tenants": ["demo:harbor-foods"]}],
 }
 EMBEDS = {
     "demo-internal": {"key": "pgw_DemoInternal000000000000", "widgets": TENANT_WIDGETS + ["demo-locations-admin"],
                       "tenant": False, "dashboards": ["demo-operations"]},
     "demo-tenants": {"key": "pgw_DemoTenants0000000000000", "widgets": TENANT_WIDGETS, "tenant": True,
                      "secret_to": "vetinari/demo-tenants-embed",
-                     "dashboards": ["demo-market-explorer", "demo-market-map", "demo-movement", "demo-category-pulse"]},
+                     "dashboards": ["demo-market-explorer", "demo-market-map", "demo-movement", "demo-category-pulse",
+                                    "demo-fleet", "demo-targets"]},
 }
 
 
@@ -310,7 +319,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE pipelines IN SCHEMA {NAME} GRANT SELECT ON TAB
 
 def identities(creds: dict) -> list[b.S3Identity]:
     return [b.S3Identity(WRITER, creds[WRITER]["access_key"], creds[WRITER]["secret_key"],
-                         {NAME: ("Read", "Write", "List"), IMAGES: ("Read", "Write", "List")}),
+                         {NAME: ("Read", "Write", "List"), IMAGES: ("Read", "Write", "List"),
+                          # the demo tenants' own files (the seed uploads them as staff would)
+                          **{f"tenants/{t}/*": ("Write",) for t in TENANT_FOLDERS}}),
             b.S3Identity(READER, creds[READER]["access_key"], creds[READER]["secret_key"],
                          {NAME: ("Read", "List")})]
 
@@ -519,7 +530,7 @@ def cmd_demo_publish(a: argparse.Namespace) -> None:
 def cmd_demo_remove(a: argparse.Namespace) -> None:
     say("demo-remove deletes: the tile server demo-tiles (Martin goes with the chart), the embeds demo-internal and "
         "demo-tenants, the demo's dashboards (archived), the demo tenants (provider 'demo') with "
-        "their schemas, the demo's files on main of the projects repository, "
+        "their schemas and files, the demo's files on main of the projects repository, "
         "the source and store `demo` (and their NetworkPolicy), the sandbox schema "
         f"`{NAME}` with its tables, the buckets `{NAME}` and `{IMAGES}` with their files (and anonymous read "
         f"of {IMAGES}), the identities {WRITER} and {READER}, "
@@ -542,6 +553,9 @@ def cmd_demo_remove(a: argparse.Namespace) -> None:
     # The governed column owner_contact stays: un-governing it could expose a team's own column of that name.
     gone = b.psql(TENANTS_REMOVE_SQL)
     say(f"demo: tenants removed: {gone or 'none'}")
+    # Their files (their S3 logins go with the next sync-tenants: they aren't tenants any more).
+    b.weed(*(f"fs.rm -r /buckets/tenants/{t}" for t in TENANT_FOLDERS))
+    say(f"demo: the demo tenants' files removed (tenants/{', tenants/'.join(TENANT_FOLDERS)})")
     root = files_root()
     if root.is_dir():
         widgets.cmd_unpublish_projects(publish_args(root))

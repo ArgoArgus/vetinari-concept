@@ -8,7 +8,9 @@ read them in that tenant's renders, joined with our data if they like. Proposed 
 5 minutes), and check m11's section 3c. Step 2 is built: `tenant_file()`, `tenant_files()`,
 `@widget(tenant_files=...)` and offering by files (the files are part of the tenant's Scope, loaded with its
 own login and cached a minute like its grants), the DuckDB secret per tenant render, `tenant_path()` and the
-JupyterLab bucket panel. Steps 3 and 4 are next.
+JupyterLab bucket panel. Step 3 is built: the demo seed writes Summit's `fleet.csv` and Harbor Foods'
+`targets.csv`, the widgets `demo-fleet-coverage` and `demo-visit-targets` join them with our visits, and the
+dashboards Fleet and Targets show them on the M360 page, each to its own tenant. Step 4 is next.
 
 ## Where things stand
 

@@ -76,6 +76,17 @@ def narrowed(alias: str = "l", location_type=None, region=None) -> tuple[str, di
     return sql, params
 
 
+def weekly_visits(ids: list[str]):
+    """Visits a week at these locations: their daily visits over the last four weeks measured, divided by four
+    (location_id, visits_per_week)."""
+    return query("curated", """
+        select location_id::text as location_id, sum(value) / 4.0 as visits_per_week
+        from demo.location_measurement
+        where metric = 'visits' and period = 'day' and location_id::text = any(%(ids)s)
+          and period_start > (select max(period_start) from demo.location_measurement where period = 'day') - 28
+        group by 1""", ids=list(ids))
+
+
 def pick_location(q: str, limit: int):
     """Demo locations whose name matches (the platform keeps a tenant's list to its scope)."""
     w, p = within()

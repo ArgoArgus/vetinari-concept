@@ -3,10 +3,13 @@
 Two made-up customers with different scopes, to show tenant-safe widgets keep to each one's grants:
 
 - demo:harbor-foods: the north and central regions, shops and kiosks; the map, card, trend and movement
-  heatmap widgets; no owner contacts.
+  heatmap widgets, and the one on its own targets file (targets.csv); no owner contacts.
 - demo:summit-logistics: every region, depots and stations; every tenant-safe widget; the governed
   column owner_contact; and its own dataset visits_export (weekly visits of its locations, in its schema
   tenant_demo_summit_logistics, read with query("tenant", ..., dataset="visits_export")).
+
+Each also has its own file in its folder of the tenants bucket, written by the demo seed (Summit's fleet.csv,
+Harbor Foods' targets.csv), read by the widgets that need it (tenant_files=[...]).
 
 As the platform's tenants guidance says (widgets/README.md): tenants are never deleted, only made
 inactive, and only provider 'demo' rows change. It runs again when TENANTS changes (the code version);
@@ -25,7 +28,7 @@ TENANTS = {
         "name": "Harbor Foods (demo)",
         "grants": {"region": ["north", "central"], "location_type": ["shop", "kiosk"],
                    "widget": ["demo-location-map", "demo-location-card", "demo-visits-trend",
-                              "demo-movement-heatmap", "demo-area-summary"]},
+                              "demo-movement-heatmap", "demo-area-summary", "demo-visit-targets"]},
     },
     "demo:summit-logistics": {
         "name": "Summit Logistics (demo)",

@@ -167,3 +167,18 @@ def test_affinities_pair_lines_sold_in_that_segment(products):
     assert (aff.subcategory_a < aff.subcategory_b).all() and (aff.lift > 0.9).all() and (aff.lift > 2).any()
     top = aff.sort_values("lift", ascending=False).iloc[0]
     assert {top.subcategory_a, top.subcategory_b} & {"chips", "soft_drinks", "cement", "bread", "dairy", "timber"}
+
+
+def test_each_demo_tenant_gets_its_own_file_the_same_every_run(locs):
+    import io
+    depots = locs[locs.location_type.isin(["depot", "station"])][["location_id", "name", "location_type"]]
+    fleet = pd.read_csv(io.StringIO(S.tenant_file("fleet", 7, depots)))
+    assert list(fleet.columns) == ["location_id", "depot_code", "vehicles", "drivers"]
+    assert len(fleet) == len(depots) and (fleet.drivers >= fleet.vehicles).all()
+    assert S.tenant_file("fleet", 7, depots) == S.tenant_file("fleet", 7, depots)
+    shops = locs[locs.location_type.isin(["shop", "kiosk"])][["location_id", "name", "location_type"]]
+    targets = pd.read_csv(io.StringIO(S.tenant_file("targets", 7, shops)))
+    assert list(targets.columns) == ["location_id", "store_code", "weekly_visit_target"]
+    assert targets.weekly_visit_target.between(45, 95).all()
+    # each into its own tenant's folder (entitlements.tenant_name of the demo tenants)
+    assert {p.split("/")[0] for p in S.TENANT_FILES} == {"tenant_demo_summit_logistics", "tenant_demo_harbor_foods"}

@@ -43,10 +43,13 @@ def test_the_sandbox_schema_is_like_curated():
     assert "FOR ROLE pipelines IN SCHEMA demo GRANT SELECT ON TABLES TO PUBLIC" in demo.SANDBOX_SQL
 
 
-def test_the_bucket_identities_touch_only_the_demo_bucket(kv):
+def test_the_bucket_identities_touch_only_the_demo_bucket_and_the_demo_tenants_folders(kv):
     writer, reader = demo.identities(demo.credentials())
     assert writer.actions() == ["Read:demo", "Write:demo", "List:demo",
-                                "Read:demo-images", "Write:demo-images", "List:demo-images"]
+                                "Read:demo-images", "Write:demo-images", "List:demo-images",
+                                # the demo tenants' own files, written (not read or listed) as staff upload them
+                                "Write:tenants/tenant_demo_summit_logistics/*",
+                                "Write:tenants/tenant_demo_harbor_foods/*"]
     assert reader.actions() == ["Read:demo", "List:demo"]
 
 
@@ -187,6 +190,7 @@ def test_the_demo_dashboards_ship_with_their_rules_and_embeds():
     assert all(audience[n] == "internal" for n in demo.EMBEDS["demo-internal"]["dashboards"])
     assert not demo.DASHBOARDS["demo-operations"]                       # internal: no rules
     args = demo.embed_args("demo-tenants")
-    assert args.dashboard == ["demo-market-explorer", "demo-market-map", "demo-movement", "demo-category-pulse"]
+    assert args.dashboard == ["demo-market-explorer", "demo-market-map", "demo-movement", "demo-category-pulse",
+                              "demo-fleet", "demo-targets"]
     assert not args.all_dashboards and {"demo-market-map", "demo-market-area"} <= set(args.widget)
     assert {"demo-product-pulse", "demo-location-range"} <= set(args.widget)
