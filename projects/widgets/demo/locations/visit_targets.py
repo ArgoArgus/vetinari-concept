@@ -41,6 +41,6 @@ def demo_visit_targets(location_type=None, region=None):
               title="Furthest behind (% of weekly target)", height=240),
         Table(behind, title="Furthest behind", emit={"location_id": "location_id"},
               columns={"name": "Location", "store_code": "Your code", "target": "Target a week",
-                       "visits_per_week": "Visits a week", "of_target": "Of target"},
-              format={"visits_per_week": "int", "of_target": "percent:0"}),
+                       "of_target": "Of target"},
+              format={"of_target": "percent:0"}),
     ]

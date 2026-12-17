@@ -33,16 +33,17 @@ def demo_fleet_coverage(location_type=None, region=None):
     df["per_vehicle"] = (df.visits_per_week / df.vehicles.where(df.vehicles > 0)).round(1)
     total = {"vehicles": int(df.vehicles.sum()), "drivers": int(df.drivers.sum()),
              "per_vehicle": round(df.visits_per_week.sum() / max(df.vehicles.sum(), 1), 1)}
-    by_region = df.groupby("region", as_index=False).agg(vehicles=("vehicles", "sum"),
-                                                          visits_per_week=("visits_per_week", "sum"))
+    by_region = (df.groupby("region", as_index=False).agg(Vehicles=("vehicles", "sum"),
+                                                           v=("visits_per_week", "sum"))
+                 .rename(columns={"v": "Visits a week"}))
     busiest = df.sort_values("per_vehicle", ascending=False).head(12)
     return [
         Kpi(total, value=["vehicles", "drivers", "per_vehicle"],
             label=["Vehicles", "Drivers", "Visits a week per vehicle"], caption=["from your fleet list", None, None]),
-        Chart(by_region, kind="bar", x="region", y=["vehicles", "visits_per_week"], title="Fleet and visits by region",
+        Chart(by_region, kind="bar", x="region", y=["Vehicles", "Visits a week"], title="Fleet and visits by region",
               height=220),
         Table(busiest, title="Busiest per vehicle", emit={"location_id": "location_id"},
-              columns={"name": "Location", "depot_code": "Your code", "vehicles": "Vehicles",
-                       "visits_per_week": "Visits a week", "per_vehicle": "Per vehicle"},
+              columns={"name": "Location", "depot_code": "Your code", "visits_per_week": "Visits a week",
+                       "per_vehicle": "Per vehicle"},
               format={"visits_per_week": "int"}),
     ]
