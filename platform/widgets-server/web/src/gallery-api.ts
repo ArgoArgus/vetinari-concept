@@ -36,6 +36,8 @@ export interface WidgetMeta {
   emits: string[];
   /** safe on a tenant's page */
   tenant: boolean;
+  /** the tenant's own files it needs: tenants without them aren't offered it */
+  tenant_files: string[];
   /** param -> the grant dimension scoping it */
   scoped: Record<string, string>;
   params: ParamMeta[];
@@ -107,6 +109,10 @@ export interface TenantDetail {
   dashboards?: { name: string; title: string; version?: number | null; rules: string[] }[];
   widgets_usable: string[];
   widgets_internal: string[];
+  /** its own files (the tenants bucket, tenants/tenant_<id>/) */
+  files?: { name: string; size: number; modified: string }[];
+  /** granted widgets it can't use for want of these files */
+  widgets_missing_files?: Record<string, string[]>;
 }
 
 /** An embed key (/embeds): which origins may use it, for which widgets, tenants and dashboards. */

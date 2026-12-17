@@ -173,6 +173,11 @@ the platform keeps each widget to the tenant. To make a widget tenant-safe:</p>
   <li>Tile sources tenants may see get a <code>tile_scope(server, source, params=..., force={param: dimension},
     check={param: dimension})</code> in <code>scopes.py</code>; any other source is refused to tenants. Curated
     datasets take <code>dataset(..., tenant_scope={dimension: column})</code>.</li>
+  <li>A tenant's own files (staff upload them to its folder of the <code>tenants</code> bucket):
+    <code>query("duckdb", f"select * from '{tenant_file('fleet.csv')}'")</code>, joined with curated data if useful;
+    <code>tenant_files()</code> lists them. Tenants have different files: <code>@widget(tenant=True,
+    tenant_files=["fleet.csv"])</code> keeps the widget from tenants without them. A tenant render reads with that
+    tenant's own login, which reaches only its folder.</li>
 </ul>
 <p>The platform does the rest: governed columns the tenant isn't granted come back from <code>query()</code> as empty;
 <code>query("tenant", sql, dataset="accounts")</code> reads data curated for that tenant only (the SQL says

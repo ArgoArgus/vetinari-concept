@@ -17,7 +17,7 @@ OpenBao, and OpenBao's policies decide what the caller may read.
 from . import _postgres_types  # noqa: F401  (registers PostGIS and pgvector column types with SQLAlchemy)
 from ._bao import PlaygroundError, identity, mode
 from .credentials import (Credentials, clear_cache, list_sources, list_stores, s3_filesystem, s3_setup,
-                          s3_storage_options, sandbox_url, source_creds, store_path)
+                          s3_storage_options, sandbox_url, source_creds, store_path, tenant_path)
 from .maps import Basemap, VectorTiles, basemap, tile_servers, vector_tiles
 from .llm import llm_chat, llm_client, llm_endpoints
 from .apps import AppRun, run_as_app
@@ -57,6 +57,7 @@ __all__ = [
     "source_creds",
     "store_path",
     "target_schema",
+    "tenant_path",
     "tile_servers",
     "vector_tiles",
     "VectorTiles",

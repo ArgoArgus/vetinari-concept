@@ -89,7 +89,12 @@ async def g_tenant(request: Request):
         raise ApiError("not_found", 404, f"no tenant {tenant!r}")
     rev = await _revision(request.query_params.get("_ref"))
     out = entitlements(scope)
-    out["widgets_usable"] = [n for n, w in rev.widgets.items() if w.get("tenant") and scope.allows_widget(n)]
+    out["widgets_usable"] = [n for n, w in rev.widgets.items() if scope.usable(n, w)]
+    # Its own files (tenants/tenant_<id>/), and the granted widgets it can't use for want of some.
+    out["files"] = [{"name": n, "size": size, "modified": modified} for n, size, modified in scope.files]
+    out["widgets_missing_files"] = {
+        n: sorted(set(w["tenant_files"]) - {f[0] for f in scope.files}) for n, w in rev.widgets.items()
+        if w.get("tenant") and scope.allows_widget(n) and not scope.has_files(w.get("tenant_files"))}
     out["widgets_internal"] = [n for n, w in rev.widgets.items() if not w.get("tenant")]
     out["examples"] = {n: rev.examples.get(n, {}) for n in out["widgets_usable"]}
     # Its dashboards, and the rules that give them (staff see these whatever the tenant's state).

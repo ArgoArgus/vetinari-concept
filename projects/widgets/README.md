@@ -159,6 +159,33 @@ source's `tile_scope(...)` (sources without one aren't shown to tenants).
 `dataset(..., tenant_scope={dimension: column})` does the same for dataset
 tiles.
 
+### A tenant's own files
+
+Every tenant has a folder of its own in the `tenants` bucket,
+`tenants/tenant_<id>/` (made by the platform within minutes of a tenant
+appearing). Staff upload a tenant's files there: the bucket panel "tenants"
+in JupyterLab, or `tenant_path("<tenant id>", "fleet.csv")` from a notebook.
+Tenants won't all have the same files.
+
+A widget reads the files of the tenant it renders for, and may join them
+with our data:
+
+```python
+@widget(title="Fleet by depot", tenant=True, tenant_files=["fleet.csv"], params={})
+def fleet_by_depot():
+    return Table(query("duckdb", f"""
+        select f.depot, count(*) as vehicles, sum(v.visits) as visits
+        from '{tenant_file("fleet.csv")}' f join 's3://curated/visits.parquet' v using (location_id)
+        group by 1"""))
+```
+
+- `tenant_file(name)` is the file's `s3://` path, `tenant_files()` lists what
+  this tenant has (names, sizes, dates);
+- `tenant_files=[...]` names what it needs: a tenant without those files
+  isn't offered the widget (its renders answer like an ungranted widget's);
+- storage keeps tenants apart: a tenant render reads with that tenant's own
+  login, which reaches only its folder; internal renders read no tenant files.
+
 Test as a tenant in a notebook: `run(path, tenant="<tenant id>")`
 (`list_tenants()` lists the active ones). Pages show tenants their widgets
 with a tenant embed and a tenant token: the developers' side is in the

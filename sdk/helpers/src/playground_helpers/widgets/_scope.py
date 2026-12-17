@@ -65,7 +65,7 @@ import json
 import re
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Callable
 
 from ._errors import WidgetError
@@ -109,10 +109,21 @@ class Scope:
     starts: str | None = None                     # validity (ISO dates), for showing it
     ends: str | None = None
     data_schema: str | None = None                # the tenant's own schema (and group role): tenant_<id>
+    files: tuple = ()                             # its own files: (name, size, modified) (_tenant_files)
 
     @property
     def fingerprint(self) -> str:
-        return f"{self.tenant}@{self.version}"
+        """Keys cached renders: changes when the grants do (version) and when the tenant's files do."""
+        if not self.files:
+            return f"{self.tenant}@{self.version}"
+        import hashlib
+
+        digest = hashlib.sha256(repr(self.files).encode()).hexdigest()[:12]
+        return f"{self.tenant}@{self.version}#{digest}"
+
+    def has_files(self, names) -> bool:
+        """Whether the tenant has every one of these files (a widget's tenant_files)."""
+        return set(names or ()) <= {f[0] for f in self.files}
 
     def values(self, dimension: str) -> tuple[str, ...]:
         return tuple(self.grants.get(dimension, ()))
@@ -133,6 +144,11 @@ class Scope:
     def allows_widget(self, name: str) -> bool:
         return not self.values("widget") or self.allows("widget", name)
 
+    def usable(self, name: str, meta: dict) -> bool:
+        """Whether this tenant may use a widget, from its description (WidgetSpec.describe()): tenant-safe,
+        granted, and the tenant has the files it needs."""
+        return bool(meta.get("tenant")) and self.allows_widget(name) and self.has_files(meta.get("tenant_files"))
+
     def viewable(self, column: str) -> bool:
         return column not in self.governed or self.allows("column", column)
 
@@ -144,7 +160,8 @@ class Scope:
     @classmethod
     def from_json(cls, d: dict) -> "Scope":
         return cls(**{**d, "grants": {k: tuple(v) for k, v in (d.get("grants") or {}).items()},
-                      "governed": tuple(d.get("governed") or ())})
+                      "governed": tuple(d.get("governed") or ()),
+                      "files": tuple(tuple(f) for f in d.get("files") or ())})
 
 
 def scope() -> Scope | None:
@@ -329,6 +346,10 @@ def load_scope(tenant: str, *, fresh: bool = False, current_only: bool = True) -
             s = Scope(tenant=tenant, name=row[0], provider=row[1], version=row[2] or "",
                       grants={k: tuple(v) for k, v in g.items()}, governed=governed,
                       starts=row[3], ends=row[4], data_schema=row[5])
+    if s is not None and s.data_schema:
+        from . import _tenant_files      # (imports this module)
+
+        s = replace(s, files=_tenant_files.list_files(s.data_schema))
     with _lock:
         _cache[key] = (now + CACHE_SECONDS, s)
     return s

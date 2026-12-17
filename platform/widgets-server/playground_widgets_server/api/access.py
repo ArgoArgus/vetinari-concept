@@ -124,7 +124,7 @@ async def _backend(request: Request):
 
 def _visible(rev, embed, scope=None) -> list[dict]:
     return [w for n, w in rev.widgets.items() if (embed is None or embed.allows_widget(n)) and
-            (not (embed and embed.tenant) or (w.get("tenant") and scope is not None and scope.allows_widget(n)))]
+            (not (embed and embed.tenant) or (scope is not None and scope.usable(n, w)))]
 
 
 def _may_open(dash: dict, embed, scope) -> bool:

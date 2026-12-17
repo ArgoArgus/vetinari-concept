@@ -23,3 +23,7 @@ path "kv/data/playground/public/*" { capabilities = ["read"] }
 # Tenant tokens: the signing key, the tenant embeds' secret hashes and the
 # issued tokens (written by playgroundctl; see the server's tenancy.py).
 path "kv/data/playground/widgets/tenancy"           { capabilities = ["read"] }
+
+# Each tenant's S3 login (playgroundctl sync-tenants): a tenant render reads that tenant's own files with it,
+# and the gallery lists them. Each reaches only its tenant's folder of the tenants bucket.
+path "kv/data/playground/tenants/+/s3"              { capabilities = ["read"] }

@@ -17,13 +17,14 @@ from typing import Any, Callable
 
 from ._blocks import blocks_json, frame, plain
 from . import _datasets
-from ._errors import ParamError, WidgetDataTooLarge
+from ._errors import ParamError, WidgetDataTooLarge, WidgetError
 from ._params import Param, coerce_params, lookup_params
 from . import _scope
 from ._scope import NotForTenants, Scope, check_output, check_params, in_scope
 from ._scope import _reset as _reset_scope
 from ._scope import _set as _set_scope
 from ._scope import describe as describe_scope
+from ._tenant_files import check_name as check_file_name
 
 NAME = re.compile(r"^[a-z][a-z0-9-]{1,62}$")
 
@@ -73,13 +74,14 @@ class WidgetSpec:
     tags: tuple[str, ...] = ()
     emits: tuple[str, ...] = ()
     tenant: bool = False
+    tenant_files: tuple[str, ...] = ()    # the tenant's own files it needs (a tenant without them isn't offered it)
     datasets: dict = field(default_factory=dict, repr=False, compare=False)   # the revision's dataset(...)s
     scope_kinds: dict = field(default_factory=dict, repr=False, compare=False)   # the revision's scope_kind(...)s
 
     def describe(self) -> dict:
         return {"name": self.name, "title": self.title, "description": self.description,
                 "category": self.category, "kind": self.kind, "tags": list(self.tags), "emits": list(self.emits),
-                "tenant": self.tenant, "scoped": {n: p.scope for n, p in self.params.items() if p.scope},
+                "tenant": self.tenant, "tenant_files": list(self.tenant_files), "scoped": {n: p.scope for n, p in self.params.items() if p.scope},
                 "params": [p.describe(n) for n, p in self.params.items()], "requires": list(self.requires),
                 "cache": self.cache, "timeout": self.timeout, "columns": self.columns, "module": self.module}
 
@@ -90,7 +92,8 @@ class WidgetSpec:
 def widget(title: str, params: dict[str, Param] | None = None, *, description: str | None = None,
            name: str | None = None, cache: int = 300, timeout: int = 20, columns: int = 2,
            requires: tuple[str, ...] | list[str] = (), category: str | None = None, kind: str | None = None,
-           tags: tuple[str, ...] | list[str] = (), emits: tuple[str, ...] | list[str] = (), tenant: bool = False):
+           tags: tuple[str, ...] | list[str] = (), emits: tuple[str, ...] | list[str] = (), tenant: bool = False,
+           tenant_files: tuple[str, ...] | list[str] = ()):
     """Make a function a widget.
 
     The function takes the declared params as keyword arguments and returns
@@ -110,6 +113,10 @@ def widget(title: str, params: dict[str, Param] | None = None, *, description: s
     an id is a "uuid" param, or one named id or *_id (other inputs, such as a
     filter value, stay unscoped: their lookups need tenant_lookup=True).
     See _scope.py for what is checked.
+
+    `tenant_files`: the tenant's own files it reads (tenant_file("fleet.csv"), names in the tenant's folder).
+    Tenants have different files: one without all of these isn't offered the widget, and its renders answer
+    like an ungranted widget's. Needs tenant=True (see _tenant_files.py).
     """
     params = dict(params or {})
 
@@ -160,11 +167,20 @@ def widget(title: str, params: dict[str, Param] | None = None, *, description: s
                 raise ValueError(f"widget {wname}: tenant=True needs every id to be scoped; add scope= to "
                                  f"{', '.join(unscoped)} (e.g. Param(str, scope='station'), declared with scope_kind() "
                                  "in widgets/scopes.py)")
+        if tenant_files and not tenant:
+            raise ValueError(f"widget {wname}: tenant_files are a tenant's own files, so it needs tenant=True")
+        if isinstance(tenant_files, str):
+            raise ValueError(f"widget {wname}: tenant_files is a list of names: tenant_files=[{tenant_files!r}]")
+        try:
+            for f in tenant_files:
+                check_file_name(f)
+        except WidgetError as e:
+            raise ValueError(f"widget {wname}: {e}") from None
         doc = inspect.getdoc(fn) or ""
         fn.__widget__ = WidgetSpec(wname, fn, title, description if description is not None else doc,
                                    params, int(cache), int(timeout), int(columns), tuple(requires),
                                    getattr(fn, "__module__", ""), category, kind, tuple(tags), tuple(emits),
-                                   bool(tenant))
+                                   bool(tenant), tuple(tenant_files))
         return fn
 
     return wrap
@@ -193,6 +209,9 @@ def render(spec: WidgetSpec, raw_params: dict[str, Any], scope: Scope | None = N
             raise NotForTenants(f"{spec.name} isn't available to tenants (it isn't marked tenant=True)")
         if not scope.allows_widget(spec.name):
             raise NotForTenants(f"{spec.name} isn't among the widgets this tenant may use")
+        if not scope.has_files(spec.tenant_files):
+            raise NotForTenants(f"{spec.name} needs files this tenant doesn't have "
+                                f"({', '.join(sorted(set(spec.tenant_files) - {f[0] for f in scope.files}))})")
         values = check_params(spec, values, scope)
     warnings: list[str] = []
     t0 = time.monotonic()
@@ -275,7 +294,8 @@ def lookup(spec: WidgetSpec, param: str, q: str = "", limit: int = 20, scope: Sc
     if p is None or p.lookup is None:
         raise ParamError(f"{spec.name} has no lookup for {param!r}")
     limit = max(1, min(int(limit), 100))
-    if scope is not None and not (spec.tenant and scope.allows_widget(spec.name)):
+    if scope is not None and not (spec.tenant and scope.allows_widget(spec.name)
+                                  and scope.has_files(spec.tenant_files)):
         raise NotForTenants(f"{spec.name} isn't available to this tenant")
     raw = {k.replace("-", "_"): v for k, v in (given or {}).items()}
     kwargs = {}

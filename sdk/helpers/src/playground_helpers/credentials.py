@@ -230,6 +230,28 @@ def _endpoint(entry: dict) -> tuple[str, bool]:
     return url.split("://", 1)[-1].rstrip("/"), not url.startswith("http://")
 
 
+TENANTS_BUCKET = "tenants"
+
+
+def tenant_name(tenant_id: str) -> str:
+    """A tenant's schema, database role, S3 login and folder name: entitlements.tenant_name() in Python."""
+    import re
+
+    return ("tenant_" + re.sub(r"[^A-Za-z0-9]+", "_", tenant_id).lower())[:63]
+
+
+def tenant_path(tenant: str, *parts: str) -> str:
+    """Where a tenant's files are, for staff to upload them (every person may write every tenant's folder):
+
+        df.to_parquet(tenant_path("demo:summit-logistics", "fleet.parquet"))
+        # playground://tenants/tenant_demo_summit_logistics/fleet.parquet
+
+    In JupyterLab, the bucket panel "tenants" shows the same folders. Widgets read them with tenant_file()
+    in that tenant's renders (playground_helpers.widgets; docs/tenant-storage-plan.md)."""
+    rest = "/".join(p.strip("/") for p in parts if p)
+    return f"playground://{TENANTS_BUCKET}/{tenant_name(tenant)}/{rest}"
+
+
 def store_path(store: str, *parts: str) -> str:
     """s3://<bucket>/<prefix>/<parts...> for a registered store."""
     entry = _store(store)

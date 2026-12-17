@@ -69,7 +69,10 @@ at `~/projects` on the server. Files in this local folder don't run.
    `scope=<kind>` when customers' (tenants') pages should show it: the id is
    then checked against each tenant's grants by that scope kind, declared in
    `widgets/scopes.py` (declare it there first if it is new; see
-   `widgets/README.md`, "Tenants"). Then write the widget into `~/projects/widgets/<name>.py` (replace
+   `widgets/README.md`, "Tenants"). A tenant widget may also read the tenant's own files (staff upload them to
+   `tenants/tenant_<id>/`): `tenant_file("fleet.csv")` in `query("duckdb", ...)`, joined with curated data if
+   useful, and `tenant_files=["fleet.csv"]` on `@widget` so tenants without that file aren't offered it
+   ("A tenant's own files" in the README). Then write the widget into `~/projects/widgets/<name>.py` (replace
    the template's placeholder query and lookup). (Prototyping in the person's marimo notebook first is fine: `run(fn)` draws a widget defined in a
    cell, and `save_widget(fn, "<group>/<name>.py")` writes it here.) One widget per file; one that belongs with others
    goes in their folder (`widgets/<group>/<name>.py`), importing what they share from its `_<group>.py`

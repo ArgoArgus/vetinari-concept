@@ -30,6 +30,7 @@ from ..credentials import list_sources, list_stores, s3_setup, sandbox_url, sour
 from ._errors import SourceUnavailable, WidgetDataTooLarge, WidgetError
 from ._scope import NotForTenants, mask
 from ._scope import scope as current_scope
+from . import _tenant_files
 
 MAX_ROWS = 10_000
 STATEMENT_TIMEOUT_MS = int(os.environ.get("PLAYGROUND_WIDGET_STATEMENT_TIMEOUT_MS", "55000"))
@@ -183,20 +184,38 @@ def _buckets(sql: str, params: dict) -> set[str]:
     return found
 
 
+def _urls(sql: str, params: dict) -> set[str]:
+    found = set(re.findall(r"s3://[^'\"\s]+", sql))
+    for v in params.values():
+        for s in (v if isinstance(v, (list, tuple)) else [v]):
+            if isinstance(s, str):
+                found |= set(re.findall(r"s3://[^'\"\s]+", s))
+    return found
+
+
 def _store_bucket(store: str) -> str:
     return store_path(store).split("/")[2]
 
 
-def _duckdb(sql: str, params: dict, max_rows: int, stores):
+def _duckdb(sql: str, params: dict, max_rows: int, stores, scope=None):
     stores = list(stores)
     if _notebook():
-        allowed = CURATED_BUCKETS | {_store_bucket(s) for s in stores}
+        allowed = CURATED_BUCKETS | {_store_bucket(s) for s in stores} | {_tenant_files.BUCKET}
         outside = sorted(_buckets(sql, params) - allowed)
         if outside:
             raise WidgetError(
-                f"the widget server can't read bucket(s) {', '.join(outside)}: widgets read 's3://curated/...' "
-                f"and the stores they name (stores=[...]). Move other data to curated with a pipeline.")
+                f"the widget server can't read bucket(s) {', '.join(outside)}: widgets read 's3://curated/...', "
+                f"the stores they name (stores=[...]) and, in a tenant render, the tenant's own files "
+                f"(tenant_file()). Move other data to curated with a pipeline.")
+        theirs = _tenant_files.outside(_urls(sql, params), scope)
+        if theirs:
+            raise WidgetError(
+                f"{', '.join(theirs)}: a render reads only the files of the tenant it is for "
+                f"({'none: this is an internal render' if scope is None else _tenant_files.folder_url(scope.data_schema or '')}); "
+                "use tenant_file(name)")
     con = _duckdb_connection(stores)
+    with _duck_lock:
+        _tenant_files.use(con, scope)
     names = set(_PLACEHOLDER.findall(sql))
     cur = con.cursor()
     try:
@@ -230,7 +249,7 @@ def query(target: str, sql: str, *, max_rows: int = MAX_ROWS, stores=(), dataset
 
 def _query(target, sql, *, max_rows, stores, dataset, scope, **params):
     if target == "duckdb":
-        return _duckdb(sql, params, max_rows, stores)
+        return _duckdb(sql, params, max_rows, stores, scope)
     if stores:
         raise WidgetError("stores= only applies to query('duckdb', ...)")
     if dataset is not None and target != "tenant":

@@ -22,6 +22,9 @@ if _user:
         _bucket(f"Bucket user-{_user} (yours)", f"user-{_user}"),
         _bucket("Bucket team (shared)", "team"),
         _bucket("Bucket curated (read-only)", "curated", writable=False),
+        # A folder per tenant (tenants/tenant_<id>/, made by sync-tenants): staff upload a tenant's files here,
+        # and that tenant's widgets read them (tenant_file()).
+        _bucket("Bucket tenants (a folder per tenant)", "tenants"),
     ]
     # Right-click a file in a bucket panel -> copy code that reads it.
     _duckdb = ("import duckdb\nfrom playground_helpers import s3_setup\n"

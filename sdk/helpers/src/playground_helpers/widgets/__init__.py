@@ -33,6 +33,7 @@ from ._run import Result, run
 from ._save import save_widget, widget_source
 from ._scope import (NotInScope, Scope, ScopeKind, ScopeViolation, TileScope, list_tenants, load_scope, scope, scope_kind,
                      tile_scope)
+from ._tenant_files import tenant_file, tenant_files
 from ._widget import CATEGORIES, KINDS, Discovery, WidgetSpec, discover, lookup, render, spec_of, widget
 
 __all__ = [
@@ -40,5 +41,5 @@ __all__ = [
     "SourceUnavailable", "Table", "Text", "Empty", "Tiles", "Dataset", "dataset", "UUID", "WidgetDataTooLarge", "WidgetError", "WidgetSpec",
     "available", "discover", "lookup", "query", "render", "run", "save_widget", "spec_of", "widget", "widget_source",
     "NotInScope", "Scope", "ScopeKind", "ScopeViolation", "TileScope", "list_tenants", "load_scope", "scope",
-    "scope_kind", "tile_scope",
+    "scope_kind", "tile_scope", "tenant_file", "tenant_files",
 ]

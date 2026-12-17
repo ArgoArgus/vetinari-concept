@@ -5,7 +5,10 @@ read them in that tenant's renders, joined with our data if they like. Proposed 
 
 **Status (17 December 2026):** step 1 is built: the `tenants` bucket, people's upload access,
 `playgroundctl sync-tenants` (a setup step of vetinari-widgets and the CronJob `tenant-storage-sync`, every
-5 minutes), and check m11's section 3c. Steps 2 to 4 are next.
+5 minutes), and check m11's section 3c. Step 2 is built: `tenant_file()`, `tenant_files()`,
+`@widget(tenant_files=...)` and offering by files (the files are part of the tenant's Scope, loaded with its
+own login and cached a minute like its grants), the DuckDB secret per tenant render, `tenant_path()` and the
+JupyterLab bucket panel. Steps 3 and 4 are next.
 
 ## Where things stand
 
