@@ -106,55 +106,93 @@ spec:
   backoffLimit: {{ .backoffLimit | default 4 }}
   activeDeadlineSeconds: {{ .deadline | default 1800 }}
   template:
-    metadata:
-      labels:
-        app.kubernetes.io/part-of: vetinari
-        app.kubernetes.io/name: vetinari-ops
-        app.kubernetes.io/component: {{ .name }}
-    spec:
-      serviceAccountName: vetinari-ops
-      restartPolicy: Never
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 1000
-        runAsGroup: 1000
-        seccompProfile: {type: RuntimeDefault}
-      containers:
-        - name: run
-          image: {{ include "vetinari.image" (dict "ctx" $ctx "name" "ops") }}
-          imagePullPolicy: IfNotPresent
-          command: [bash, /scripts/{{ .script }}{{ range .args }}, {{ . | quote }}{{ end }}]
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities: {drop: [ALL]}
-          env:
-            {{- include "vetinari.opsEnv" $ctx | nindent 12 }}
-            {{- range .env }}
-            - {name: {{ .name }}, value: {{ .value | quote }}}
-            {{- end }}
-            {{- range .secretEnv }}
-            - name: {{ .name }}
-              valueFrom: {secretKeyRef: {name: {{ .secret }}, key: {{ .key }}{{ if .optional }}, optional: true{{ end }}}}
-            {{- end }}
-          resources:
-            requests: {cpu: 20m, memory: 64Mi}
-            limits: {memory: 512Mi}
-          volumeMounts:
-            - {name: scripts, mountPath: /scripts, readOnly: true}
-            - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
-            {{- if .files }}
-            - {name: files, mountPath: /files, readOnly: true}
-            {{- end }}
-      volumes:
-        - name: scripts
-          configMap: {name: {{ $ctx.Chart.Name }}-scripts}
-        - name: playground-ca
-          configMap: {name: playground-ca, optional: {{ .caOptional | default false }}}
-        {{- if .files }}
-        - name: files
-          configMap: {name: {{ $ctx.Chart.Name }}-files}
-        {{- end }}
+    {{- include "vetinari.opsPod" . | nindent 4 }}
 {{- end -}}
+
+{{/*
+The pod of an ops step (a setup Job's, or a CronJob's): the ops image running one of the chart's scripts as
+vetinari-ops. Takes the setupJob's dict (name, script, args, env, secretEnv, files, caOptional).
+*/}}
+{{- define "vetinari.opsPod" -}}
+{{- $ctx := .ctx -}}
+metadata:
+  labels:
+    app.kubernetes.io/part-of: vetinari
+    app.kubernetes.io/name: vetinari-ops
+    app.kubernetes.io/component: {{ .name }}
+spec:
+  serviceAccountName: vetinari-ops
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: run
+      image: {{ include "vetinari.image" (dict "ctx" $ctx "name" "ops") }}
+      imagePullPolicy: IfNotPresent
+      command: [bash, /scripts/{{ .script }}{{ range .args }}, {{ . | quote }}{{ end }}]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities: {drop: [ALL]}
+      env:
+        {{- include "vetinari.opsEnv" $ctx | nindent 8 }}
+        {{- range .env }}
+        - {name: {{ .name }}, value: {{ .value | quote }}}
+        {{- end }}
+        {{- range .secretEnv }}
+        - name: {{ .name }}
+          valueFrom: {secretKeyRef: {name: {{ .secret }}, key: {{ .key }}{{ if .optional }}, optional: true{{ end }}}}
+        {{- end }}
+      resources:
+        requests: {cpu: 20m, memory: 64Mi}
+        limits: {memory: 512Mi}
+      volumeMounts:
+        - {name: scripts, mountPath: /scripts, readOnly: true}
+        - {name: playground-ca, mountPath: /etc/playground-ca, readOnly: true}
+        {{- if .files }}
+        - {name: files, mountPath: /files, readOnly: true}
+        {{- end }}
+  volumes:
+    - name: scripts
+      configMap: {name: {{ $ctx.Chart.Name }}-scripts}
+    - name: playground-ca
+      configMap: {name: playground-ca, optional: {{ .caOptional | default false }}}
+    {{- if .files }}
+    - name: files
+      configMap: {name: {{ $ctx.Chart.Name }}-files}
+    {{- end }}
+{{- end -}}
+
+{{/*
+A recurring ops step: a CronJob running one of the chart's scripts in the ops pod (vetinari.opsPod), one at a
+time, keeping the last run's pod for its log. (dict "ctx" $ "name" "x" "script" "x.sh" "schedule" "<cron schedule>")
+*/}}
+{{- define "vetinari.opsCronJob" -}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "vetinari.labels" .ctx | nindent 4 }}
+    app.kubernetes.io/name: vetinari-ops
+    app.kubernetes.io/component: {{ .name }}
+spec:
+  schedule: {{ .schedule | quote }}
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ .deadline | default 600 }}
+      ttlSecondsAfterFinished: 3600
+      template:
+        {{- include "vetinari.opsPod" . | nindent 8 }}
+{{- end -}}
+
 
 {{/*
 The chart's other files (files/config/**) as the ConfigMap <chart>-files,

@@ -24,11 +24,21 @@ import sys
 import time
 
 from . import backends as b
-from . import dashboards, demo, files, outside, projects, tenancy, tiles, widgets
+from . import (
+    dashboards,
+    demo,
+    files,
+    outside,
+    projects,
+    tenancy,
+    tenant_storage,
+    tiles,
+    widgets,
+)
 
 DEMO_PASSWORD = "demo"  # DEMO-ONLY: every onboarded demo user gets this password.
 STATIC_ROTATION = "2160h"  # 90 days
-SHARED_BUCKETS = ("team", "curated", "mlflow-artifacts")
+SHARED_BUCKETS = ("team", "curated", "mlflow-artifacts", "tenants")
 
 # Names that would collide with platform roles, schemas or KV paths.
 ORG_TITLE = "Vetinari"   # the Gitea organisation playground/ as people see it
@@ -63,6 +73,8 @@ def user_grants(user: str) -> dict[str, tuple[str, ...]]:
         f"user-{user}": ("Read", "Write", "List"),
         "team": ("Read", "Write", "List"),
         "curated": ("Read", "List"),
+        # every tenant's files, to upload them (docs/tenant-storage-plan.md); tenants' own logins read only theirs
+        "tenants": ("Read", "Write", "List"),
     }
 
 
@@ -460,6 +472,7 @@ def main(argv: list[str] | None = None) -> None:
     dashboards.add_parsers(sub)
     projects.add_parsers(sub)
     tenancy.add_parsers(sub)
+    tenant_storage.add_parsers(sub)
     tiles.add_parsers(sub)
     demo.add_parsers(sub)
     from . import ci   # imports this module (ORG, REPO, gitea_password)

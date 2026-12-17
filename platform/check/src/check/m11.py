@@ -24,6 +24,11 @@ widgets, so the check brings its own and removes them afterwards:
    on another tenant's id is dropped, tenant data is the tenant's own, and
    internal widgets are refused.
 3b. Tenant data is kept apart by Postgres roles.
+3c. Tenant files are kept apart by storage: sync-tenants gives each tenant a
+    folder in the tenants bucket and a login that reads only that folder;
+    staff upload to any tenant's folder, the tenant's login can't read,
+    list or write anything else, and the widget server's own login can't
+    read tenants' files at all.
 4. The tile gateway refuses tile sources without a tile_scope.
 
 Run: uv run --project platform/check python -m check.m11
@@ -156,6 +161,9 @@ def wait_for(fn, timeout: int = 90, every: float = 3.0):
 def setup(bot) -> bool:
     global KEY, BACKEND_SECRET
     R.section("0. Fixtures: two tenants, tenant-safe widgets, a tenant embed")
+    swept = remove_tenants("provider = 'check'")          # left behind by a run that was killed
+    if swept:
+        R.ok(f"removed check tenants an earlier run left behind: {', '.join(swept)}")
     made = sql(f"""INSERT INTO entitlements.tenants (tenant_id, name, provider, external_id, version)
   VALUES ('{A}', 'Check A', 'check', '{RUN}-a', '1'), ('{B}', 'Check B', 'check', '{RUN}-b', '1');
 INSERT INTO entitlements.grants (tenant_id, dimension, value)
@@ -173,6 +181,7 @@ RESET ROLE;
     added = sql("INSERT INTO entitlements.governed_columns (column_name) VALUES ('contact'), ('phone') "
                 "ON CONFLICT DO NOTHING RETURNING column_name;\n")
     GOVERNED[:] = [c for c in added.stdout.split() if c in ("contact", "phone")]
+    ctl("sync-tenants")     # their folders of files and logins (the CronJob would, within minutes)
     bot.put(FIXTURE_PATH, FIXTURE, f"m11: add fixtures {RUN}")
     ctl("add-embed", EMBED, "--origin", ORIGIN, "--all-widgets", "--tenant", "--tenants", A, "--tenants", B,
         "--secret-to", SECRET, "--description", "check.m11 (removed by the check)")
@@ -188,13 +197,29 @@ def teardown(bot) -> None:
             step()
         except Exception as e:  # noqa: BLE001 - clean up the rest anyway
             R.bad(f"cleanup: {e}"[:200])
-    schema = schema_of(A)
     ours = ", ".join(f"'{c}'" for c in GOVERNED) or "NULL"
-    sql(f"""DELETE FROM entitlements.tenants WHERE tenant_id IN ('{A}', '{B}');
-DELETE FROM entitlements.governed_columns WHERE column_name IN ({ours});
-DROP SCHEMA IF EXISTS {schema} CASCADE;
-DROP ROLE IF EXISTS {schema};
-""")
+    sql(f"DELETE FROM entitlements.governed_columns WHERE column_name IN ({ours});\n")
+    try:
+        remove_tenants(f"tenant_id IN ('{A}', '{B}')")
+    except Exception as e:  # noqa: BLE001
+        R.bad(f"cleanup: {e}"[:200])
+
+
+def remove_tenants(where: str) -> list[str]:
+    """Delete the check's tenants matching `where` with everything sync-tenants made for them: schema and role,
+    then (sync-tenants again) their S3 logins and keys, and their folders of files."""
+    rows = sql(f"SELECT tenant_id || '|' || entitlements.tenant_name(tenant_id) FROM entitlements.tenants "
+               f"WHERE provider = 'check' AND {where};\n").stdout.split()
+    pairs = [r.split("|") for r in rows if "|" in r]
+    if not pairs:
+        return []
+    ids = ", ".join(f"'{t}'" for t, _ in pairs)
+    drops = "".join(f"DROP SCHEMA IF EXISTS {n} CASCADE;\nDROP ROLE IF EXISTS {n};\n" for _, n in pairs)
+    sql(f"DELETE FROM entitlements.tenants WHERE tenant_id IN ({ids});\n{drops}")
+    ctl("sync-tenants")     # deletes the logins of tenants that are gone
+    kube.kubectl("-n", "vetinari", "exec", "-i", "deploy/seaweedfs", "--", "weed", "shell", check=False,
+                 input="".join(f"fs.rm -r /buckets/tenants/{n}\n" for _, n in pairs))
+    return [t for t, _ in pairs]
 
 
 # --- checks ---------------------------------------------------------------------------------
@@ -300,6 +325,39 @@ def step3b_isolation() -> None:
            not ok and "permission denied" in out, out[:120])
 
 
+def _keys(path: str) -> tuple[str, str]:
+    d = json.loads(kube.bao_root("kv", "get", "-mount=kv", "-format=json", path).stdout)["data"]["data"]
+    return d["access_key_id"], d["secret_access_key"]
+
+
+def _s3(keys: tuple[str, str], method: str, path: str, body: str | None = None) -> int:
+    """An S3 request through the ingress, signed with `keys`; the HTTP status."""
+    args = ["curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", "--cacert", str(web.CA),
+            *web.curl_resolve(f"s3.{web.DOMAIN}"), "--aws-sigv4", "aws:amz:us-east-1:s3",
+            "--user", f"{keys[0]}:{keys[1]}", "-X", method, web.url("s3", path)]
+    if body is not None:
+        args[1:1] = ["--data-binary", body]
+    return int(subprocess.run(args, capture_output=True, text=True, timeout=60, check=False).stdout or 0)
+
+
+def step3c_files() -> None:
+    R.section("3c. Tenant files: kept apart by storage")
+    a, b_ = schema_of(A), schema_of(B)
+    staff = _keys("playground/s3/jaco")
+    R.expect("staff upload a file to tenant A's folder", 200, _s3(staff, "PUT", f"/tenants/{a}/check.csv", "n\n1\n"))
+    R.expect("... and to tenant B's", 200, _s3(staff, "PUT", f"/tenants/{b_}/check.csv", "n\n2\n"))
+    ka = _keys(f"playground/tenants/{a}/s3")
+    R.expect("A's login reads A's file", 200, _s3(ka, "GET", f"/tenants/{a}/check.csv"))
+    R.expect("A's login lists A's folder", 200, _s3(ka, "GET", f"/tenants?list-type=2&prefix={a}/"))
+    R.expect("A's login can't read B's file", 403, _s3(ka, "GET", f"/tenants/{b_}/check.csv"))
+    R.expect("A's login can't list B's folder", 403, _s3(ka, "GET", f"/tenants?list-type=2&prefix={b_}/"))
+    R.expect("A's login can't list the bucket (other tenants' folder names)", 403,
+             _s3(ka, "GET", "/tenants?list-type=2"))
+    R.expect("A's login can't write, even to its own folder", 403, _s3(ka, "PUT", f"/tenants/{a}/x.csv", "x"))
+    R.expect("the widget server's own login can't read tenants' files", 403,
+             _s3(_keys("playground/services/s3/widgets"), "GET", f"/tenants/{a}/check.csv"))
+
+
 def step4_tiles() -> None:
     R.section("4. The tile gateway")
     r = api(f"/tiles/check-none-{RUN}/sites/0/0/0", token(A))
@@ -314,6 +372,7 @@ def run_all() -> None:
             R.run("tokens", step2_tokens)
             R.run("matrix", step3_matrix)
             R.run("isolation", step3b_isolation)
+            R.run("files", step3c_files)
             R.run("tiles", step4_tiles)
     finally:
         teardown(bot)

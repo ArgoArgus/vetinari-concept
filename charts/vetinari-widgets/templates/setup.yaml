@@ -2,3 +2,8 @@
 ---
 # Embed keys and tenant tokens' signing key, re-applied from their mirrors.
 {{ include "vetinari.setupJob" (dict "ctx" . "name" "widget-embeds" "script" "widget-embeds.sh" "weight" 10) }}
+---
+# Tenants' schemas, folders of files and S3 logins: now, and every few minutes (pipelines add tenants).
+{{ include "vetinari.setupJob" (dict "ctx" . "name" "tenant-storage" "script" "tenant-storage.sh" "weight" 20) }}
+---
+{{ include "vetinari.opsCronJob" (dict "ctx" . "name" "tenant-storage-sync" "script" "tenant-storage.sh" "schedule" "*/5 * * * *") }}

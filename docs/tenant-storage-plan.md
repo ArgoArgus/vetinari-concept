@@ -1,8 +1,11 @@
 # Tenant storage: plan
 
 Each tenant gets its own files next to its own database schema: staff upload a tenant's files, and widgets
-read them in that tenant's renders, joined with our data if they like. Proposed 17 December 2026; nothing
-built yet.
+read them in that tenant's renders, joined with our data if they like. Proposed 17 December 2026.
+
+**Status (17 December 2026):** step 1 is built: the `tenants` bucket, people's upload access,
+`playgroundctl sync-tenants` (a setup step of vetinari-widgets and the CronJob `tenant-storage-sync`, every
+5 minutes), and check m11's section 3c. Steps 2 to 4 are next.
 
 ## Where things stand
 
