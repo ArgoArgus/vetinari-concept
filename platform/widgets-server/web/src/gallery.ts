@@ -29,7 +29,7 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
 
 // Repeated looks on these pages.
 const PANEL = `rounded-lg border ${LINE} bg-surface dark:bg-surface-dark-alt`;
-const CHIP = "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium";
+const CHIP = "inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium";
 const CHIPS = "flex flex-wrap gap-1.5";
 const chip = (kind: string, text: string, attrs: Attrs = {}) => h(attrs.href ? "a" : "span", {...attrs, text, class: `${CHIP} ${({
   ok: "bg-success/15 text-success", warn: "bg-cdeepOrange/15 text-cdeepOrange", tenant: "bg-success/15 font-semibold text-success ring-1 ring-inset ring-success/40",
