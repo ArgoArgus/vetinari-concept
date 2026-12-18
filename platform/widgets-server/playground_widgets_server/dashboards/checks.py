@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 from .filters import lookup_depends, options_source
-from .layout import AUDIENCES, DEVICES, GRID, ID, ITEM_ATTRS, KINDS, MODES, _items, sources, widgets_used
+from .layout import ACTIONS, AUDIENCES, DEVICES, GRID, ID, ITEM_ATTRS, KINDS, MODES, _items, sources, widgets_used
 
 
 def _problem(problems: list, level: str, where: str, message: str) -> None:
@@ -81,6 +81,10 @@ def _check_layout(p: list, where: str, lay: dict, fids: set) -> None:
         bad = set(it.get("attrs") or {}) - ITEM_ATTRS
         if bad:
             _problem(p, "error", f"{w}.{it['id']}", f"attributes an item can't set: {', '.join(sorted(bad))}")
+        acts = (it.get("attrs") or {}).get("actions")
+        if acts is not None and (not isinstance(acts, (str, bool)) or (
+                isinstance(acts, str) and set(acts.replace(",", " ").split()) - ACTIONS)):
+            _problem(p, "error", f"{w}.{it['id']}", "actions lists view and/or save (actions: \"view save\")")
         if spot == "canvas":
             _check_box(p, f"{w}.{it['id']}", it)
             place = (it.get("x"), it.get("y"), it.get("w"), it.get("h"))

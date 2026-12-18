@@ -12,7 +12,9 @@ MODES = ("overlay", "push")
 NAME = re.compile(r"^[a-z][a-z0-9-]{1,62}$")
 ID = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 # Attributes a placed widget may set (embed.js's host attributes that make sense per item).
-ITEM_ATTRS = {"fill", "frameless", "header", "map-controls", "empty", "errors", "theme"}
+ITEM_ATTRS = {"fill", "frameless", "header", "map-controls", "empty", "errors", "theme", "actions"}
+# actions="view save": a widget's own buttons (view it larger, save it as a PNG)
+ACTIONS = {"view", "save"}
 
 
 def sources(v) -> list:

@@ -64,6 +64,14 @@ def test_shape_problems_are_named():
     assert errors({**d, "layouts": {**d["layouts"], "phone": {"derived_from": "phone"}}})
 
 
+def test_item_actions_view_and_save():
+    d = demo("demo-market-explorer")
+    d["layouts"]["desktop"]["canvas"][0]["attrs"]["actions"] = "view save"
+    assert not errors(d)
+    d["layouts"]["desktop"]["canvas"][0]["attrs"]["actions"] = "view print"
+    assert "actions lists view and/or save" in " | ".join(x["message"] for x in errors(d))
+
+
 def test_widgets_are_checked_against_main():
     d = demo("demo-market-explorer")
     gone = {k: v for k, v in WIDGETS.items() if k != "demo-visits-trend"}

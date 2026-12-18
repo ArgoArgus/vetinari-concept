@@ -117,7 +117,7 @@
             }
           },
           "attrs": {
-            "header": "Where the money is"
+            "header": "Where the money is", "actions": "view save"
           }
         },
         {
@@ -143,7 +143,7 @@
             }
           },
           "attrs": {
-            "header": "Over time"
+            "header": "Over time", "actions": "view save"
           }
         },
         {
@@ -198,7 +198,7 @@
             }
           },
           "attrs": {
-            "header": "Seasonality"
+            "header": "Seasonality", "actions": "view save"
           }
         },
         {
@@ -253,7 +253,7 @@
             }
           },
           "attrs": {
-            "header": "From regions to categories"
+            "header": "From regions to categories", "actions": "view save"
           }
         },
         {
@@ -279,7 +279,7 @@
             }
           },
           "attrs": {
-            "header": "Bought together"
+            "header": "Bought together", "actions": "view save"
           }
         },
         {
