@@ -86,23 +86,61 @@
   /* A widget's preview: on a checkerboard (it shows the widget's own background), in a host style. */
   .checkerboard { background: repeating-conic-gradient(var(--color-surface-alt) 0% 25%, transparent 0% 50%) 50% / 22px 22px; }
   :where(.dark) .checkerboard { background-image: repeating-conic-gradient(var(--color-surface-dark-alt) 0% 25%, transparent 0% 50%); }
-  /* Host styles: M360's (the widgets' defaults, in Manrope as M360 sets it), and Neon glass, to show how far the
-     --pg-* properties go: the host draws a gradient around the widget and the widget's surfaces are see-through
-     glass over it, with its own font, corners, colours and chart palette (the same in light and dark). */
+  /* Host styles: M360's (the widgets' defaults, in Manrope as M360 sets it), and three looks that show how far the
+     --pg-* properties go (the demo's M360 page has the same three). Each sets --pg-<name> for light and
+     --pg-<name>-dark for dark, so the widget picks the set for its theme; the host's backdrop follows the mode the
+     widget is drawn in (data-mode, set by the page). */
   .host.m360 { --pg-font: "Manrope", ui-sans-serif, system-ui, sans-serif; }
-  .host.neon { padding: 22px; border-radius: 28px;
+  .host.neon, .host.terminal, .host.broadsheet { padding: 22px; }
+
+  /* Neon glass: aurora gradients behind see-through glass, rounded type, neon palette. */
+  .host.neon { border-radius: 28px;
+    background: radial-gradient(at 0% 0%, #c4b5fd 0, transparent 55%), radial-gradient(at 100% 0%, #f9a8d4 0, transparent 50%),
+      radial-gradient(at 100% 100%, #67e8f9 0, transparent 55%), radial-gradient(at 0% 100%, #a5b4fc 0, transparent 50%), #f5f3ff;
+    box-shadow: 0 20px 60px -24px rgba(124, 58, 237, .45);
+    --pg-font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif; --pg-radius: 18px; --pg-gap: 14px;
+    --pg-primary: #a855f7; --pg-accent: #06b6d4; --pg-secondary: #ec4899; --pg-success: #10b981; --pg-danger: #f43f5e;
+    --pg-surface: rgba(255, 255, 255, .55); --pg-surface-dark: rgba(17, 10, 46, .55);
+    --pg-surface-alt: rgba(255, 255, 255, .5); --pg-surface-alt-dark: rgba(255, 255, 255, .07);
+    --pg-popover: #ffffff; --pg-popover-dark: #1e1b4b;
+    --pg-ink: #1e1b4b; --pg-ink-dark: #f5f3ff; --pg-muted: #6b5ca5; --pg-muted-dark: #c4b5fd;
+    --pg-line: rgba(76, 29, 149, .14); --pg-line-dark: rgba(255, 255, 255, .16);
+    --pg-palette: #a855f7, #06b6d4, #ec4899, #eab308, #10b981, #f97316; }
+  .host.neon[data-mode="dark"] {
     background: radial-gradient(at 0% 0%, #7c3aed 0, transparent 55%), radial-gradient(at 100% 0%, #db2777 0, transparent 50%),
       radial-gradient(at 100% 100%, #0891b2 0, transparent 55%), radial-gradient(at 0% 100%, #4f46e5 0, transparent 50%), #0b0820;
-    box-shadow: 0 20px 60px -20px rgba(124, 58, 237, .55);
-    --pg-font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif;
-    --pg-primary: #c084fc; --pg-accent: #22d3ee; --pg-secondary: #f472b6; --pg-midnight: #1e1b4b;
-    --pg-success: #34d399; --pg-danger: #fb7185; --pg-radius: 18px; --pg-gap: 14px;
-    --pg-surface: rgba(17, 10, 46, .55); --pg-surface-dark: rgba(17, 10, 46, .55);
-    --pg-surface-alt: rgba(255, 255, 255, .07); --pg-surface-alt-dark: rgba(255, 255, 255, .07);
-    --pg-popover: #1e1b4b; --pg-popover-dark: #1e1b4b;
-    --pg-ink: #f5f3ff; --pg-ink-dark: #f5f3ff; --pg-muted: #c4b5fd; --pg-muted-dark: #c4b5fd;
-    --pg-line: rgba(255, 255, 255, .16); --pg-line-dark: rgba(255, 255, 255, .16);
-    --pg-palette: #c084fc, #22d3ee, #f472b6, #facc15, #34d399, #fb923c; }
+    box-shadow: 0 20px 60px -20px rgba(124, 58, 237, .55); }
+
+  /* Phosphor terminal: green-bar printer paper in light, a CRT's glow and scanlines in dark; monospace, square
+     corners, tight spacing. */
+  .host.terminal { border-radius: 4px; border: 1px solid rgba(20, 83, 45, .3);
+    background: repeating-linear-gradient(180deg, #e3f1e0 0 30px, #fafcf6 30px 60px);
+    --pg-font: "JetBrains Mono", "Fira Code", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --pg-radius: 3px; --pg-gap: 10px;
+    --pg-primary: #22c55e; --pg-accent: #f59e0b; --pg-secondary: #06b6d4; --pg-success: #22c55e; --pg-danger: #ef4444;
+    --pg-surface: rgba(255, 255, 255, .6); --pg-surface-dark: rgba(2, 12, 6, .86);
+    --pg-surface-alt: rgba(21, 128, 61, .05); --pg-surface-alt-dark: rgba(74, 222, 128, .06);
+    --pg-popover: #f7fbf3; --pg-popover-dark: #03140a;
+    --pg-ink: #14532d; --pg-ink-dark: #86efac; --pg-muted: #3f6f4f; --pg-muted-dark: #3fae6a;
+    --pg-line: rgba(20, 83, 45, .3); --pg-line-dark: rgba(74, 222, 128, .28);
+    --pg-palette: #22c55e, #f59e0b, #06b6d4, #84cc16, #ef4444, #a3a3a3; }
+  .host.terminal[data-mode="dark"] { border-color: rgba(74, 222, 128, .35);
+    background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .28) 0 1px, transparent 1px 3px),
+      radial-gradient(ellipse at 50% 40%, #0b2a14 0, #020a05 75%);
+    box-shadow: 0 0 40px -8px rgba(74, 222, 128, .35), inset 0 0 60px rgba(0, 0, 0, .6); }
+
+  /* Broadsheet: a newspaper's page. Serif type, square corners, hairline rules under a double rule and a masthead
+     red; newsprint by day, the evening edition (warm charcoal) by night. */
+  .host.broadsheet { border-radius: 0; border-top: 4px double #111; border-bottom: 1px solid #111; background: #f4efe4;
+    --pg-font: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; --pg-radius: 0px; --pg-gap: 16px;
+    --pg-primary: #d6402f; --pg-accent: #3b6e8f; --pg-secondary: #c99a2e; --pg-success: #4d7c3a; --pg-danger: #c0392b;
+    --pg-surface: #fbf8f1; --pg-surface-dark: #1d1a17;
+    --pg-surface-alt: #f4efe4; --pg-surface-alt-dark: #24201c;
+    --pg-popover: #fffdf7; --pg-popover-dark: #24201c;
+    --pg-ink: #111111; --pg-ink-dark: #f3ece0; --pg-muted: #5c5346; --pg-muted-dark: #b3a794;
+    --pg-line: rgba(17, 17, 17, .22); --pg-line-dark: rgba(243, 236, 224, .2);
+    --pg-palette: #d6402f, #3b6e8f, #c99a2e, #5f7f4f, #8c5a8c, #8a8a8a; }
+  .host.broadsheet[data-mode="dark"] { background: #161412; border-color: #f3ece0; }
   /* The cards' previews fade out at the bottom. */
   .fade-bottom { -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
 }

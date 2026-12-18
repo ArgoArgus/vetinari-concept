@@ -407,13 +407,18 @@ async function widgetPage(): Promise<void> {
   const width = document.getElementById("w-width") as HTMLSelectElement, embed = document.getElementById("embed") as HTMLSelectElement;
   let tab = "html", keys: Embed[] = [];
 
+  // The host style's backdrop follows the mode the widget is drawn in (its theme, or the page's or the OS's).
+  const mode = () => { host.dataset.mode = (el as HTMLElement & {dark: boolean}).dark ? "dark" : "light"; };
+  new MutationObserver(mode).observe(document.documentElement, {attributes: true, attributeFilter: ["class", "data-theme"]});
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", mode);
   const apply = () => {
     const v = values();
     el.setAttribute("params", JSON.stringify({...Object.fromEntries(Object.entries(v).filter(([, x]) => x !== "")),
       ...(TENANT ? {_tenant: TENANT} : {})}));
     el.setAttribute("theme", theme.value);
-    host.classList.remove("m360", "neon");
+    host.classList.remove("m360", "neon", "terminal", "broadsheet");
     host.classList.add(palette.value);
+    mode();
     host.style.maxWidth = width.value;
     const u = new URL(location.href);
     for (const [k, x] of Object.entries(v)) if (x !== "") u.searchParams.set(k, x); else u.searchParams.delete(k);

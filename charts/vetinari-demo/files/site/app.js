@@ -63,9 +63,9 @@
     sel.addEventListener("change", () => setTenant(sel.value, label()));
     await loadDashboards();
 
-    // The look (index.html's Neon glass styles): the same dashboards, restyled by the page alone.
+    // The look (index.html's styled looks): the same dashboards, restyled by the page alone.
     const style = $("style");
-    style.value = document.documentElement.classList.contains("neon") ? "neon" : "m360";
+    style.value = ["neon", "terminal", "broadsheet"].find((s) => document.documentElement.classList.contains(s)) || "m360";
     style.addEventListener("change", () => {
       // charts and maps take their colours when they draw: the page draws them again in the new look
       store.set("demo-style", style.value);

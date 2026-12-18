@@ -12,34 +12,95 @@
   try { if (localStorage.getItem("theme") === "light") document.documentElement.classList.replace("dark", "light"); } catch (e) {}
 </script>
 <script>
-  // The look: M360's own, or Neon glass (to show how far an app can restyle what Vetinari draws).
-  try { if (localStorage.getItem("demo-style") === "neon") document.documentElement.classList.add("neon"); } catch (e) {}
+  // The look: M360's own, or one of three looks that show how far an app can restyle what Vetinari draws.
+  try { const s = localStorage.getItem("demo-style");
+        if (["neon", "terminal", "broadsheet"].includes(s)) document.documentElement.classList.add("styled", s); } catch (e) {}
 </script>
 <script src="app.js" defer></script>
-<!-- Neon glass: M360's page in a gradient with glass bars, and the dashboard restyled through its --pg-* properties
-     alone (font, colours, corners, see-through surfaces and panels, chart palette). Plain CSS, beside the Tailwind build. -->
+<!-- The styled looks: M360's page chrome repainted, and the dashboard restyled through its --pg-* properties alone
+     (font, colours, corners, surfaces, panels, chart palette), light and dark: --pg-<name> for light,
+     --pg-<name>-dark for dark, so Vetinari picks the set for the theme it draws in. Plain CSS beside the Tailwind
+     build. Each look sets the page's own variables (--d-*), which the rules at the end paint with. -->
 <style>
-  html.neon body { background: radial-gradient(at 0% 0%, #7c3aed 0, transparent 45%), radial-gradient(at 100% 0%, #db2777 0, transparent 40%),
-    radial-gradient(at 100% 100%, #0891b2 0, transparent 45%), radial-gradient(at 0% 100%, #4f46e5 0, transparent 40%), #0b0820;
-    color: #c4b5fd; font-family: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif; }
-  html.neon header, html.neon #tabs, html.neon footer { background: rgba(17, 10, 46, .55); border-color: rgba(255, 255, 255, .14);
-    backdrop-filter: blur(14px); color: #f5f3ff; }
-  html.neon header b, html.neon header a { color: #f5f3ff; }
-  html.neon #tabs > a { color: #c4b5fd; } html.neon #tabs > a[aria-selected="true"] { color: #fff; border-color: #c084fc; }
-  html.neon select { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .2); color: #f5f3ff; border-radius: 12px; }
-  html.neon select option { background: #1e1b4b; }
-  html.neon #avatar { background: linear-gradient(135deg, #c084fc, #22d3ee); }
+  /* Neon glass: aurora gradients behind see-through glass, rounded type, neon palette. */
+  html.neon.light { --d-bg: radial-gradient(at 0% 0%, #c4b5fd 0, transparent 45%), radial-gradient(at 100% 0%, #f9a8d4 0, transparent 40%),
+      radial-gradient(at 100% 100%, #67e8f9 0, transparent 45%), radial-gradient(at 0% 100%, #a5b4fc 0, transparent 40%), #f5f3ff;
+    --d-bar: rgba(255, 255, 255, .55); --d-ink: #1e1b4b; --d-muted: #6b5ca5; --d-line: rgba(76, 29, 149, .14);
+    --d-field: rgba(255, 255, 255, .7); --d-option: #fff; --d-accent: #a855f7; }
+  html.neon.dark { --d-bg: radial-gradient(at 0% 0%, #7c3aed 0, transparent 45%), radial-gradient(at 100% 0%, #db2777 0, transparent 40%),
+      radial-gradient(at 100% 100%, #0891b2 0, transparent 45%), radial-gradient(at 0% 100%, #4f46e5 0, transparent 40%), #0b0820;
+    --d-bar: rgba(17, 10, 46, .55); --d-ink: #f5f3ff; --d-muted: #c4b5fd; --d-line: rgba(255, 255, 255, .14);
+    --d-field: rgba(255, 255, 255, .08); --d-option: #1e1b4b; --d-accent: #c084fc; }
+  html.neon { --d-font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif; --d-radius: 12px;
+    --d-avatar: linear-gradient(135deg, #a855f7, #22d3ee); --d-blur: 14px; }
   html.neon #dashboard {
-    --pg-font: ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, sans-serif;
-    --pg-primary: #c084fc; --pg-accent: #22d3ee; --pg-secondary: #f472b6; --pg-midnight: #1e1b4b;
-    --pg-success: #34d399; --pg-danger: #fb7185; --pg-radius: 18px; --pg-gap: 14px;
-    --pg-surface: rgba(17, 10, 46, .55); --pg-surface-dark: rgba(17, 10, 46, .55);
-    --pg-surface-alt: rgba(255, 255, 255, .07); --pg-surface-alt-dark: rgba(255, 255, 255, .07);
-    --pg-popover: #1e1b4b; --pg-popover-dark: #1e1b4b;
-    --pg-ink: #f5f3ff; --pg-ink-dark: #f5f3ff; --pg-muted: #c4b5fd; --pg-muted-dark: #c4b5fd;
-    --pg-line: rgba(255, 255, 255, .16); --pg-line-dark: rgba(255, 255, 255, .16);
-    --pg-panel: rgba(17, 10, 46, .62); --pg-panel-dark: rgba(17, 10, 46, .62);
-    --pg-palette: #c084fc, #22d3ee, #f472b6, #facc15, #34d399, #fb923c; }
+    --pg-font: var(--d-font); --pg-radius: 18px; --pg-gap: 14px;
+    --pg-primary: #a855f7; --pg-accent: #06b6d4; --pg-secondary: #ec4899; --pg-success: #10b981; --pg-danger: #f43f5e;
+    --pg-surface: rgba(255, 255, 255, .55); --pg-surface-dark: rgba(17, 10, 46, .55);
+    --pg-surface-alt: rgba(255, 255, 255, .5); --pg-surface-alt-dark: rgba(255, 255, 255, .07);
+    --pg-popover: #ffffff; --pg-popover-dark: #1e1b4b;
+    --pg-ink: #1e1b4b; --pg-ink-dark: #f5f3ff; --pg-muted: #6b5ca5; --pg-muted-dark: #c4b5fd;
+    --pg-line: rgba(76, 29, 149, .14); --pg-line-dark: rgba(255, 255, 255, .16);
+    --pg-panel: rgba(255, 255, 255, .6); --pg-panel-dark: rgba(17, 10, 46, .62);
+    --pg-field: rgba(255, 255, 255, .75); --pg-field-dark: rgba(255, 255, 255, .08);
+    --pg-palette: #a855f7, #06b6d4, #ec4899, #eab308, #10b981, #f97316; }
+
+  /* Phosphor terminal: a CRT's green glow and scanlines in dark, green-bar printer paper in light; monospace,
+     square corners, tight spacing. */
+  html.terminal.light { --d-bg: repeating-linear-gradient(180deg, #e3f1e0 0 30px, #fafcf6 30px 60px);
+    --d-bar: rgba(250, 252, 246, .92); --d-ink: #14532d; --d-muted: #3f6f4f; --d-line: rgba(20, 83, 45, .3);
+    --d-field: #ffffff; --d-option: #ffffff; --d-accent: #16a34a; }
+  html.terminal.dark { --d-bg: repeating-linear-gradient(0deg, rgba(0, 0, 0, .28) 0 1px, transparent 1px 3px),
+      radial-gradient(ellipse at 50% 40%, #0b2a14 0, #020a05 75%);
+    --d-bar: rgba(2, 12, 6, .9); --d-ink: #86efac; --d-muted: #3fae6a; --d-line: rgba(74, 222, 128, .28);
+    --d-field: #03140a; --d-option: #03140a; --d-accent: #4ade80; }
+  html.terminal { --d-font: "JetBrains Mono", "Fira Code", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+    --d-radius: 2px; --d-avatar: #16a34a; --d-blur: 0; }
+  html.terminal #dashboard {
+    --pg-font: var(--d-font); --pg-radius: 3px; --pg-gap: 10px;
+    --pg-primary: #22c55e; --pg-accent: #f59e0b; --pg-secondary: #06b6d4; --pg-success: #22c55e; --pg-danger: #ef4444;
+    --pg-surface: rgba(255, 255, 255, .6); --pg-surface-dark: rgba(2, 12, 6, .86);
+    --pg-surface-alt: rgba(21, 128, 61, .05); --pg-surface-alt-dark: rgba(74, 222, 128, .06);
+    --pg-popover: #f7fbf3; --pg-popover-dark: #03140a;
+    --pg-ink: #14532d; --pg-ink-dark: #86efac; --pg-muted: #3f6f4f; --pg-muted-dark: #3fae6a;
+    --pg-line: rgba(20, 83, 45, .3); --pg-line-dark: rgba(74, 222, 128, .28);
+    --pg-panel: rgba(250, 252, 246, .94); --pg-panel-dark: rgba(2, 12, 6, .92);
+    --pg-field: #ffffff; --pg-field-dark: #03140a;
+    --pg-palette: #22c55e, #f59e0b, #06b6d4, #84cc16, #ef4444, #a3a3a3; }
+
+  /* Broadsheet: a newspaper's page. Serif type, square corners, hairline rules and a masthead red; newsprint by
+     day, the evening edition (warm charcoal) by night. */
+  html.broadsheet.light { --d-bg: #f4efe4; --d-bar: #f4efe4; --d-ink: #111111; --d-muted: #5c5346; --d-line: rgba(17, 17, 17, .35);
+    --d-field: #fffdf7; --d-option: #fffdf7; --d-accent: #c0392b; }
+  html.broadsheet.dark { --d-bg: #161412; --d-bar: #161412; --d-ink: #f3ece0; --d-muted: #b3a794; --d-line: rgba(243, 236, 224, .3);
+    --d-field: #1d1a17; --d-option: #1d1a17; --d-accent: #e0533f; }
+  html.broadsheet { --d-font: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --d-radius: 0; --d-avatar: #c0392b; --d-blur: 0; }
+  html.broadsheet header { border-bottom: 3px double var(--d-ink) !important; }
+  html.broadsheet header b { font-style: italic; letter-spacing: -.01em; }
+  html.broadsheet #tabs > a { text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+  html.broadsheet #dashboard {
+    --pg-font: var(--d-font); --pg-radius: 0px; --pg-gap: 16px;
+    --pg-primary: #d6402f; --pg-accent: #3b6e8f; --pg-secondary: #c99a2e; --pg-success: #4d7c3a; --pg-danger: #c0392b;
+    --pg-surface: #fbf8f1; --pg-surface-dark: #1d1a17;
+    --pg-surface-alt: #f4efe4; --pg-surface-alt-dark: #24201c;
+    --pg-popover: #fffdf7; --pg-popover-dark: #24201c;
+    --pg-ink: #111111; --pg-ink-dark: #f3ece0; --pg-muted: #5c5346; --pg-muted-dark: #b3a794;
+    --pg-line: rgba(17, 17, 17, .22); --pg-line-dark: rgba(243, 236, 224, .2);
+    --pg-panel: rgba(251, 248, 241, .97); --pg-panel-dark: rgba(29, 26, 23, .97);
+    --pg-field: #fffdf7; --pg-field-dark: #1d1a17;
+    --pg-palette: #d6402f, #3b6e8f, #c99a2e, #5f7f4f, #8c5a8c, #8a8a8a; }
+
+  /* What every styled look paints with its --d-* variables. */
+  html.styled body { background: var(--d-bg); color: var(--d-muted); font-family: var(--d-font); }
+  html.styled header, html.styled #tabs, html.styled footer { background: var(--d-bar); border-color: var(--d-line);
+    backdrop-filter: blur(var(--d-blur)); color: var(--d-ink); }
+  html.styled header b, html.styled header a, html.styled header label, html.styled #theme { color: var(--d-ink); }
+  html.styled #tabs > a { color: var(--d-muted); } html.styled #tabs > a[aria-selected="true"] { color: var(--d-ink); border-color: var(--d-accent); }
+  html.styled select { background: var(--d-field); border-color: var(--d-line); color: var(--d-ink); border-radius: var(--d-radius); }
+  html.styled select option { background: var(--d-option); color: var(--d-ink); }
+  html.styled #avatar { background: var(--d-avatar); border-radius: var(--d-radius) ; }
+  html.neon #avatar { border-radius: 9999px; }
 </style>
 </head>
 <body class="flex h-screen flex-col bg-neutral-100 font-sans text-sm text-on-surface antialiased dark:bg-surface-dark dark:text-on-surface-dark">
@@ -59,7 +120,8 @@
     <label class="flex items-center gap-2 text-[0px] sm:text-[13px]">Style
       <select id="style" aria-label="Style"
         class="rounded border border-outline bg-surface px-2.5 py-1.5 text-sm font-semibold text-on-surface-strong focus:outline-2 focus:outline-cprimary dark:border-outline-dark dark:bg-surface-dark-alt dark:text-on-surface-dark-strong">
-        <option value="m360">M360</option><option value="neon">Neon glass</option></select></label>
+        <option value="m360">M360</option><option value="neon">Neon glass</option><option value="terminal">Phosphor terminal</option>
+        <option value="broadsheet">Broadsheet</option></select></label>
     <button id="theme" type="button" aria-label="Light or dark"
       class="size-9 cursor-pointer rounded text-lg hover:bg-on-surface/10 hover:text-on-surface-strong dark:hover:bg-on-surface-dark/10 dark:hover:text-on-surface-dark-strong">☀</button>
     <span id="avatar" title="" class="grid size-8 place-items-center rounded-full bg-cprimary-500 text-xs font-bold text-white">HF</span>
