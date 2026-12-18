@@ -102,7 +102,10 @@ function option(b: ChartBlock, ctx: BlockCtx): unknown {
   const font = css(host, "--_font", "sans-serif");
   const colors = ctx.palette();
   const named: Named = (name, i) => (b.colors && b.colors[name]) || colors[i % colors.length];
-  const tooltip = {backgroundColor: surface, borderColor: line, textStyle: {color: ink, fontFamily: font},
+  // Kept inside the chart (confine), so a scrolling drawer or a narrow cell can't cut it off; solid whatever the
+  // surface (--_popover: a drawer's widgets and glass styles have see-through surfaces).
+  const tooltip = {backgroundColor: surface, borderColor: line, textStyle: {color: ink, fontFamily: font}, confine: true,
+    extraCssText: "background: var(--_popover) !important; box-shadow: 0 8px 24px rgba(0,0,0,.28);",
     valueFormatter: (v: unknown) => fmt(v, b.format)};
   const base = {color: colors, backgroundColor: "transparent", textStyle: {fontFamily: font, color: ink}, animationDuration: 400};
   const legend = {textStyle: {color: muted}, icon: "roundRect", itemWidth: 10, itemHeight: 10, type: "scroll"};

@@ -21,6 +21,9 @@ const CSS = `
   -webkit-font-smoothing: antialiased;
   --_surface: var(--pg-surface, var(--color-surface, #ffffff));
   --_surface-2: var(--pg-surface-alt, var(--color-surface-alt, #fafafa));
+  /* What floats over the widget (chart tooltips, map popups) is always solid: the surface laid over the theme's
+     base, since a page (or a drawer) may make the surface see-through. A page can set its own: --pg-popover. */
+  --_popover: var(--pg-popover, linear-gradient(var(--_surface), var(--_surface)), var(--color-surface, #ffffff));
   --_ink: var(--pg-ink, var(--color-on-surface-strong, #171717));
   --_muted: var(--pg-muted, var(--color-on-surface, #525252));
   --_line: var(--pg-line, var(--color-outline, #e5e5e5));
@@ -31,6 +34,7 @@ const CSS = `
 .pg.dark {
   --_surface: var(--pg-surface-dark, var(--color-surface-dark, #121212));
   --_surface-2: var(--pg-surface-alt-dark, var(--color-surface-dark-alt, #171717));
+  --_popover: var(--pg-popover-dark, linear-gradient(var(--_surface), var(--_surface)), var(--color-surface-dark, #121212));
   --_ink: var(--pg-ink-dark, var(--color-on-surface-dark-strong, #ffffff));
   --_muted: var(--pg-muted-dark, var(--color-on-surface-dark, #a3a3a3));
   --_line: var(--pg-line-dark, var(--color-outline-dark, #333333));
@@ -145,7 +149,7 @@ button:disabled { opacity: .4; cursor: default; }
 .warn { font-size: 11px; color: var(--_muted); margin-top: 8px; }
 /* Map popups, in the widget's own colours. ".pg" first: MapLibre's stylesheet is adopted after this one, and its
    white popup would otherwise win (dark text on white in light mode, white on white in dark). */
-.pg .maplibregl-popup-content { font: 12px/1.4 var(--_font); color: var(--_ink); background: var(--_surface);
+.pg .maplibregl-popup-content { font: 12px/1.4 var(--_font); color: var(--_ink); background: var(--_popover);
   border: 1px solid var(--_line); border-radius: calc(var(--_radius) - 2px); padding: 10px 12px;
   box-shadow: 0 8px 24px rgba(0,0,0,.28); }
 .pg .maplibregl-popup-content .pop-title { font-size: 13px; font-weight: 700; margin: 0 0 4px; color: var(--_ink); }
@@ -154,11 +158,11 @@ button:disabled { opacity: .4; cursor: default; }
 .pg .maplibregl-popup-content dd { margin: 0; font-weight: 600; }
 .pg .maplibregl-popup-close-button { color: var(--_muted); }
 .pg .maplibregl-popup-anchor-bottom .maplibregl-popup-tip, .pg .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
-  .pg .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color: var(--_surface); }
+  .pg .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color: var(--_line); }
 .pg .maplibregl-popup-anchor-top .maplibregl-popup-tip, .pg .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
-  .pg .maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: var(--_surface); }
-.pg .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--_surface); }
-.pg .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--_surface); }
+  .pg .maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color: var(--_line); }
+.pg .maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--_line); }
+.pg .maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--_line); }
 .carousel .stage { position: relative; overflow: hidden; border-radius: calc(var(--_radius) - 4px); outline: none;
   background: color-mix(in srgb, var(--_ink) 7%, var(--_surface)); touch-action: pan-y; }
 .carousel .stage:focus-visible { box-shadow: 0 0 0 2px var(--_primary); }
