@@ -76,20 +76,24 @@ const CSS = `
 .tools.float.below-map-controls { top: 120px; }
 :host(:hover) .tools.float, .tools.float:focus-within { opacity: 1; transform: none; }
 @media (hover: none) { .tools.float { opacity: 1; transform: none; } }
-/* View: the widget larger, in a modal (the top layer) */
-dialog.view { width: min(1180px, 94vw); max-width: none; max-height: 92vh; padding: 0; border: 1px solid var(--_line);
-  border-radius: calc(var(--_radius) + 4px); background: var(--_popover); color: var(--_ink); overflow: hidden;
-  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .55); font-family: var(--_font); }
+/* View: the widget larger, in a modal (the top layer): a bar with its title and buttons over the widget, frameless */
+dialog.view { width: min(1180px, 94vw); max-width: none; max-height: 92vh; padding: 0; margin: auto;
+  border: 1px solid var(--_line); border-radius: calc(var(--_radius) + 4px); background: var(--_popover); color: var(--_ink);
+  overflow: hidden; box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .55); font-family: var(--_font); }
 dialog.view[open] { display: flex; flex-direction: column; animation: pg-view-in .18s ease; }
 dialog.view::backdrop { background: rgba(10, 10, 14, .55); backdrop-filter: blur(4px); }
-dialog.view .view-body { overflow: auto; padding: 18px; min-height: 0; flex: 1 1 auto; }
-dialog.view.tall .view-body { height: 86vh; }
-dialog.view .close { position: absolute; top: 10px; right: 10px; z-index: 7; display: grid; place-items: center;
-  width: 32px; height: 32px; padding: 0; border: 1px solid var(--_line); border-radius: 8px; background: var(--_popover);
-  color: var(--_muted); cursor: pointer; }
-dialog.view .close:hover { color: var(--_ink); }
-dialog.view pg-widget { --pg-surface: transparent; --pg-surface-dark: transparent; }
-dialog.view .view-body > pg-widget:not([fill]) { padding-right: 36px; }
+dialog.view .view-head { display: flex; align-items: center; gap: 12px; flex: none; padding: 12px 12px 12px 24px;
+  border-bottom: 1px solid var(--_line); }
+dialog.view .view-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em;
+  color: var(--_ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+dialog.view .view-head h2:focus { outline: none; }
+dialog.view .view-head .tools { gap: 4px; }
+dialog.view .view-head .tool { width: 34px; height: 34px; border-radius: 9px; }
+dialog.view .view-head .tool:focus-visible { outline-offset: -2px; }
+dialog.view .view-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 24px; }
+dialog.view.tall { height: 88vh; }
+dialog.view.tall .view-body { display: flex; padding: 0; }
+dialog.view.tall .view-body > pg-widget { flex: 1 1 auto; min-height: 0; }
 @keyframes pg-view-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { dialog.view[open] { animation: none; } .tools.float { transition: none; } }
 .grid { display: grid; gap: var(--_gap); grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }

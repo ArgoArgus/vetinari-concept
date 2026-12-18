@@ -71,14 +71,24 @@ export function openView(w: PgWidget): void {
   for (const a of KEEP) { const v = w.getAttribute(a); if (v !== null) big.setAttribute(a, v); }
   // What is on screen now, without asking the server again.
   big.setAttribute("data-layout", JSON.stringify(w.layout));
-  if (title) big.setAttribute("header", title);
-  if (actionsOf(w).includes("save")) big.setAttribute("actions", "save");
+  // Frameless and headless: the modal's own bar carries the title and the buttons.
+  big.setAttribute("frameless", "");
+  big.setAttribute("header", "none");
   const map = (w.layout.blocks || []).some((b) => b.type === "map");
   if (map) big.setAttribute("fill", "");
-  const close = button("close", "Close", () => dlg.close());
-  close.classList.add("close");
+  const buttons = el("div", {class: "tools"});
+  if (actionsOf(w).includes("save")) {
+    const save = button("save", "Save as PNG", async () => {
+      save.disabled = true; save.classList.add("busy");
+      try { await savePng(big as PgWidget); } catch (e) { console.warn("pg-widget: couldn't save it as a PNG", e); }
+      finally { save.disabled = false; save.classList.remove("busy"); }
+    });
+    buttons.append(save);
+  }
+  buttons.append(button("close", "Close", () => dlg.close()));
   const dlg = el("dialog", {class: `view${map ? " tall" : ""}`, "aria-label": title || "Widget"},
-    close, el("div", {class: "view-body"}, big)) as HTMLDialogElement;
+    el("div", {class: "view-head"}, el("h2", {text: title || "", tabindex: "-1", autofocus: ""}), buttons),
+    el("div", {class: "view-body"}, big)) as HTMLDialogElement;
   // The copy is to look at: its clicks don't drive the page (a dashboard's other widgets), nor do its events.
   for (const kind of ["select", "loaded", "error", "follow"])
     dlg.addEventListener(`pg-widget:${kind}`, (e) => { if (e.target !== w) e.stopPropagation(); });
