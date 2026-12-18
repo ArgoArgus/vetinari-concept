@@ -120,6 +120,49 @@ button { font: inherit; color: inherit; }
 .toggle:hover { color: var(--_ink); border-color: var(--_accent); }
 .notice { display: grid; place-items: center; height: 100%; padding: 24px; color: var(--_muted); text-align: center; }
 .notice b { display: block; color: var(--_ink); margin-bottom: 4px; }
+/* The dashboard's controls (Export, and more to come): the top bar's end, or a bar of their own. */
+.pgd { --_popover: var(--pg-popover, linear-gradient(var(--_panel), var(--_panel)), #ffffff); }
+.pgd.dark { --_popover: var(--pg-popover-dark, linear-gradient(var(--_panel), var(--_panel)), #121212); }
+.controls { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.topbar.controls-only { justify-content: flex-end; padding-top: 6px; padding-bottom: 6px; }
+.control { display: inline-flex; align-items: center; gap: 6px; font: 600 13px/1.3 var(--_font); color: var(--_ink);
+  background: var(--_field); border: 1px solid var(--_line); border-radius: calc(var(--_radius) - 2px); padding: 6px 12px;
+  cursor: pointer; }
+.control:hover { border-color: color-mix(in srgb, var(--_accent) 60%, var(--_line)); }
+.control:focus-visible { outline: 2px solid var(--_accent); outline-offset: 1px; }
+.control svg { color: var(--_muted); }
+@container (max-width: 600px) { .control span { display: none; } .control { padding: 6px 9px; } }
+/* Export: a dialog in the top layer, in the dashboard's colours */
+dialog.export { width: min(640px, 94vw); max-height: 90vh; padding: 0; margin: auto; border: 1px solid var(--_line);
+  border-radius: calc(var(--_radius) + 4px); background: var(--_popover); color: var(--_ink); font: 14px/1.45 var(--_font);
+  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .55); overflow: hidden; }
+dialog.export[open] { display: flex; }
+dialog.export::backdrop { background: rgba(10, 10, 14, .55); backdrop-filter: blur(4px); }
+.export-form { display: flex; flex-direction: column; width: 100%; min-height: 0; }
+.export-head { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 22px; border-bottom: 1px solid var(--_line); }
+.export-head h2 { flex: 1; margin: 0; font-size: 17px; font-weight: 700; }
+.export-head h2:focus { outline: none; }
+.export-head .x { width: 34px; height: 34px; border: 0; border-radius: 9px; background: none; color: var(--_muted); cursor: pointer; }
+.export-head .x:hover { color: var(--_ink); background: color-mix(in srgb, var(--_ink) 9%, transparent); }
+.export-body { overflow: auto; padding: 6px 22px 10px; min-height: 0; }
+.export-body section { padding: 14px 0; border-bottom: 1px solid color-mix(in srgb, var(--_line) 70%, transparent); }
+.export-body section:last-child { border-bottom: 0; }
+.export-body h3 { margin: 0 0 8px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--_muted); }
+.export-body .note { margin: -4px 0 10px; font-size: 12px; color: var(--_muted); }
+.export-body .filters { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.checks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.checks + .checks { margin-top: 8px; }
+.checks.cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; min-width: 0; }
+.check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.check input { accent-color: var(--_accent); margin: 0; flex: none; }
+.export-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 22px;
+  border-top: 1px solid var(--_line); }
+.export-foot .status { flex: 1; margin: 0; font-size: 12px; color: var(--_muted); }
+.export-foot button { font: 600 13px var(--_font); border-radius: calc(var(--_radius) - 2px); padding: 8px 14px; cursor: pointer;
+  border: 1px solid var(--_line); background: var(--_field); color: var(--_ink); }
+.export-foot button.primary { background: var(--_accent); border-color: var(--_accent); color: #fff; }
+.export-foot button:disabled { opacity: .6; cursor: progress; }
 `;
 
 let DASH_SHEET: CSSStyleSheet | null = null;

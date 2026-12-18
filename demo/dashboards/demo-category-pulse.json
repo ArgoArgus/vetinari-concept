@@ -2,6 +2,7 @@
   "title": "Category Pulse",
   "description": "What your locations sell, by category and line: where the money is, what is rising and falling, the season ahead, what is bought together, how prices sit, and the gaps in each location's range. Click anything to narrow the whole page; pick a location for its range against its peers. Made-up demo data.",
   "audience": "tenant",
+  "export": {"pdf": true, "orientation": "landscape"},
   "filters": [
     {
       "id": "region",

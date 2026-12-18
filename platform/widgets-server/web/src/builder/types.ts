@@ -34,6 +34,8 @@ export interface EditorLayout {
   audience?: "tenant" | "internal";
   filters?: EditorFilter[];
   layouts: Record<string, EditorDeviceLayout>;
+  /** What viewers may export: {pdf, orientation, leave_out} (the Export section). */
+  export?: { pdf?: boolean; orientation?: "landscape" | "portrait"; leave_out?: string[] };
 }
 
 export interface Problem { level: "error" | "warning"; where?: string; message: string }

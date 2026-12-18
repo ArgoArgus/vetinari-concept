@@ -56,7 +56,31 @@ def check_shape(d) -> list[dict]:
                 _problem(p, "error", where, "derived_from names another device's layout (desktop is never derived)")
             continue
         _check_layout(p, where, lay, fids)
+    _check_export(p, d)
     return p
+
+
+def _check_export(p: list, d: dict) -> None:
+    """export: what viewers may export ({pdf: true, orientation, leave_out: [item ids]}; the builder's Export)."""
+    ex = d.get("export")
+    if ex is None:
+        return
+    if not isinstance(ex, dict) or set(ex) - {"pdf", "orientation", "leave_out"}:
+        _problem(p, "error", "export", "export is {pdf: true or false, orientation, leave_out: [item ids]}")
+        return
+    if not isinstance(ex.get("pdf", False), bool):
+        _problem(p, "error", "export.pdf", "pdf is true (viewers may export it as a PDF) or false")
+    if ex.get("orientation") not in (None, "landscape", "portrait"):
+        _problem(p, "error", "export.orientation", "orientation is landscape or portrait")
+    out = ex.get("leave_out")
+    if out is not None and (not isinstance(out, list) or not all(isinstance(x, str) for x in out)):
+        _problem(p, "error", "export.leave_out", "leave_out lists item ids")
+    elif out:
+        ids = {it.get("id") for lay in d["layouts"].values() if isinstance(lay, dict)
+               for _, it in _items(lay) if isinstance(it, dict)}
+        for x in out:
+            if x not in ids:
+                _problem(p, "warning", "export.leave_out", f"no item {x!r} to leave out")
 
 
 def _check_layout(p: list, where: str, lay: dict, fids: set) -> None:

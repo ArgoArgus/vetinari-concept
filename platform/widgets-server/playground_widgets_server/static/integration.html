@@ -162,7 +162,15 @@ tenant token as widgets:</p>
     filters' and drawers' background) and <code>--pg-canvas</code>.</li>
   <li>Events (bubbling): <code>pg-dashboard:loaded</code>, <code>pg-dashboard:error</code> (cancel it to draw your
     own message), <code>pg-dashboard:select</code> (<code>{item, widget, params}</code>),
-    <code>pg-dashboard:state</code> (<code>{drawer, state}</code>) and <code>pg-dashboard:filter</code>.</li>
+    <code>pg-dashboard:state</code> (<code>{drawer, state}</code>), <code>pg-dashboard:filter</code> and
+    <code>pg-dashboard:export</code> (<code>{name, format, bytes}</code>).</li>
+  <li>Controls: a dashboard's own buttons sit at the end of its top bar (or in a bar of their own). Today that is
+    <b>Export</b>, when the dashboard allows it (the builder's Export section): a dialog to set the filters, pick
+    the widgets and the page, then a PDF of what the viewer sees, made in the browser. To put the button in your
+    own chrome instead: <code>controls="none"</code>, then <code>dashboard.exportable</code> (allowed?),
+    <code>dashboard.openExport()</code> (the dialog) or
+    <code>await dashboard.exportPdf({leaveOut, sidebar, orientation, size, colours, save})</code> (the PDF as a
+    Blob, saved as <code>NAME.pdf</code> unless <code>save: false</code>).</li>
 </ul>
 <p>Your embed key must list the dashboard (<code>task ctl -- add-embed NAME --dashboard DASHBOARD</code>); the team
 publishes and assigns dashboards (<code>task ctl -- dashboards</code>).</p>

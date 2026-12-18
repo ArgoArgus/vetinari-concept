@@ -12,11 +12,12 @@ import {dashSheet} from "./styles";
 import {flow, type Placed} from "./flow";
 import {filtersNode} from "./filters";
 import {drawer, fit, show, type Drawer, type Side} from "./drawers";
+import {exportPdf, openExport, save, settings, type ExportOptions} from "./export";
 
 type PgWidgetNode = HTMLElement & { starKeys?: string[] };
 
 export class PgDashboard extends HTMLElement {
-  static get observedAttributes(): string[] { return ["name", "device", "theme"]; }
+  static get observedAttributes(): string[] { return ["name", "device", "theme", "controls"]; }
 
   root: HTMLDivElement;
   tick = 0;
@@ -80,7 +81,7 @@ export class PgDashboard extends HTMLElement {
     if (name === "theme") {
       this.applyTheme();
       this.shadowRoot!.querySelectorAll("pg-widget").forEach((w) => (value ? w.setAttribute("theme", value) : w.removeAttribute("theme")));
-    } else if (name === "device") { if (this.dash) this.build(); }
+    } else if (name === "device" || name === "controls") { if (this.dash) this.build(); }
     else void this.load();
   }
 
@@ -190,7 +191,13 @@ export class PgDashboard extends HTMLElement {
     if (!derived) this.flowing = flow(placed);
     const area = el("div", {class: "area"}, canvas);
     const board = el("div", {class: `board ${derived ? "derived" : ""}`});
-    const top = lay.top && this.topbar(lay.top.items || []);
+    // The dashboard's controls (Export...): at the top bar's end, or in a bar of their own.
+    const controls = this.controls();
+    let top = lay.top ? this.topbar(lay.top.items || []) : null;
+    if (controls) {
+      if (top) top.append(controls);
+      else top = el("div", {class: "topbar controls-only", part: "topbar"}, controls);
+    }
     if (top) board.append(top);
     board.append(area);
     for (const side of ["left", "right"] as const) {
@@ -213,6 +220,36 @@ export class PgDashboard extends HTMLElement {
     this.foldCount();
     bar.prepend(fold);
     return bar;
+  }
+
+  /** The dashboard's own controls, at the top bar's end: Export (when its layout allows it). A host page that puts
+   *  them in its own chrome sets controls="none" and calls openExport() / exportPdf(). More (share, refresh) go here. */
+  private controls(): HTMLElement | null {
+    if (this.getAttribute("controls") === "none") return null;
+    const box = el("div", {class: "controls", part: "controls", role: "toolbar", "aria-label": "Dashboard"});
+    if (settings(this)) {
+      const b = el("button", {type: "button", class: "control", part: "control control-export", title: "Export as PDF",
+        onclick: () => this.openExport()});
+      b.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+        'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>';
+      b.append(el("span", {text: "Export"}));
+      box.append(b);
+    }
+    return box.children.length ? box : null;
+  }
+
+  /** Whether this dashboard lets its viewers export it (its layout's export.pdf, set in the builder). */
+  get exportable(): boolean { return !!settings(this); }
+
+  /** The export dialog: filters, what goes in, the page; then <name>.pdf. */
+  openExport(): void { if (settings(this)) openExport(this); }
+
+  /** Make the PDF without the dialog (a host page's own button): resolves to the file, saved unless save: false. */
+  async exportPdf(options: ExportOptions & { save?: boolean } = {}): Promise<Blob> {
+    const blob = await exportPdf(this, options);
+    if (options.save !== false) save(blob, `${this.dash?.name || "dashboard"}.pdf`);
+    this.emit("export", {name: this.dash?.name, format: "pdf", bytes: blob.size});
+    return blob;
   }
 
   private foldCount(): void {

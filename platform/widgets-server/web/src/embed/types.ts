@@ -266,10 +266,19 @@ export interface DeviceLayout {
   derived_from?: string;
 }
 
+/** What a dashboard lets its viewers export (set in the builder's Export section). */
+export interface ExportSettings {
+  pdf?: boolean;
+  orientation?: "landscape" | "portrait";
+  /** Item ids left out unless the viewer ticks them. */
+  leave_out?: string[];
+}
+
 export interface DashboardLayout {
   title?: string;
   description?: string;
   audience?: string;
+  export?: ExportSettings;
   layouts: Record<string, DeviceLayout>;
 }
 

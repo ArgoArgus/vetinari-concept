@@ -112,10 +112,17 @@ export async function savePng(w: PgWidget, scale = 2): Promise<void> {
   w.emit("save", {name: w.getAttribute("name"), bytes: blob.size});
 }
 
-/** The widget drawn into a PNG: its DOM copied into an SVG <foreignObject> with its stylesheets, its theme's
- *  resolved colours and its canvases (charts; maps through their own capture, since a WebGL canvas reads back
- *  blank) as images. Pictures from elsewhere come in as data, or are left out if their server doesn't allow it. */
+/** The widget as a PNG (snapshot()). */
 export async function png(w: PgWidget, scale = 2): Promise<Blob> {
+  const out = await snapshot(w, scale);
+  return new Promise((ok, fail) => out.toBlob((b) => (b ? ok(b) : fail(new Error("the PNG couldn't be made"))), "image/png"));
+}
+
+/** The widget drawn into a canvas (`scale` pixels a CSS pixel), on its solid surface, for png() and a
+ *  dashboard's PDF: its DOM copied into an SVG <foreignObject> with its stylesheets, its theme's resolved colours
+ *  and its canvases (charts; maps through their own capture, since a WebGL canvas reads back blank) as images.
+ *  Pictures from elsewhere come in as data, or are left out if their server doesn't allow it. */
+export async function snapshot(w: PgWidget, scale = 2): Promise<HTMLCanvasElement> {
   const src = w.root;
   const {width, height} = src.getBoundingClientRect();
   const W = Math.ceil(width), H = Math.ceil(height);
@@ -184,7 +191,7 @@ export async function png(w: PgWidget, scale = 2): Promise<Blob> {
   const g = out.getContext("2d")!;
   g.scale(scale, scale);
   g.drawImage(img, 0, 0, W, H);
-  return new Promise((ok, fail) => out.toBlob((b) => (b ? ok(b) : fail(new Error("the PNG couldn't be made"))), "image/png"));
+  return out;
 }
 
 async function dataUrl(url: string): Promise<string> {

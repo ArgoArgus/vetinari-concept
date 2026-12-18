@@ -14,7 +14,13 @@ The layout (format version 1):
 
     {"title": "...", "description": "...", "audience": "tenant" | "internal",
      "filters": [FILTER, ...],
-     "layouts": {"desktop": LAYOUT, "tablet": LAYOUT | {"derived_from": "desktop"}, "phone": ...}}
+     "layouts": {"desktop": LAYOUT, "tablet": LAYOUT | {"derived_from": "desktop"}, "phone": ...},
+     "export": EXPORT (optional)}
+
+    EXPORT = {"pdf": true, "orientation": "landscape" | "portrait", "leave_out": [ITEM_ID, ...]}
+             Viewers get an Export control (at the top bar's end): they set the filters, pick the widgets (those in
+             leave_out start unticked) and the page, and the browser makes a PDF of what they see. Without it
+             (or pdf false) there is no control and embed.js refuses to export it.
 
     FILTER = {"id": "region", "label": "Region", "dimension": "region" (optional),
               "options": {"widget": NAME, "param": NAME} (optional),

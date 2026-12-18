@@ -89,7 +89,37 @@ function dashboardSettings(): Kid[] {
   return [...title2("Dashboard", "Select an item on the canvas, in a drawer or in Layers to change it."),
     section("d-basics", "Basics", ...basics),
     section("d-filters", `Filters · ${(L.filters || []).length}`, ...filters),
+    section("d-export", L.export?.pdf ? "Export · PDF" : "Export · off", ...exportSettings()),
     section("d-who", S.layout.audience === "tenant" ? `Who sees it · ${rules} rule${rules === 1 ? "" : "s"}` : "Who sees it", ...whoSeesIt())];
+}
+
+/** Export: whether viewers get an Export button (a PDF of what they see, in their filters), its page, and the
+ *  widgets left out unless the viewer ticks them. */
+function exportSettings(): Kid[] {
+  const L = S.layout;
+  const ex = L.export;
+  const out: Kid[] = [h("label", {class: C.check}, h("input", {type: "checkbox", class: "accent-cprimary", checked: !!ex?.pdf,
+    onchange: (e: Ev) => change(() => { if (e.target.checked) L.export = {...(L.export || {}), pdf: true}; else delete L.export; })}),
+    "Viewers can export it as a PDF"),
+  h("p", {class: C.note, text: ex?.pdf
+    ? "An Export button at the top bar's end: they pick the filters, the widgets and the page, and get a PDF of what they see."
+    : "Off: no Export button, and the page's script can't export it either."})];
+  if (!ex?.pdf) return out;
+  out.push(field("Page", select({onchange: (e: Ev) => change(() => {
+    if (e.target.value === "portrait") ex.orientation = "portrait"; else delete ex.orientation;
+  })}, option("landscape", "Landscape", ex.orientation !== "portrait"), option("portrait", "Portrait", ex.orientation === "portrait"))));
+  const widgets = (L.layouts.desktop?.canvas || []).filter((c) => !!c.widget);
+  if (widgets.length) {
+    const leave = new Set(ex.leave_out || []);
+    out.push(h("p", {class: `mt-1 ${C.note}`, text: "In the PDF unless left out here (viewers can still tick them):"}),
+      h("div", {class: "flex flex-wrap gap-x-4 gap-y-1"}, ...widgets.map((c) => h("label", {class: C.check},
+        h("input", {type: "checkbox", class: "accent-cprimary", checked: !leave.has(c.id), onchange: (e: Ev) => change(() => {
+          const set = new Set(ex.leave_out || []);
+          if (e.target.checked) set.delete(c.id); else set.add(c.id);
+          if (set.size) ex.leave_out = [...set]; else delete ex.leave_out;
+        })}), typeof c.attrs?.header === "string" && c.attrs.header !== "none" ? c.attrs.header : itemTitle(c)))));
+  }
+  return out;
 }
 
 function whoSeesIt(): Kid[] {

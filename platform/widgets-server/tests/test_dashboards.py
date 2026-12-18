@@ -64,6 +64,17 @@ def test_shape_problems_are_named():
     assert errors({**d, "layouts": {**d["layouts"], "phone": {"derived_from": "phone"}}})
 
 
+def test_export_settings():
+    d = demo("demo-market-explorer")
+    d["export"] = {"pdf": True, "orientation": "portrait", "leave_out": ["map"]}
+    assert not errors(d)
+    d["export"] = {"pdf": "yes", "orientation": "sideways", "leave_out": "map"}
+    msgs = " | ".join(x["message"] for x in errors(d))
+    assert "pdf is true" in msgs and "orientation is landscape or portrait" in msgs and "leave_out lists item ids" in msgs
+    d["export"] = {"pdf": True, "leave_out": ["ghost"]}
+    assert any("no item 'ghost'" in x["message"] for x in D.problems(d, WIDGETS) if x["level"] == "warning")
+
+
 def test_item_actions_view_and_save():
     d = demo("demo-market-explorer")
     d["layouts"]["desktop"]["canvas"][0]["attrs"]["actions"] = "view save"
