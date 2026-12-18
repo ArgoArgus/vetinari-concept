@@ -11,6 +11,7 @@ import {RESERVED, snake} from "./attributes";
 import {SETUP_CODES, WARNED} from "./setup";
 import {sheet} from "./styles";
 import {renderBlock} from "./blocks";
+import {tools} from "./actions";
 
 /** widget metadata URL -> the parameter names it takes (null: unknown, every attribute is sent). */
 const META = new Map<string, Promise<Set<string> | null>>();
@@ -49,7 +50,9 @@ export class PgWidget extends HTMLElement {
   connectedCallback(): void {
     this.attrObserver = new MutationObserver((records) => {
       if (records.some((r) => r.attributeName === "theme")) this.applyTheme();
-      if (records.some((r) => !["theme", "style", "class", "data-state", "empty", "errors"].includes(r.attributeName || "")))
+      // actions="view save": the buttons change, not the render
+      if (records.some((r) => r.attributeName === "actions") && this.layout && this.dataset.state !== "error") this.render(this.layout);
+      if (records.some((r) => !["theme", "style", "class", "data-state", "empty", "errors", "actions"].includes(r.attributeName || "")))
         this.schedule();
     });
     this.attrObserver.observe(this, {attributes: true});
@@ -240,13 +243,17 @@ export class PgWidget extends HTMLElement {
     this.instances.clear();
   }
 
-  frame(children: Child, title?: string | null, meta?: string | null): HTMLElement {
+  frame(children: Child, title?: string | null, meta?: string | null, actions = false): HTMLElement {
     // header="none" leaves it out; any other value is the header's text (a dashboard's own words for it)
     const own = this.getAttribute("header");
     if (own && own !== "none") title = own;
-    const head = own === "none" || !title ? null
-      : el("div", {class: "head", part: "head"}, el("h2", {text: title}), meta ? el("span", {class: "meta", text: meta}) : null);
-    return el("div", {class: "frame", part: "frame"}, head, children);
+    const headless = own === "none" || !title;
+    // actions="view save" (drawn widgets only): in the header, else floating in a corner
+    const buttons = actions ? tools(this, headless) : null;
+    const head = headless ? null
+      : el("div", {class: "head", part: "head"}, el("h2", {text: title}),
+        meta || buttons ? el("div", {class: "head-end"}, meta ? el("span", {class: "meta", text: meta}) : null, buttons) : null);
+    return el("div", {class: "frame", part: "frame"}, head, children, headless ? buttons : null);
   }
 
   /** loading | ready | empty | error: on the element as data-state (and :state(...)) for the page's CSS. */
@@ -321,7 +328,8 @@ export class PgWidget extends HTMLElement {
     }
     const warnings = layout.warnings || [];
     const warn = warnings.length ? el("div", {class: "warn", text: warnings.join(" · ")}) : null;
-    this.root.replaceChildren(this.frame([grid, warn], layout.title, layout.ref && layout.ref !== "main" ? `preview: ${layout.ref}` : null));
+    this.root.replaceChildren(this.frame([grid, warn], layout.title, layout.ref && layout.ref !== "main" ? `preview: ${layout.ref}` : null,
+      true));
     this.root.classList.toggle("narrow", this.clientWidth < 520);
   }
 

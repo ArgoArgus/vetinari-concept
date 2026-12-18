@@ -77,6 +77,7 @@ there an unknown name is an error.</p>
 <tr><td><code>frameless</code></td><td>no border or background around the widget</td></tr>
 <tr><td><code>fill</code></td><td>the widget takes the element's height (give the element one with CSS); a map stretches to fill it, e.g. a full-screen map behind a sidebar, and zooms with the wheel without Ctrl</td></tr>
 <tr><td><code>map-controls</code></td><td>where a map's zoom and full-screen buttons go: <code>top-left</code>, <code>top-right</code> (default), <code>bottom-left</code> or <code>bottom-right</code>, away from your own panels</td></tr>
+<tr><td><code>actions</code></td><td>the widget's own buttons: <code>view</code> (the widget larger, in a modal over the page; Esc closes it) and <code>save</code> (a PNG of the widget as it shows now), e.g. <code>actions="view save"</code>. In its header, or in its top right corner on hover with <code>header="none"</code>. A dashboard turns them on per widget (in the builder, the widget's Look)</td></tr>
 <tr><td><code>embed-key</code></td><td>a key for this element only (else the script's <code>?key=</code>)</td></tr>
 <tr><td><code>follow</code></td><td>CSS selector(s) of widgets whose selections set this widget's parameters (below)</td></tr>
 <tr><td><code>empty="hide"</code></td><td>take no space when the widget has nothing to show (it draws its "nothing here" message otherwise)</td></tr>
@@ -171,6 +172,7 @@ publishes and assigns dashboards (<code>task ctl -- dashboards</code>).</p>
 <tr><td><code>pg-widget:loaded</code></td><td><code>{name, params, revision, cached, ms, empty, empty_message}</code>; <code>empty</code> is true when the widget has nothing to show</td></tr>
 <tr><td><code>pg-widget:error</code></td><td><code>{code, message, error_id, status, fatal}</code>, before the widget draws anything. Call <code>event.preventDefault()</code> to draw your own message (or nothing); otherwise the widget shows one. <code>fatal: false</code> (<code>tiles_unavailable</code>) means the widget is still there, only some map layers failed</td></tr>
 <tr><td><code>pg-widget:token-error</code></td><td>on <code>document</code>: the page's token URL or provider failed (<code>{message}</code>), e.g. the user's session expired; sign them in again, then <code>PgWidget.setTokenUrl(...)</code>. <code>PgWidget.signOut()</code> forgets the token</td></tr>
+<tr><td><code>pg-widget:view</code>, <code>pg-widget:save</code></td><td><code>{name}</code> (save: and <code>bytes</code>) when someone opens the larger view or saves the PNG (<code>actions</code>)</td></tr>
 <tr><td><code>pg-widget:select</code></td><td><code>{block, row, index, params}</code> when someone clicks a table row, list item, chart bar or map feature, or draws an area; <code>params</code> is what <code>follow</code> applies</td></tr>
 </table>
 <p>They bubble, so one listener on <code>document</code> sees every widget.</p>

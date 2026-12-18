@@ -205,6 +205,8 @@ export interface ApiError {
 /** What a block's lifecycle can hook: a map or chart resizes, follows the theme, and is cleaned up. */
 export interface Instance {
   resize?(): void;
+  /** Its canvases as images, for a PNG of the widget (a WebGL canvas reads back blank outside its own frame). */
+  snapshot?(): Promise<[HTMLCanvasElement, string][]>;
   theme?(dark: boolean): void;
   dispose?(): void;
 }

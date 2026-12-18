@@ -60,6 +60,38 @@ const CSS = `
 .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0 0 var(--_gap); }
 .head h2 { font-size: 15px; font-weight: 700; margin: 0; color: var(--_ink); letter-spacing: -0.01em; }
 .head .meta { font-size: 11px; color: var(--_muted); white-space: nowrap; }
+/* actions="view save": small icon buttons, in the header's end or floating in the frame's top right corner */
+.head-end { display: flex; align-items: center; gap: 8px; margin-left: auto; align-self: center; }
+.frame { position: relative; }
+.tools { display: flex; gap: 2px; }
+.tools .tool { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px;
+  background: transparent; color: var(--_muted); cursor: pointer; transition: background .15s, color .15s; }
+.tools .tool:hover { color: var(--_ink); background: color-mix(in srgb, var(--_ink) 9%, transparent); }
+.tools .tool:focus-visible { outline: 2px solid var(--_primary); outline-offset: 1px; }
+.tools .tool.busy { opacity: .5; cursor: progress; }
+/* clear of a drawer over the widget (a dashboard sets --pg-inset-right on a map under its sidebar) */
+.tools.float { position: absolute; top: 8px; right: calc(8px + var(--pg-inset-right, 0px)); z-index: 6; padding: 2px; background: var(--_popover);
+  border: 1px solid var(--_line); border-radius: 9px; box-shadow: 0 4px 14px rgba(0, 0, 0, .18);
+  opacity: 0; transform: translateY(-2px); transition: opacity .15s, transform .15s, right .2s; }
+.tools.float.below-map-controls { top: 120px; }
+:host(:hover) .tools.float, .tools.float:focus-within { opacity: 1; transform: none; }
+@media (hover: none) { .tools.float { opacity: 1; transform: none; } }
+/* View: the widget larger, in a modal (the top layer) */
+dialog.view { width: min(1180px, 94vw); max-width: none; max-height: 92vh; padding: 0; border: 1px solid var(--_line);
+  border-radius: calc(var(--_radius) + 4px); background: var(--_popover); color: var(--_ink); overflow: hidden;
+  box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .55); font-family: var(--_font); }
+dialog.view[open] { display: flex; flex-direction: column; animation: pg-view-in .18s ease; }
+dialog.view::backdrop { background: rgba(10, 10, 14, .55); backdrop-filter: blur(4px); }
+dialog.view .view-body { overflow: auto; padding: 18px; min-height: 0; flex: 1 1 auto; }
+dialog.view.tall .view-body { height: 86vh; }
+dialog.view .close { position: absolute; top: 10px; right: 10px; z-index: 7; display: grid; place-items: center;
+  width: 32px; height: 32px; padding: 0; border: 1px solid var(--_line); border-radius: 8px; background: var(--_popover);
+  color: var(--_muted); cursor: pointer; }
+dialog.view .close:hover { color: var(--_ink); }
+dialog.view pg-widget { --pg-surface: transparent; --pg-surface-dark: transparent; }
+dialog.view .view-body > pg-widget:not([fill]) { padding-right: 36px; }
+@keyframes pg-view-in { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { dialog.view[open] { animation: none; } .tools.float { transition: none; } }
 .grid { display: grid; gap: var(--_gap); grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); }
 .narrow .grid { grid-template-columns: minmax(0, 1fr); }
 .block { min-width: 0; background: var(--_surface-2); border: 1px solid var(--_line); border-radius: calc(var(--_radius) - 2px);

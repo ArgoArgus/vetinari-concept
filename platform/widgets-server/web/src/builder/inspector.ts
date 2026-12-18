@@ -242,7 +242,15 @@ function itemSettings(id: string): Kid[] {
     const flag = (k: string, label: string) => h("label", {class: C.check}, h("input", {type: "checkbox", class: "accent-cprimary", checked: !!A[k],
       onchange: (e: Ev) => change(() => { if (e.target.checked) A[k] = true; else delete A[k]; })}), label);
     const header = typeof A.header === "string" ? A.header : "";
+    // Its own buttons (actions="view save"): view it larger in a modal, save it as a PNG.
+    const acts = () => (typeof A.actions === "string" ? A.actions.split(/\s+/).filter(Boolean) : []);
+    const act = (k: string, label: string) => h("label", {class: C.check}, h("input", {type: "checkbox", class: "accent-cprimary",
+      checked: acts().includes(k), onchange: (e: Ev) => change(() => {
+        const next = ["view", "save"].filter((x) => (x === k ? e.target.checked : acts().includes(x)));
+        if (next.length) A.actions = next.join(" "); else delete A.actions;
+      })}), label);
     look.push(h("div", {class: "flex flex-wrap gap-4"}, flag("fill", "fill its space (maps)"), flag("frameless", "no frame")),
+      h("div", {class: "flex flex-wrap gap-4"}, act("view", "view larger button"), act("save", "save as PNG button")),
       two(field("Header", select({onchange: (e: Ev) => change(() => {
         if (e.target.value === "custom") A.header = (m && m.title) || spec.widget;
         else if (e.target.value) A.header = e.target.value; else delete A.header;

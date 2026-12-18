@@ -111,6 +111,11 @@ export async function mount(box: HTMLElement, b: MapBlock, ctx: BlockCtx): Promi
 
   ctx.add({
     resize: () => map.resize(),
+    // Read in the frame just drawn, while its WebGL buffer still holds the picture.
+    snapshot: () => new Promise((ok) => {
+      map.once("render", () => { try { ok([[map.getCanvas(), map.getCanvas().toDataURL("image/png")]]); } catch { ok([]); } });
+      map.triggerRepaint();
+    }),
     theme: (d: boolean) => {
       if (d === dark) return;
       dark = d;
